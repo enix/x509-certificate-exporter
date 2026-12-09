@@ -63,10 +63,10 @@
           # goreleaser version
           version = "2.20.5";
           assets = {
-            "x86_64-linux"   = { suffix = "Linux_x86_64";  hash = "sha256-68MZStHRsXh2FEBShaADlmXNTFvTMFIVobIBYA+QYws="; };
-            "aarch64-linux"  = { suffix = "Linux_arm64";   hash = "sha256-7zN0G2hMn2LWoh56PIsFHxOep7HTAWk7Z8yBnEYibVM="; };
-            "x86_64-darwin"  = { suffix = "Darwin_x86_64"; hash = "sha256-Fk/OKX5gHsAACeQNJoWHibY3M1tVZL/yyZAnsQ0ouv4="; };
-            "aarch64-darwin" = { suffix = "Darwin_arm64";  hash = "sha256-cTGStGaYrBDtknWr8lySKhUquCgMca5Y3A/0ajP2AAQ="; };
+            "x86_64-linux"   = { suffix = "Linux_x86_64";  hash = "sha256-7Agg8jch11p6uJKG7yHVvMRpPEmcik4oct40vHKJ+n8="; };
+            "aarch64-linux"  = { suffix = "Linux_arm64";   hash = "sha256-wqv7nYQ8+YgydGeK0WljPDwniJxTHXLIFCQbEDICbrM="; };
+            "x86_64-darwin"  = { suffix = "Darwin_x86_64"; hash = "sha256-0tLoQxaBqX+epPptJgwJDyTj/7ezMqsGRgtJ7mnPndA="; };
+            "aarch64-darwin" = { suffix = "Darwin_arm64";  hash = "sha256-nn+YC20J6Y0ldXDyQEIyxN++xzTTgS6r/2vw2ZJ3o88="; };
           };
           asset = assets.${system} or (throw "goreleaser: unsupported system ${system}");
         in pkgs.stdenvNoCC.mkDerivation {

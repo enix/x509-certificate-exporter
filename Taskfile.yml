@@ -327,14 +327,17 @@ tasks:
       # controllers have populated kube-system, so `kubectl wait` would
       # exit "no matching resources" if called too early. We poll until
       # at least one kube-system pod exists, then wait for full Ready.
+      # Job pods (K3s' helm-install-*) are left out: a finished one sits
+      # in Completed and never turns Ready, and `kubectl wait` spends its
+      # whole timeout on it.
       - cmd: |
           export KUBECONFIG="$_KUBECONFIG_E2E"
           for _ in $(seq 1 60); do
-            [ "$(kubectl --namespace=kube-system get pods --no-headers 2>/dev/null | wc -l)" -gt 0 ] && break
+            [ "$(kubectl --namespace=kube-system get pods --selector='!batch.kubernetes.io/job-name' --no-headers 2>/dev/null | wc -l)" -gt 0 ] && break
             sleep 1
           done
           kubectl --namespace=kube-system wait \
-            --for=condition=Ready pods --all --timeout=120s
+            --for=condition=Ready pods --selector='!batch.kubernetes.io/job-name' --timeout=120s
       - cmd: |
           export KUBECONFIG="$_KUBECONFIG_E2E"
           export E2E_CLUSTER_NAME="$_CLUSTER"
@@ -483,11 +486,11 @@ tasks:
       - cmd: |
           export KUBECONFIG="$_KUBECONFIG_DEV"
           for _ in $(seq 1 60); do
-            [ "$(kubectl --namespace=kube-system get pods --no-headers 2>/dev/null | wc -l)" -gt 0 ] && break
+            [ "$(kubectl --namespace=kube-system get pods --selector='!batch.kubernetes.io/job-name' --no-headers 2>/dev/null | wc -l)" -gt 0 ] && break
             sleep 1
           done
           kubectl --namespace=kube-system wait \
-            --for=condition=Ready pods --all --timeout=120s
+            --for=condition=Ready pods --selector='!batch.kubernetes.io/job-name' --timeout=120s
       - printf '[cluster] ready — KUBECONFIG=%s\n' "$_KUBECONFIG_DEV"
       - echo "[cluster] reminder — when you're done, free the resources with 'task dev:cluster:down'"
     run: once

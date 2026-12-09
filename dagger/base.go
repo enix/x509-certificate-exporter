@@ -10,7 +10,7 @@ const (
 	golangImage = "golang:1.27.5-alpine@sha256:373193bcdbf03ded14f4fce730caddd5fd877bebf719d7829c50a75589e45c8d"
 	alpineImage = "alpine:3.25.0@sha256:69447917796609cfd4bc55d0e4989e311549510ca3c5ee4eb768e25dce5f78bc"
 	helmImage = "alpine/helm:4.3.3@sha256:7a67b35df96f2ebc295072d4748a82853224c8ea70eed5aaddc107482d0589ba"
-	renovateImage = "renovate/renovate:45.24.4@sha256:2e6cc711aa5c925582d39508e768cb4f1220c4c757a31c735780a97f801714d0"
+	renovateImage = "renovate/renovate:45.24.6@sha256:a81589bc9db7edbe4b0857faa9bdb0ea8382b77ff54f8fe21a833ebe7fc37d20"
 	helmDocsImage = "jnorwood/helm-docs:v1.15.1@sha256:7461e4371ac7fe04f1d7057d65f4c3b60c15e3c3485c246a793e82a4ae58d60a"
 	helmSchemaImage = "ghcr.io/dadav/helm-schema:v0.24.0@sha256:efa1a88d082728c81eb1734a263b0ec0eb353b99f49dc199f22e2567bf0fef9f"
 	markdownlintImage = "davidanson/markdownlint-cli2:v0.24.2@sha256:c768e94d8bb161c449bde28f60656929ca1f02c3010a405f65c9cac71563a889"

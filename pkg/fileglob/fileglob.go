@@ -375,6 +375,11 @@ type Entry struct {
 	Pattern string      // pattern that matched, for debug/labels
 	Info    fs.FileInfo // result of Lstat — Mode().Type() distinguishes
 	LinkTo  string      // resolved target if Info is a symlink and FollowSymlinks; "" otherwise
+	// Target is the Stat of LinkTo, following every remaining link (nil when
+	// LinkTo is ""). It changes when a link further down the chain is swapped,
+	// as kubelet does with "..data" on ConfigMap, Secret and projected volumes,
+	// while Info, the Lstat of the watched link, stays the same.
+	Target fs.FileInfo
 }
 
 // Result is one item produced on the walk channel. Either Entry or Err is
@@ -631,7 +636,7 @@ func (w *walker) handleSymlink(ctx context.Context, full string, info fs.FileInf
 	}
 	if tinfo.Mode().IsRegular() && fileMatched != nil && w.opts.FollowSymlinks {
 		w.emit(Result{Entry: Entry{
-			Path: full, Pattern: fileMatched.raw, Info: info, LinkTo: resolved,
+			Path: full, Pattern: fileMatched.raw, Info: info, LinkTo: resolved, Target: tinfo,
 		}})
 	}
 }

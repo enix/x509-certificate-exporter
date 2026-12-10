@@ -83,7 +83,15 @@ type Source struct {
 type cacheEntry struct {
 	mtime  time.Time
 	size   int64
+	target fileStamp
 	bundle cert.Bundle
+}
+
+// fileStamp is the (mtime, size) of a symlink's final target. The zero value
+// stands for "not a followed symlink".
+type fileStamp struct {
+	mtime time.Time
+	size  int64
 }
 
 // New creates a file source.
@@ -220,12 +228,19 @@ func (s *Source) processEntry(ctx context.Context, sink cert.Sink, e fileglob.En
 		mtime = e.Info.ModTime()
 		size = e.Info.Size()
 	}
+	// The watched link's own stamp catches a swap of that link; the target's
+	// stamp catches a swap further down the chain or an in-place rewrite.
+	var target fileStamp
+	if e.Target != nil {
+		target = fileStamp{mtime: e.Target.ModTime(), size: e.Target.Size()}
+	}
 
 	if s.opts.SkipUnchanged {
 		s.mu.Lock()
 		ce, ok := s.cache[path]
 		s.mu.Unlock()
-		if ok && ce.mtime.Equal(mtime) && ce.size == size {
+		if ok && ce.mtime.Equal(mtime) && ce.size == size &&
+			ce.target.mtime.Equal(target.mtime) && ce.target.size == target.size {
 			// Re-emit the cached bundle each tick so registry counts stay
 			// accurate even if the registry was wiped between scrapes —
 			// in practice the registry preserves entries, so this is a
@@ -275,7 +290,7 @@ func (s *Source) processEntry(ctx context.Context, sink cert.Sink, e fileglob.En
 			continue
 		}
 		s.mu.Lock()
-		s.cache[path] = cacheEntry{mtime: mtime, size: size, bundle: b}
+		s.cache[path] = cacheEntry{mtime: mtime, size: size, target: target, bundle: b}
 		s.mu.Unlock()
 		sink.Upsert(b)
 		return

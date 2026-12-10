@@ -441,6 +441,143 @@ func TestSkipUnchangedTargetRewrittenInPlace(t *testing.T) {
 	}
 }
 
+// pemPairSameSize returns two certificates, CN v1 and v2, padded with
+// trailing newlines to the same length.
+func pemPairSameSize(t *testing.T) (v1, v2 []byte) {
+	t.Helper()
+	dir := t.TempDir()
+	read := func(cn string) []byte {
+		p := filepath.Join(dir, cn)
+		writePEM(t, p, cn)
+		b, err := os.ReadFile(p)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return b
+	}
+	v1, v2 = read("v1"), read("v2")
+	for len(v1) < len(v2) {
+		v1 = append(v1, '\n')
+	}
+	for len(v2) < len(v1) {
+		v2 = append(v2, '\n')
+	}
+	return v1, v2
+}
+
+func writeFileAt(t *testing.T, path string, data []byte, mtime time.Time) {
+	t.Helper()
+	if err := os.WriteFile(path, data, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chtimes(path, mtime, mtime); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// TestSkipUnchangedReplacedWithSameStamp covers a file replaced by another
+// one with the same mtime and size, which a coarse mtime resolution allows:
+// only the file identity tells them apart.
+func TestSkipUnchangedReplacedWithSameStamp(t *testing.T) {
+	v1, v2 := pemPairSameSize(t)
+	mtime := time.Now().Add(-time.Hour).Truncate(time.Second)
+
+	cases := []struct {
+		name    string
+		setup   func(t *testing.T, dir string) (watched string)
+		replace func(t *testing.T, dir string)
+	}{
+		{
+			name: "regular file renamed over",
+			setup: func(t *testing.T, dir string) string {
+				p := filepath.Join(dir, "ca.pem")
+				writeFileAt(t, p, v1, mtime)
+				return p
+			},
+			replace: func(t *testing.T, dir string) {
+				tmp := filepath.Join(dir, ".ca.pem.tmp")
+				writeFileAt(t, tmp, v2, mtime)
+				if err := os.Rename(tmp, filepath.Join(dir, "ca.pem")); err != nil {
+					t.Fatal(err)
+				}
+			},
+		},
+		{
+			name: "kubelet ..data swap",
+			setup: func(t *testing.T, dir string) string {
+				if err := os.Mkdir(filepath.Join(dir, "..2026_01_01_v1"), 0o755); err != nil {
+					t.Fatal(err)
+				}
+				writeFileAt(t, filepath.Join(dir, "..2026_01_01_v1", "ca.pem"), v1, mtime)
+				if err := os.Symlink("..2026_01_01_v1", filepath.Join(dir, "..data")); err != nil {
+					t.Fatal(err)
+				}
+				p := filepath.Join(dir, "ca.pem")
+				if err := os.Symlink(filepath.Join("..data", "ca.pem"), p); err != nil {
+					t.Fatal(err)
+				}
+				return p
+			},
+			replace: func(t *testing.T, dir string) {
+				if err := os.Mkdir(filepath.Join(dir, "..2026_01_01_v2"), 0o755); err != nil {
+					t.Fatal(err)
+				}
+				writeFileAt(t, filepath.Join(dir, "..2026_01_01_v2", "ca.pem"), v2, mtime)
+				swapSymlinkAtomic(t, filepath.Join(dir, "..data"), "..2026_01_01_v2")
+			},
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := t.TempDir()
+			watched := tc.setup(t, dir)
+			before, err := os.Stat(watched)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if fileIDOf(before) == (fileID{}) {
+				t.Skip("no file identity on this platform")
+			}
+
+			pat, _ := fileglob.Compile(watched)
+			src := New(Options{
+				Name:           "x",
+				Patterns:       []fileglob.Pattern{pat},
+				Formats:        []cert.FormatParser{pem.New()},
+				FollowSymlinks: true,
+				SkipUnchanged:  true,
+				Jitter:         0,
+			}, nopLogger())
+
+			sink1 := &fakeSink{}
+			src.runOnce(context.Background(), sink1, true)
+			if len(sink1.upsert) != 1 {
+				t.Fatalf("first run: want 1 upsert, got %d", len(sink1.upsert))
+			}
+
+			tc.replace(t, dir)
+			after, err := os.Stat(watched)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !after.ModTime().Equal(before.ModTime()) || after.Size() != before.Size() {
+				t.Fatalf("replacement must keep (mtime, size): before (%v, %d), after (%v, %d)",
+					before.ModTime(), before.Size(), after.ModTime(), after.Size())
+			}
+
+			sink2 := &fakeSink{}
+			src.runOnce(context.Background(), sink2, false)
+			if len(sink2.upsert) != 1 {
+				t.Fatalf("after replacement: want 1 upsert, got %d", len(sink2.upsert))
+			}
+			if cn := sink2.upsert[0].Items[0].Cert.Subject.CommonName; cn != "v2" {
+				t.Fatalf("re-parsed CN = %q, want v2", cn)
+			}
+		})
+	}
+}
+
 // TestPathMappingResolvesAbsoluteSymlink covers the kubelet-PKI-via-DaemonSet
 // scenario: the watched symlink records an absolute path in the host's
 // namespace; the file source must rewrite it through the configured

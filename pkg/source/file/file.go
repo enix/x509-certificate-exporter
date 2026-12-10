@@ -9,6 +9,7 @@ import (
 	"context"
 	"errors"
 	"io"
+	"io/fs"
 	"log/slog"
 	"math/rand/v2"
 	"os"
@@ -81,17 +82,36 @@ type Source struct {
 }
 
 type cacheEntry struct {
-	mtime  time.Time
-	size   int64
-	target fileStamp
+	entry  fileStamp // the walked path itself (the link, for a symlink)
+	target fileStamp // a followed symlink's final target; zero otherwise
 	bundle cert.Bundle
 }
 
-// fileStamp is the (mtime, size) of a symlink's final target. The zero value
-// stands for "not a followed symlink".
+// fileStamp is what SkipUnchanged compares between polls. The zero value
+// stands for "no file".
 type fileStamp struct {
 	mtime time.Time
 	size  int64
+	id    fileID
+}
+
+// fileID identifies a file on its device. It tells apart a file replaced by
+// another one with the same mtime and size, which a coarse mtime resolution
+// allows. The zero value means the platform or filesystem exposes none, and
+// the comparison then rests on mtime and size.
+type fileID struct {
+	dev, ino uint64
+}
+
+func stampOf(fi fs.FileInfo) fileStamp {
+	if fi == nil {
+		return fileStamp{}
+	}
+	return fileStamp{mtime: fi.ModTime(), size: fi.Size(), id: fileIDOf(fi)}
+}
+
+func (a fileStamp) equal(b fileStamp) bool {
+	return a.mtime.Equal(b.mtime) && a.size == b.size && a.id == b.id
 }
 
 // New creates a file source.
@@ -222,25 +242,16 @@ func (s *Source) runOnce(ctx context.Context, sink cert.Sink, isFirst bool) {
 
 func (s *Source) processEntry(ctx context.Context, sink cert.Sink, e fileglob.Entry) {
 	path := e.Path
-	mtime := time.Time{}
-	size := int64(0)
-	if e.Info != nil {
-		mtime = e.Info.ModTime()
-		size = e.Info.Size()
-	}
-	// The watched link's own stamp catches a swap of that link; the target's
-	// stamp catches a swap further down the chain or an in-place rewrite.
-	var target fileStamp
-	if e.Target != nil {
-		target = fileStamp{mtime: e.Target.ModTime(), size: e.Target.Size()}
-	}
+	// The entry's own stamp catches a change to the watched path, including
+	// a swap of the watched link; the target's stamp catches a swap further
+	// down the chain or an in-place rewrite of the target.
+	entry, target := stampOf(e.Info), stampOf(e.Target)
 
 	if s.opts.SkipUnchanged {
 		s.mu.Lock()
 		ce, ok := s.cache[path]
 		s.mu.Unlock()
-		if ok && ce.mtime.Equal(mtime) && ce.size == size &&
-			ce.target.mtime.Equal(target.mtime) && ce.target.size == target.size {
+		if ok && ce.entry.equal(entry) && ce.target.equal(target) {
 			// Re-emit the cached bundle each tick so registry counts stay
 			// accurate even if the registry was wiped between scrapes —
 			// in practice the registry preserves entries, so this is a
@@ -290,7 +301,7 @@ func (s *Source) processEntry(ctx context.Context, sink cert.Sink, e fileglob.En
 			continue
 		}
 		s.mu.Lock()
-		s.cache[path] = cacheEntry{mtime: mtime, size: size, target: target, bundle: b}
+		s.cache[path] = cacheEntry{entry: entry, target: target, bundle: b}
 		s.mu.Unlock()
 		sink.Upsert(b)
 		return

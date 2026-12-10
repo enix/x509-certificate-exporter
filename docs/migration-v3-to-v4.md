@@ -445,9 +445,10 @@ post-upgrade.
   configmaps right away so newly-allowed objects appear without waiting
   up to 30 minutes.
 - **File-source poll cache.** The new `cache.filePoll.skipUnchanged`
-  short-circuits parsing when `(mtime, size, inode)` hasn't moved since
-  the last poll — meaningful when watching `/etc/letsencrypt/live/...`
-  with thousands of certs.
+  short-circuits parsing when the `(mtime, size, inode)` of a watched
+  path, and of its target when it is a symlink, hasn't moved since the
+  last poll (inode on Unix only) — meaningful when watching
+  `/etc/letsencrypt/live/...` with thousands of certs.
 
 The chart's default resources reflect the new footprint:
 

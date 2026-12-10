@@ -211,14 +211,23 @@ x509-certificate-exporter --config /etc/x509-exporter.yaml
 ```
 
 The default `cache.filePoll.skipUnchanged: true` short-circuits unchanged
-files by comparing `(mtime, size)` between polls — meaningful when
-watching dense PKI trees (hundreds of `live/*/fullchain.pem` entries).
-The stat is taken on the **symlink itself** (`Lstat`, not `Stat`), so a
-certbot renewal — which atomically swaps the `live/<domain>/fullchain.pem`
-symlink onto a new `archive/<domain>/fullchainN.pem` target — bumps the
-symlink's mtime/size and triggers a re-parse on the next poll. Same
-holds for Kubernetes `subPath`/projected-volume mounts where kubelet
-swaps the inner `..data` symlink atomically.
+files between polls — meaningful when watching dense PKI trees (hundreds
+of `live/*/fullchain.pem` entries). It compares the mtime, the size and,
+on Unix, the device and inode of the watched path and, when that path is
+a symlink, of its final target as well. Any of these triggers a re-parse
+on the next poll:
+
+- a certbot renewal, which atomically swaps the
+  `live/<domain>/fullchain.pem` symlink onto a new
+  `archive/<domain>/fullchainN.pem` target;
+- a kubelet update of a ConfigMap, Secret or projected volume, which
+  swaps the volume's inner `..data` symlink and leaves the watched
+  `<key>` link untouched;
+- a file rewritten in place, or replaced by a rename.
+
+A ConfigMap or Secret key mounted with `subPath` never receives updates
+(a Kubernetes limitation): the exporter keeps seeing the original
+certificate until the pod restarts. Mount the whole volume instead.
 
 Typical systemd unit:
 

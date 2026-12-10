@@ -68,9 +68,10 @@ cluster it observes, but equally happy as a standalone binary.
   source can point at its own kubeconfig, so one exporter fans in the
   certificates of several clusters.
 - **Files on disk** — glob patterns (`*`, `**`, `?`), atomic symlink swaps
-  detected on the next poll (certbot renewals, kubelet projected `..data/`
-  mounts), and dual deployment: inside the exporter pod **or** as a
-  node-local DaemonSet for cluster PKI (kubelet, etcd, kube-apiserver).
+  detected on the next poll (certbot renewals, kubelet `..data` swaps on
+  ConfigMap, Secret and projected volumes), and dual deployment: inside
+  the exporter pod **or** as a node-local DaemonSet for cluster PKI
+  (kubelet, etcd, kube-apiserver).
 - **Your workload metadata** — chosen labels of the watched Secrets,
   ConfigMaps and caBundle resources are lifted onto the certificate
   series, so alerts can route to the team that owns them.

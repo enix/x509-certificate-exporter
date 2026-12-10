@@ -248,9 +248,10 @@ func fsHasSubSecondMtime(t *testing.T, dir string) bool {
 	return info.ModTime().Nanosecond() == want.Nanosecond()
 }
 
-// TestSkipUnchangedSymlinkTargetSwap covers the certbot / kubelet renewal
-// pattern: a watched path is a symlink whose target is atomically swapped
-// onto a new file. The (mtime, size) cache key must invalidate via either
+// TestSkipUnchangedSymlinkTargetSwap covers the certbot renewal pattern: a
+// watched path is a symlink whose target is atomically swapped onto a new
+// file. The kubelet pattern, which swaps a link further down the chain, is
+// TestSkipUnchangedIntermediateSymlinkSwap. The (mtime, size) cache key must invalidate via either
 // branch independently. We exercise both:
 //
 //  1. size branch — swap to a target with a different path-string length
@@ -385,6 +386,55 @@ func TestSkipUnchangedIntermediateSymlinkSwap(t *testing.T) {
 	src.runOnce(context.Background(), sink3, false)
 	if len(sink3.upsert) != 1 {
 		t.Fatalf("after swapping ..data: want 1 upsert, got %d", len(sink3.upsert))
+	}
+	if cn := sink3.upsert[0].Items[0].Cert.Subject.CommonName; cn != "v2" {
+		t.Fatalf("re-parsed CN = %q, want v2", cn)
+	}
+}
+
+// TestSkipUnchangedTargetRewrittenInPlace covers a watched link whose target
+// is rewritten in place: no link moves and the target keeps its path, so
+// only the target's own (mtime, size) changes.
+func TestSkipUnchangedTargetRewrittenInPlace(t *testing.T) {
+	dir := t.TempDir()
+	target := filepath.Join(dir, "cert.pem")
+	writePEM(t, target, "v1")
+	live := filepath.Join(dir, "live.pem")
+	if err := os.Symlink("cert.pem", live); err != nil {
+		t.Fatal(err)
+	}
+
+	pat, _ := fileglob.Compile(live)
+	src := New(Options{
+		Name:           "x",
+		Patterns:       []fileglob.Pattern{pat},
+		Formats:        []cert.FormatParser{pem.New()},
+		FollowSymlinks: true,
+		SkipUnchanged:  true,
+		Jitter:         0,
+	}, nopLogger())
+
+	sink1 := &fakeSink{}
+	src.runOnce(context.Background(), sink1, true)
+	if len(sink1.upsert) != 1 {
+		t.Fatalf("first run: want 1 upsert, got %d", len(sink1.upsert))
+	}
+
+	sink2 := &fakeSink{}
+	src.runOnce(context.Background(), sink2, false)
+	if len(sink2.upsert) != 0 {
+		t.Fatalf("second run with no change should skip: %d", len(sink2.upsert))
+	}
+
+	if !fsHasSubSecondMtime(t, dir) {
+		time.Sleep(1100 * time.Millisecond)
+	}
+	writePEM(t, target, "v2") // truncates and rewrites the same inode
+
+	sink3 := &fakeSink{}
+	src.runOnce(context.Background(), sink3, false)
+	if len(sink3.upsert) != 1 {
+		t.Fatalf("after rewriting the target: want 1 upsert, got %d", len(sink3.upsert))
 	}
 	if cn := sink3.upsert[0].Items[0].Cert.Subject.CommonName; cn != "v2" {
 		t.Fatalf("re-parsed CN = %q, want v2", cn)

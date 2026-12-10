@@ -683,3 +683,71 @@ func TestRelativeSymlinkEscapeRejected(t *testing.T) {
 		t.Fatalf("want one out_of_scope_symlink error, got %+v", b.Errors)
 	}
 }
+
+// failUnderReader fails every read whose resolved path is under prefix and
+// reads the rest from disk.
+type failUnderReader struct{ prefix string }
+
+func (f failUnderReader) Read(p string) ([]byte, error) {
+	if r, err := filepath.EvalSymlinks(p); err == nil && strings.HasPrefix(r, f.prefix) {
+		return nil, errors.New("simulated read failure")
+	}
+	return os.ReadFile(p)
+}
+
+// TestSkipUnchangedRecoversAfterReadError covers a swap from a readable
+// target A to a target B whose Stat succeeds but whose read fails, then
+// back to the unchanged A. The read error must not leave A's stamps in the
+// cache, or the return to A would be skipped and the error bundle kept.
+func TestSkipUnchangedRecoversAfterReadError(t *testing.T) {
+	dir := t.TempDir()
+	for _, v := range []string{"..2026_01_01_a", "..2026_01_01_b"} {
+		if err := os.Mkdir(filepath.Join(dir, v), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		writePEM(t, filepath.Join(dir, v, "ca.pem"), v)
+	}
+	data := filepath.Join(dir, "..data")
+	if err := os.Symlink("..2026_01_01_a", data); err != nil {
+		t.Fatal(err)
+	}
+	live := filepath.Join(dir, "ca.pem")
+	if err := os.Symlink(filepath.Join("..data", "ca.pem"), live); err != nil {
+		t.Fatal(err)
+	}
+	unreadable, err := filepath.EvalSymlinks(filepath.Join(dir, "..2026_01_01_b"))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	pat, _ := fileglob.Compile(live)
+	src := New(Options{
+		Name:           "x",
+		Patterns:       []fileglob.Pattern{pat},
+		Formats:        []cert.FormatParser{pem.New()},
+		FollowSymlinks: true,
+		SkipUnchanged:  true,
+		Jitter:         0,
+		Reader:         failUnderReader{prefix: unreadable},
+	}, nopLogger())
+
+	sink1 := &fakeSink{}
+	src.runOnce(context.Background(), sink1, true)
+	if len(sink1.upsert) != 1 || sink1.upsert[0].HasFatalError() {
+		t.Fatalf("A: want 1 good upsert, got %v", sink1.upsert)
+	}
+
+	swapSymlinkAtomic(t, data, "..2026_01_01_b")
+	sink2 := &fakeSink{}
+	src.runOnce(context.Background(), sink2, false)
+	if len(sink2.upsert) != 1 || !sink2.upsert[0].HasFatalError() {
+		t.Fatalf("B: want 1 error upsert, got %v", sink2.upsert)
+	}
+
+	swapSymlinkAtomic(t, data, "..2026_01_01_a")
+	sink3 := &fakeSink{}
+	src.runOnce(context.Background(), sink3, false)
+	if len(sink3.upsert) != 1 || sink3.upsert[0].HasFatalError() {
+		t.Fatalf("back to A: want 1 good upsert, got %d", len(sink3.upsert))
+	}
+}

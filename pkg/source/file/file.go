@@ -273,6 +273,11 @@ func (s *Source) processEntry(ctx context.Context, sink cert.Sink, e fileglob.En
 	if err != nil {
 		reason := classifyReadError(err)
 		s.log.Warn("read error", "path", path, "error", err)
+		// Drop the stamps of the last good read, or a return to that target
+		// would match them and the error bundle would never be replaced.
+		s.mu.Lock()
+		delete(s.cache, path)
+		s.mu.Unlock()
 		sink.Upsert(cert.Bundle{
 			Source: cert.SourceRef{
 				Kind: cert.KindFile, Format: cert.FormatPEM,

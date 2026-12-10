@@ -84,7 +84,11 @@ type Source struct {
 type cacheEntry struct {
 	entry  fileStamp // the walked path itself (the link, for a symlink)
 	target fileStamp // a followed symlink's final target; zero otherwise
-	bundle cert.Bundle
+	// readFailed marks a path whose last read failed. The entry keeps the
+	// path tracked, so its error bundle is deleted when the path goes away,
+	// but never lets a poll skip the read.
+	readFailed bool
+	bundle     cert.Bundle
 }
 
 // fileStamp is what SkipUnchanged compares between polls. The zero value
@@ -251,7 +255,7 @@ func (s *Source) processEntry(ctx context.Context, sink cert.Sink, e fileglob.En
 		s.mu.Lock()
 		ce, ok := s.cache[path]
 		s.mu.Unlock()
-		if ok && ce.entry.equal(entry) && ce.target.equal(target) {
+		if ok && !ce.readFailed && ce.entry.equal(entry) && ce.target.equal(target) {
 			// Re-emit the cached bundle each tick so registry counts stay
 			// accurate even if the registry was wiped between scrapes —
 			// in practice the registry preserves entries, so this is a
@@ -273,18 +277,20 @@ func (s *Source) processEntry(ctx context.Context, sink cert.Sink, e fileglob.En
 	if err != nil {
 		reason := classifyReadError(err)
 		s.log.Warn("read error", "path", path, "error", err)
-		// Drop the stamps of the last good read, or a return to that target
-		// would match them and the error bundle would never be replaced.
-		s.mu.Lock()
-		delete(s.cache, path)
-		s.mu.Unlock()
-		sink.Upsert(cert.Bundle{
+		b := cert.Bundle{
 			Source: cert.SourceRef{
 				Kind: cert.KindFile, Format: cert.FormatPEM,
 				Location: path, SourceName: s.opts.Name,
 			},
 			Errors: []cert.ItemError{{Index: -1, Reason: reason, Err: err}},
-		})
+		}
+		// Replace the stamps of the last good read, or a return to that
+		// target would match them and the error bundle would never be
+		// replaced.
+		s.mu.Lock()
+		s.cache[path] = cacheEntry{readFailed: true, bundle: b}
+		s.mu.Unlock()
+		sink.Upsert(b)
 		return
 	}
 

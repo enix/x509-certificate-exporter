@@ -326,6 +326,71 @@ func TestSkipUnchangedSymlinkTargetSwap(t *testing.T) {
 	}
 }
 
+// TestSkipUnchangedIntermediateSymlinkSwap covers the kubelet atomic writer
+// used for ConfigMap, Secret and projected volumes:
+//
+//	ca.pem -> ..data/ca.pem
+//	..data -> ..2026_01_01_v1
+//
+// An update writes a new timestamped directory and swaps "..data". The
+// watched link ca.pem is never touched, so its own (mtime, size) stays the
+// same; only the final target changes.
+func TestSkipUnchangedIntermediateSymlinkSwap(t *testing.T) {
+	dir := t.TempDir()
+	for _, v := range []string{"..2026_01_01_v1", "..2026_01_01_v2"} {
+		if err := os.Mkdir(filepath.Join(dir, v), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	writePEM(t, filepath.Join(dir, "..2026_01_01_v1", "ca.pem"), "v1")
+	if err := os.Symlink("..2026_01_01_v1", filepath.Join(dir, "..data")); err != nil {
+		t.Fatal(err)
+	}
+	live := filepath.Join(dir, "ca.pem")
+	if err := os.Symlink(filepath.Join("..data", "ca.pem"), live); err != nil {
+		t.Fatal(err)
+	}
+
+	pat, _ := fileglob.Compile(live)
+	src := New(Options{
+		Name:           "x",
+		Patterns:       []fileglob.Pattern{pat},
+		Formats:        []cert.FormatParser{pem.New()},
+		FollowSymlinks: true,
+		SkipUnchanged:  true,
+		Jitter:         0,
+	}, nopLogger())
+
+	sink1 := &fakeSink{}
+	src.runOnce(context.Background(), sink1, true)
+	if len(sink1.upsert) != 1 {
+		t.Fatalf("first run: want 1 upsert, got %d", len(sink1.upsert))
+	}
+
+	sink2 := &fakeSink{}
+	src.runOnce(context.Background(), sink2, false)
+	if len(sink2.upsert) != 0 {
+		t.Fatalf("second run with no change should skip: %d", len(sink2.upsert))
+	}
+
+	// The new file must get a distinct mtime even where mtime has 1 s
+	// resolution; its size may match the old one.
+	if !fsHasSubSecondMtime(t, dir) {
+		time.Sleep(1100 * time.Millisecond)
+	}
+	writePEM(t, filepath.Join(dir, "..2026_01_01_v2", "ca.pem"), "v2")
+	swapSymlinkAtomic(t, filepath.Join(dir, "..data"), "..2026_01_01_v2")
+
+	sink3 := &fakeSink{}
+	src.runOnce(context.Background(), sink3, false)
+	if len(sink3.upsert) != 1 {
+		t.Fatalf("after swapping ..data: want 1 upsert, got %d", len(sink3.upsert))
+	}
+	if cn := sink3.upsert[0].Items[0].Cert.Subject.CommonName; cn != "v2" {
+		t.Fatalf("re-parsed CN = %q, want v2", cn)
+	}
+}
+
 // TestPathMappingResolvesAbsoluteSymlink covers the kubelet-PKI-via-DaemonSet
 // scenario: the watched symlink records an absolute path in the host's
 // namespace; the file source must rewrite it through the configured

@@ -10,6 +10,7 @@ import (
 	encpem "encoding/pem"
 	"errors"
 	"io"
+	"io/fs"
 	"log/slog"
 	"math/big"
 	"os"
@@ -749,5 +750,71 @@ func TestSkipUnchangedRecoversAfterReadError(t *testing.T) {
 	src.runOnce(context.Background(), sink3, false)
 	if len(sink3.upsert) != 1 || sink3.upsert[0].HasFatalError() {
 		t.Fatalf("back to A: want 1 good upsert, got %d", len(sink3.upsert))
+	}
+}
+
+// toggleReader reads from disk unless fail is set, in which case every read
+// fails with a permission error while Stat still succeeds.
+type toggleReader struct{ fail bool }
+
+func (r *toggleReader) Read(p string) ([]byte, error) {
+	if r.fail {
+		return nil, fs.ErrPermission
+	}
+	return os.ReadFile(p)
+}
+
+// TestReadErrorBundleDeletedWithPath covers a path whose last read failed:
+// its error bundle must be deleted once the path disappears, like any
+// parsed bundle, whether or not an earlier read succeeded.
+func TestReadErrorBundleDeletedWithPath(t *testing.T) {
+	cases := []struct {
+		name         string
+		readableOnce bool
+	}{
+		{name: "never readable"},
+		{name: "readable, then unreadable", readableOnce: true},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := t.TempDir()
+			p := filepath.Join(dir, "ca.pem")
+			writePEM(t, p, "v1")
+
+			reader := &toggleReader{fail: !tc.readableOnce}
+			pat, _ := fileglob.Compile(p)
+			src := New(Options{
+				Name:          "x",
+				Patterns:      []fileglob.Pattern{pat},
+				Formats:       []cert.FormatParser{pem.New()},
+				Reader:        reader,
+				SkipUnchanged: true,
+				Jitter:        0,
+			}, nopLogger())
+
+			src.runOnce(context.Background(), &fakeSink{}, true)
+			if tc.readableOnce {
+				// Rewrite so the next poll reads again, and fail that read.
+				if !fsHasSubSecondMtime(t, dir) {
+					time.Sleep(1100 * time.Millisecond)
+				}
+				writePEM(t, p, "v2")
+				reader.fail = true
+				sink := &fakeSink{}
+				src.runOnce(context.Background(), sink, false)
+				if len(sink.upsert) != 1 || len(sink.upsert[0].Errors) != 1 {
+					t.Fatalf("unreadable file: want 1 error bundle, got %+v", sink.upsert)
+				}
+			}
+
+			if err := os.Remove(p); err != nil {
+				t.Fatal(err)
+			}
+			sink := &fakeSink{}
+			src.runOnce(context.Background(), sink, false)
+			if len(sink.delete) != 1 || sink.delete[0].Location != p {
+				t.Fatalf("after removal: want 1 delete for %s, got %+v", p, sink.delete)
+			}
+		})
 	}
 }

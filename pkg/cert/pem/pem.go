@@ -15,7 +15,10 @@ package pem
 import (
 	"bytes"
 	"crypto/x509"
+	"crypto/x509/pkix"
+	"encoding/asn1"
 	encpem "encoding/pem"
+	"errors"
 
 	"github.com/enix/x509-certificate-exporter/v4/pkg/cert"
 )
@@ -55,7 +58,7 @@ func (Parser) Parse(data []byte, ref cert.SourceRef, _ cert.ParseOptions) cert.B
 		}
 		switch block.Type {
 		case "CERTIFICATE", "TRUSTED CERTIFICATE":
-			x, err := x509.ParseCertificate(block.Bytes)
+			x, err := parseCertificate(block)
 			if err != nil {
 				b.Errors = append(b.Errors, cert.ItemError{
 					Index:  idx,
@@ -106,6 +109,38 @@ func (Parser) Parse(data []byte, ref cert.SourceRef, _ cert.ParseOptions) cert.B
 		})
 	}
 	return b
+}
+
+func parseCertificate(block *encpem.Block) (*x509.Certificate, error) {
+	if block.Type != "TRUSTED CERTIFICATE" {
+		return x509.ParseCertificate(block.Bytes)
+	}
+
+	// OpenSSL stores a certificate followed by optional local trust settings.
+	// Go's certificate parser expects only the certificate.
+	var certificate asn1.RawValue
+	rest, err := asn1.Unmarshal(block.Bytes, &certificate)
+	if err != nil {
+		return nil, err
+	}
+	if len(rest) != 0 {
+		var trust struct {
+			Trust   []asn1.ObjectIdentifier    `asn1:"optional"`
+			Reject  []asn1.ObjectIdentifier    `asn1:"optional,tag:0"`
+			Alias   string                     `asn1:"optional,utf8"`
+			KeyID   []byte                     `asn1:"optional"`
+			Other   []pkix.AlgorithmIdentifier `asn1:"optional,tag:1"`
+			Unknown asn1.RawValue              `asn1:"optional"`
+		}
+		extra, err := asn1.Unmarshal(rest, &trust)
+		if err != nil {
+			return nil, err
+		}
+		if len(extra) != 0 || len(trust.Unknown.FullBytes) != 0 {
+			return nil, errors.New("unexpected data in OpenSSL certificate trust settings")
+		}
+	}
+	return x509.ParseCertificate(certificate.FullBytes)
 }
 
 // classify makes a best-effort guess at the role of a cert in a chain.

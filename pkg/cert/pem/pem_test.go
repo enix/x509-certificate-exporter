@@ -1,11 +1,13 @@
 package pem
 
 import (
+	"bytes"
 	"crypto/ecdsa"
 	"crypto/elliptic"
 	"crypto/rand"
 	"crypto/x509"
 	"crypto/x509/pkix"
+	"encoding/asn1"
 	encpem "encoding/pem"
 	"math/big"
 	"testing"
@@ -71,6 +73,61 @@ func TestParseMulti(t *testing.T) {
 	}
 	if b.Items[0].Index != 0 || b.Items[1].Index != 1 {
 		t.Fatalf("indices wrong")
+	}
+}
+
+func TestParseTrustedCertificate(t *testing.T) {
+	ca, caPEM := gen(t, "scoped CA", true)
+	_, leafPEM := gen(t, "leaf", false)
+	// OpenSSL appends an ASN.1 sequence with local trust settings after the certificate.
+	aux, err := asn1.Marshal(struct {
+		Trust  []asn1.ObjectIdentifier
+		Reject []asn1.ObjectIdentifier `asn1:"tag:0"`
+	}{
+		Trust:  []asn1.ObjectIdentifier{{1, 3, 6, 1, 5, 5, 7, 3, 2}},
+		Reject: []asn1.ObjectIdentifier{{1, 3, 6, 1, 5, 5, 7, 3, 1}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	withAux := append(bytes.Clone(ca.Raw), aux...)
+	tests := []struct {
+		name      string
+		blockType string
+		data      []byte
+		wantError bool
+	}{
+		{name: "trusted with metadata", blockType: "TRUSTED CERTIFICATE", data: withAux},
+		{name: "trusted without metadata", blockType: "TRUSTED CERTIFICATE", data: ca.Raw},
+		{name: "truncated metadata", blockType: "TRUSTED CERTIFICATE", data: withAux[:len(withAux)-1], wantError: true},
+		{name: "unexpected metadata field", blockType: "TRUSTED CERTIFICATE", data: append(bytes.Clone(ca.Raw), 0x30, 0x02, 0x05, 0x00), wantError: true},
+		{name: "trailing garbage", blockType: "TRUSTED CERTIFICATE", data: append(bytes.Clone(withAux), 0xff), wantError: true},
+		{name: "invalid certificate", blockType: "TRUSTED CERTIFICATE", data: []byte{0x30, 0x00}, wantError: true},
+		{name: "plain block with trailing data", blockType: "CERTIFICATE", data: withAux, wantError: true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			block := encpem.EncodeToMemory(&encpem.Block{Type: tt.blockType, Bytes: tt.data})
+			input := append(bytes.Clone(leafPEM), block...)
+			input = append(input, caPEM...)
+			b := New().Parse(input, cert.SourceRef{Kind: "file"}, cert.ParseOptions{})
+			if tt.wantError {
+				if len(b.Items) != 2 || len(b.Errors) != 1 || b.Errors[0].Index != 1 || b.Errors[0].Reason != cert.ReasonBadPEM {
+					t.Fatalf("want two good certificates and one bad_pem error at index 1, got %d items and %v", len(b.Items), b.Errors)
+				}
+				if b.Items[1].Index != 2 || !bytes.Equal(b.Items[1].Cert.Raw, ca.Raw) {
+					t.Fatal("the CA after the bad block should still be parsed")
+				}
+				return
+			}
+			if len(b.Items) != 3 || len(b.Errors) != 0 {
+				t.Fatalf("want leaf, trusted CA and plain CA with no errors, got %d items and %v", len(b.Items), b.Errors)
+			}
+			item := b.Items[1]
+			if item.Index != 1 || item.Role != cert.RoleCA || !bytes.Equal(item.Cert.Raw, ca.Raw) || !item.Cert.NotAfter.Equal(ca.NotAfter) {
+				t.Fatalf("trusted block should yield the original CA and its expiry")
+			}
+		})
 	}
 }
 

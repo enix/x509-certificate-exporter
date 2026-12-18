@@ -171,6 +171,11 @@ func TestPatternMatch(t *testing.T) {
 		{"/etc/ssl/certs/**", "/etc/ssl/certsold/x.pem", false},
 		{"/etc/ssl/certs/*.pem", "/etc/ssl/certs.pem", false},
 		{"/**/*.pem", "/etc/x.pem", true},
+		// Same boundary for a pattern with no glob at all, and for a
+		// relative one.
+		{"/a/b", "/ab", false},
+		{"certs/**", "certsold/x.pem", false},
+		{"certs/**", "certs/x.pem", true},
 	}
 	for _, c := range cases {
 		t.Run(c.pat+"#"+c.path, func(t *testing.T) {

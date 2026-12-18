@@ -321,7 +321,6 @@
           "required": []
         },
         "revisionHistoryLimit": {
-          "default": "",
           "required": [],
           "type": [
             "integer",
@@ -432,7 +431,6 @@
       "type": "array"
     },
     "metricLabelsFilterList": {
-      "default": "null",
       "items": {
         "type": "string"
       },
@@ -964,7 +962,6 @@
               "type": "object"
             },
             "serviceAccountName": {
-              "default": "",
               "required": [],
               "type": [
                 "string",
@@ -1000,7 +997,6 @@
               "type": "object"
             },
             "serviceAccountName": {
-              "default": "",
               "required": [],
               "type": [
                 "string",
@@ -1380,7 +1376,6 @@
           "required": []
         },
         "revisionHistoryLimit": {
-          "default": "",
           "required": [],
           "type": [
             "integer",

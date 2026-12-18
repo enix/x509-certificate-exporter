@@ -27,10 +27,10 @@
           # gsa version
           version = "1.15.0";
           assets = {
-            "x86_64-linux"   = { suffix = "linux_amd64";  hash = "sha256-9D4bJgY4oF7mxibVvciexvis5/3xPyZYFgXX5uYDMWI="; };
-            "aarch64-linux"  = { suffix = "linux_arm64";  hash = "sha256-M+LZ39u4sP39KJUx1qTR/XiW+sx8MQ4tw4Sl2AARpZM="; };
-            "x86_64-darwin"  = { suffix = "darwin_amd64"; hash = "sha256-/DijOpfCp/NveBZwhvvjgVSRNrmnaSItZCfq6DDBynw="; };
-            "aarch64-darwin" = { suffix = "darwin_arm64"; hash = "sha256-Ay3WcJ2y4ILgeSqcoDBE/JwvoQYt+kLQnh02alnrnFk="; };
+            "x86_64-linux"   = { suffix = "linux_amd64";  hash = "sha256-lR2/HLIauwIplp0+hVsHy6BdUwnYCxO6u1cSD8XPfx8="; };
+            "aarch64-linux"  = { suffix = "linux_arm64";  hash = "sha256-K185y3q+49WCTrPkeev5lMZ7jfobfER5/MLLRzcMF7Q="; };
+            "x86_64-darwin"  = { suffix = "darwin_amd64"; hash = "sha256-4Cah0Ze13WYpPCJZxfgbBRtk5kDsCYSza3pIoHPXRg4="; };
+            "aarch64-darwin" = { suffix = "darwin_arm64"; hash = "sha256-nc3TIoqKc6BdjnY5luvLMh8HcBaoO8Uy8vi0wyWnyuU="; };
           };
           asset = assets.${system} or (throw "go-size-analyzer: unsupported system ${system}");
         in pkgs.stdenvNoCC.mkDerivation {

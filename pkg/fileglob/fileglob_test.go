@@ -166,6 +166,11 @@ func TestPatternMatch(t *testing.T) {
 		{"/a/b", "/a/b/", true},
 		{"/a/**", "/a", true},
 		{"/a/**", "/a/x/y", true},
+		// The static prefix must end on a segment boundary.
+		{"/etc/ssl/*/*.pem", "/etc/sslfoo/x.pem", false},
+		{"/etc/ssl/certs/**", "/etc/ssl/certsold/x.pem", false},
+		{"/etc/ssl/certs/*.pem", "/etc/ssl/certs.pem", false},
+		{"/**/*.pem", "/etc/x.pem", true},
 	}
 	for _, c := range cases {
 		t.Run(c.pat+"#"+c.path, func(t *testing.T) {
@@ -216,6 +221,22 @@ func TestWalkExcludes(t *testing.T) {
 	entries, _ := collect(res)
 	if len(entries) != 1 || !strings.HasSuffix(entries[0].Path, "/a/x.pem") {
 		t.Fatalf("excludes should hide /a/sub/**: got %+v", entries)
+	}
+}
+
+func TestWalkExcludesSegmentBoundary(t *testing.T) {
+	tree := fstest.MapFS{
+		"a/sub/y.pem":    {Data: []byte("y")},
+		"a/subway/z.pem": {Data: []byte("z")},
+	}
+	pats := compileMany(t, "/a/**/*.pem")
+	excludes := compileMany(t, "/a/sub/**")
+	res := Walk(context.Background(), Options{
+		Includes: pats, Excludes: excludes, FS: &fakeFS{tree: tree, symlink: map[string]string{}},
+	})
+	entries, _ := collect(res)
+	if len(entries) != 1 || !strings.HasSuffix(entries[0].Path, "/a/subway/z.pem") {
+		t.Fatalf("/a/sub/** must not exclude /a/subway: got %+v", entries)
 	}
 }
 

@@ -355,11 +355,13 @@ func (p Pattern) Match(target string) bool {
 	target = strings.TrimRight(target, "/")
 	prefix := strings.TrimRight(p.prefix, "/")
 	if prefix != "." {
-		if !strings.HasPrefix(target, prefix) {
+		rest, ok := strings.CutPrefix(target, prefix)
+		// The prefix must end on a segment boundary: "/etc/ssl" is a
+		// prefix of "/etc/ssl/x" but not of "/etc/sslfoo/x".
+		if !ok || (prefix != "" && rest != "" && rest[0] != '/') {
 			return false
 		}
-		target = strings.TrimPrefix(target, prefix)
-		target = strings.TrimPrefix(target, "/")
+		target = strings.TrimPrefix(rest, "/")
 	}
 	if target == "" {
 		// No tail: must match an empty segment list.

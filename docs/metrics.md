@@ -69,7 +69,7 @@ PromQL aggregation across heterogeneous source kinds remains valid.
 | `cabundle_resource_kind`, `cabundle_resource_name` | `kube-cabundle` only | Kubernetes resource Kind and cluster-scoped resource name. Possible Kinds: `MutatingWebhookConfiguration`, `ValidatingWebhookConfiguration`, `APIService`, `CustomResourceDefinition`. caBundle resources are not namespaced — there is no `cabundle_namespace`. |
 | `cabundle_entry` | `kube-cabundle` only | Per-webhook entry name (`.webhooks[].name`) for `MutatingWebhookConfiguration` / `ValidatingWebhookConfiguration`. Empty for single-caBundle resources (`APIService`, `CustomResourceDefinition`). |
 | `secret_label_<name>` | `kube-secret`, optional | One label per entry in `sources[].secrets.exposeLabels` (chart: `secretsExporter.exposeSecretLabels`). Names are sanitised: any non-alnum/underscore char becomes `_`, leading digit gets a `_` prefix |
-| `configmap_label_<name>` | `kube-configmap`, optional | One label per entry in `sources[].configMaps.exposeLabels`. Same sanitisation rule. Not currently exposed by the Helm chart |
+| `configmap_label_<name>` | `kube-configmap`, optional | One label per entry in `sources[].configMaps.exposeLabels` (chart: `secretsExporter.exposeConfigMapLabels`). Same sanitisation rule. |
 | `cabundle_label_<name>` | `kube-cabundle`, optional | One label per entry in `sources[].cabundles.exposeLabels` (chart: `cabundlesExporter.exposeLabels`). Same sanitisation rule. |
 | `discriminator` | conditional | Distinguishes items with identical labels. See [collision handling](#collision-handling) |
 
@@ -77,6 +77,17 @@ Use `metrics.trimPathComponents` to strip a fixed number of leading
 directory components from `filepath` — handy on hostPath-style
 deployments where every path starts with the same `/mnt/watch/...`
 prefix.
+
+### Exposed Kubernetes label names
+
+The exporter combines the keys from all sources separately for Secrets,
+ConfigMaps and CA bundles. Repeating the same key creates a single label.
+When distinct keys produce the same name, each gets a numbered suffix
+in lexicographic order of the original keys. For example, `app-name` and
+`app/name` on Secrets become `secret_label_app_name_conflict1` and
+`secret_label_app_name_conflict2`. Numbers already used by other keys
+are skipped. Reordering the configuration preserves the mapping. Adding
+or removing a conflicting key can change the affected label names.
 
 ### Source selection
 

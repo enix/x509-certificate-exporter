@@ -217,15 +217,38 @@ type schema struct {
 	idxDiscriminator                                                      int
 }
 
+// addExposedLabels returns the original keys in the same order as their
+// metric labels. Reserve every natural name before numbering conflicts,
+// including keys that already end in e.g. "_conflict1".
+func (s *schema) addExposedLabels(prefix string, keys []string) []string {
+	keys = slices.Clone(keys)
+	slices.Sort(keys)
+	keys = slices.Compact(keys)
+	counts := make(map[string]int, len(keys))
+	for _, key := range keys {
+		counts[sanitiseLabel(key)]++
+	}
+	ordinal := make(map[string]int)
+	for _, key := range keys {
+		name := sanitiseLabel(key)
+		if counts[name] > 1 {
+			base := name
+			for counts[name] != 0 {
+				ordinal[base]++
+				name = base + "_conflict" + strconv.Itoa(ordinal[base])
+			}
+		}
+		s.names = append(s.names, prefix+name)
+	}
+	return keys
+}
+
 // newSchema builds the unified label schema with a deterministic order.
 func newSchema(cfg Config) *schema {
 	s := &schema{
-		issFields:             dnFields(cfg.IssuerFields),
-		subFields:             dnFields(cfg.SubjectFields),
-		exposedSecretLabels:   cfg.ExposedSecretLabels,
-		exposedCfgmapLabels:   cfg.ExposedConfigMapLabels,
-		exposedCABundleLabels: cfg.ExposedCABundleLabels,
-		idxSourceName:         -1,
+		issFields:     dnFields(cfg.IssuerFields),
+		subFields:     dnFields(cfg.SubjectFields),
+		idxSourceName: -1,
 	}
 	add := func(n string) int {
 		s.names = append(s.names, n)
@@ -263,17 +286,11 @@ func newSchema(cfg Config) *schema {
 		add("subject_" + f)
 	}
 	s.idxSecretLabelStart = len(s.names)
-	for _, l := range s.exposedSecretLabels {
-		add("secret_label_" + sanitiseLabel(l))
-	}
+	s.exposedSecretLabels = s.addExposedLabels("secret_label_", cfg.ExposedSecretLabels)
 	s.idxCMLabelStart = len(s.names)
-	for _, l := range s.exposedCfgmapLabels {
-		add("configmap_label_" + sanitiseLabel(l))
-	}
+	s.exposedCfgmapLabels = s.addExposedLabels("configmap_label_", cfg.ExposedConfigMapLabels)
 	s.idxCABundleLabelStart = len(s.names)
-	for _, l := range s.exposedCABundleLabels {
-		add("cabundle_label_" + sanitiseLabel(l))
-	}
+	s.exposedCABundleLabels = s.addExposedLabels("cabundle_label_", cfg.ExposedCABundleLabels)
 	if cfg.Collision != CollisionNever {
 		s.idxDiscriminator = add("discriminator")
 	} else {

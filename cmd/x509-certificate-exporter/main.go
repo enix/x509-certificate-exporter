@@ -416,34 +416,17 @@ func jksInUse(cfg config.Config) bool {
 }
 
 func exposedLabelsFromConfig(cfg config.Config) (secrets, configmaps, cabundles []string) {
-	seen := map[string]struct{}{}
+	// The registry deduplicates keys and resolves name conflicts across
+	// all sources in each resource family.
 	for _, s := range cfg.Sources {
 		if s.Secrets != nil {
-			for _, l := range s.Secrets.ExposeLabels {
-				if _, dup := seen["s/"+l]; dup {
-					continue
-				}
-				seen["s/"+l] = struct{}{}
-				secrets = append(secrets, l)
-			}
+			secrets = append(secrets, s.Secrets.ExposeLabels...)
 		}
 		if s.ConfigMaps != nil {
-			for _, l := range s.ConfigMaps.ExposeLabels {
-				if _, dup := seen["cm/"+l]; dup {
-					continue
-				}
-				seen["cm/"+l] = struct{}{}
-				configmaps = append(configmaps, l)
-			}
+			configmaps = append(configmaps, s.ConfigMaps.ExposeLabels...)
 		}
 		if s.CABundles != nil {
-			for _, l := range s.CABundles.ExposeLabels {
-				if _, dup := seen["cb/"+l]; dup {
-					continue
-				}
-				seen["cb/"+l] = struct{}{}
-				cabundles = append(cabundles, l)
-			}
+			cabundles = append(cabundles, s.CABundles.ExposeLabels...)
 		}
 	}
 	return

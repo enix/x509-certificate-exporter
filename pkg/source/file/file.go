@@ -84,7 +84,7 @@ type Source struct {
 type cacheEntry struct {
 	entry  fileStamp // the walked path itself (the link, for a symlink)
 	target fileStamp // a followed symlink's final target; zero otherwise
-	// readFailed marks a path whose last read failed. The entry keeps the
+	// readFailed marks a path whose last walk or read failed. It keeps the
 	// path tracked, so its error bundle is deleted when the path goes away,
 	// but never lets a poll skip the read.
 	readFailed bool
@@ -192,14 +192,8 @@ func (s *Source) runOnce(ctx context.Context, sink cert.Sink, isFirst bool) {
 			walkOK = false
 			s.log.Warn("walk error",
 				"path", r.Err.Path, "reason", r.Err.Reason, "error", r.Err.Err)
-			// Emit a synthetic bundle so the registry can count error reasons.
-			sink.Upsert(cert.Bundle{
-				Source: cert.SourceRef{
-					Kind: cert.KindFile, Format: cert.FormatPEM,
-					Location: r.Err.Path, SourceName: s.opts.Name,
-				},
-				Errors: []cert.ItemError{{Index: -1, Reason: r.Err.Reason, Err: r.Err.Err}},
-			})
+			seen[r.Err.Path] = struct{}{}
+			s.publishFailure(sink, r.Err.Path, r.Err.Reason, r.Err.Err)
 			continue
 		}
 		path := r.Entry.Path
@@ -209,22 +203,17 @@ func (s *Source) runOnce(ctx context.Context, sink cert.Sink, isFirst bool) {
 
 	// Emit Delete for paths that disappeared since last walk.
 	s.mu.Lock()
-	stale := make([]string, 0)
-	for p := range s.cache {
+	var stale []cert.SourceRef
+	for p, cached := range s.cache {
 		if _, ok := seen[p]; !ok {
-			stale = append(stale, p)
+			stale = append(stale, cached.bundle.Source)
+			delete(s.cache, p)
 		}
-	}
-	for _, p := range stale {
-		delete(s.cache, p)
 	}
 	s.mu.Unlock()
-	for _, p := range stale {
-		ref := cert.SourceRef{
-			Kind: cert.KindFile, Location: p, SourceName: s.opts.Name, Format: cert.FormatPEM,
-		}
+	for _, ref := range stale {
 		sink.Delete(ref)
-		s.log.Debug("file disappeared", "path", p)
+		s.log.Debug("file disappeared", "path", ref.Location)
 	}
 
 	s.log.Debug("walk completed",
@@ -256,10 +245,6 @@ func (s *Source) processEntry(ctx context.Context, sink cert.Sink, e fileglob.En
 		ce, ok := s.cache[path]
 		s.mu.Unlock()
 		if ok && !ce.readFailed && ce.entry.equal(entry) && ce.target.equal(target) {
-			// Re-emit the cached bundle each tick so registry counts stay
-			// accurate even if the registry was wiped between scrapes —
-			// in practice the registry preserves entries, so this is a
-			// no-op when nothing changed. We skip it to save work.
 			return
 		}
 	}
@@ -277,25 +262,12 @@ func (s *Source) processEntry(ctx context.Context, sink cert.Sink, e fileglob.En
 	if err != nil {
 		reason := classifyReadError(err)
 		s.log.Warn("read error", "path", path, "error", err)
-		b := cert.Bundle{
-			Source: cert.SourceRef{
-				Kind: cert.KindFile, Format: cert.FormatPEM,
-				Location: path, SourceName: s.opts.Name,
-			},
-			Errors: []cert.ItemError{{Index: -1, Reason: reason, Err: err}},
-		}
-		// Replace the stamps of the last good read, or a return to that
-		// target would match them and the error bundle would never be
-		// replaced.
-		s.mu.Lock()
-		s.cache[path] = cacheEntry{readFailed: true, bundle: b}
-		s.mu.Unlock()
-		sink.Upsert(b)
+		s.publishFailure(sink, path, reason, err)
 		return
 	}
 
 	// Try formats in order.
-	for _, p := range s.opts.Formats {
+	for i, p := range s.opts.Formats {
 		ref := cert.SourceRef{
 			Kind: cert.KindFile, Format: p.Format(),
 			Location: path, SourceName: s.opts.Name,
@@ -307,8 +279,9 @@ func (s *Source) processEntry(ctx context.Context, sink cert.Sink, e fileglob.En
 			ref.Attributes["pattern"] = e.Pattern
 		}
 		b := p.Parse(data, ref, s.opts.ParseOpts)
-		if b.HasFatalError() && len(s.opts.Formats) > 1 {
-			// fall through to next parser
+		// If all formats fail, the last error must replace any previously
+		// published certificate for this path.
+		if b.HasFatalError() && i+1 < len(s.opts.Formats) {
 			continue
 		}
 		s.mu.Lock()
@@ -317,6 +290,23 @@ func (s *Source) processEntry(ctx context.Context, sink cert.Sink, e fileglob.En
 		sink.Upsert(b)
 		return
 	}
+}
+
+func (s *Source) publishFailure(sink cert.Sink, path, reason string, err error) {
+	b := cert.Bundle{
+		Source: cert.SourceRef{
+			Kind: cert.KindFile, Format: cert.FormatPEM,
+			Location: path, SourceName: s.opts.Name,
+		},
+		Errors: []cert.ItemError{{Index: -1, Reason: reason, Err: err}},
+	}
+	// Replace the stamps of the last good read, or a return to that
+	// target would match them and the error bundle would never be
+	// replaced.
+	s.mu.Lock()
+	s.cache[path] = cacheEntry{readFailed: true, bundle: b}
+	s.mu.Unlock()
+	sink.Upsert(b)
 }
 
 func classifyReadError(err error) string {

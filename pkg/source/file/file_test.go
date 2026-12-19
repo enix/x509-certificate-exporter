@@ -21,6 +21,7 @@ import (
 	"time"
 
 	"github.com/enix/x509-certificate-exporter/v4/pkg/cert"
+	"github.com/enix/x509-certificate-exporter/v4/pkg/cert/der"
 	"github.com/enix/x509-certificate-exporter/v4/pkg/cert/pem"
 	"github.com/enix/x509-certificate-exporter/v4/pkg/fileglob"
 )
@@ -816,5 +817,71 @@ func TestReadErrorBundleDeletedWithPath(t *testing.T) {
 				t.Fatalf("after removal: want 1 delete for %s, got %+v", p, sink.delete)
 			}
 		})
+	}
+}
+
+func TestMultiFormatReplacement(t *testing.T) {
+	p := filepath.Join(t.TempDir(), "cert")
+	writePEM(t, p, "original")
+	src := New(Options{
+		Name: "files", Patterns: []fileglob.Pattern{fileglob.MustCompile(p)},
+		Formats: []cert.FormatParser{pem.New(), der.New()}, SkipUnchanged: true,
+	}, nopLogger())
+	sink := &fakeSink{}
+	src.runOnce(t.Context(), sink, true)
+	if len(sink.upsert) != 1 || len(sink.upsert[0].Items) != 1 {
+		t.Fatal("expected the original certificate")
+	}
+	certDER := sink.upsert[0].Items[0].Cert.Raw
+	if err := os.WriteFile(p, []byte("unparseable"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	src.runOnce(t.Context(), sink, false)
+	if len(sink.upsert) != 2 || !sink.upsert[1].HasFatalError() || sink.upsert[1].Source.Location != p {
+		t.Fatal("all formats failed without replacing the old certificate")
+	}
+	if err := os.WriteFile(p, certDER, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	src.runOnce(t.Context(), sink, false)
+	if len(sink.upsert) != 3 || len(sink.upsert[2].Items) != 1 || sink.upsert[2].Source.Format != cert.FormatDER {
+		t.Fatal("expected a successful fallback to DER")
+	}
+	if err := os.Remove(p); err != nil {
+		t.Fatal(err)
+	}
+	src.runOnce(t.Context(), sink, false)
+	if len(sink.delete) != 1 || sink.delete[0].Format != cert.FormatDER {
+		t.Fatalf("unexpected deletes: %v", sink.delete)
+	}
+}
+
+func TestWalkFailureTrackedUntilDisappearance(t *testing.T) {
+	dir := t.TempDir()
+	target := filepath.Join(dir, "target")
+	writePEM(t, target, "original")
+	link := filepath.Join(dir, "cert.pem")
+	if err := os.Symlink(target, link); err != nil {
+		t.Fatal(err)
+	}
+	src := New(Options{
+		Name: "files", Patterns: []fileglob.Pattern{fileglob.MustCompile(link)},
+		Formats: []cert.FormatParser{pem.New()}, FollowSymlinks: true, SkipUnchanged: true,
+	}, nopLogger())
+	sink := &fakeSink{}
+	src.runOnce(t.Context(), sink, true)
+	if err := os.Remove(target); err != nil {
+		t.Fatal(err)
+	}
+	src.runOnce(t.Context(), sink, false)
+	if len(sink.upsert) != 2 || !sink.upsert[1].HasFatalError() || len(sink.delete) != 0 {
+		t.Fatalf("broken link: upserts=%d deletes=%v", len(sink.upsert), sink.delete)
+	}
+	if err := os.Remove(link); err != nil {
+		t.Fatal(err)
+	}
+	src.runOnce(t.Context(), sink, false)
+	if len(sink.delete) != 1 || sink.delete[0].Location != link {
+		t.Fatalf("expected deletion of broken link, got %v", sink.delete)
 	}
 }

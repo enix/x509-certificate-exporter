@@ -95,12 +95,19 @@ to source names on both item and source metrics.
 
 The exporter combines the keys from all sources separately for Secrets,
 ConfigMaps and CA bundles. Repeating the same key creates a single label.
-When distinct keys produce the same name, each gets a numbered suffix
-in lexicographic order of the original keys. For example, `app-name` and
-`app/name` on Secrets become `secret_label_app_name_conflict1` and
-`secret_label_app_name_conflict2`. Numbers already used by other keys
-are skipped. Reordering the configuration preserves the mapping. Adding
-or removing a conflicting key can change the affected label names.
+When distinct keys produce the same name, each gets the suffix `_h`
+followed by the first eight hexadecimal characters of the SHA-256 digest
+of the original key. For example, `app-name` and `app/name` on Secrets
+become `secret_label_app_name_h8ea81629` and `secret_label_app_name_h99fffaa3`.
+Adding `app.name` gives it `secret_label_app_name_h7f75361a` and leaves
+the other two names unchanged. If only one key remains, it goes back
+to `secret_label_app_name`.
+
+The exporter reserves all unsuffixed names first. If a generated name
+is taken, the exporter extends the digest one character at a time until
+the name is available, then appends `_1`, `_2`, etc. only if the full
+digest is also taken. This rule is independent of `discriminator`,
+which distinguishes items with identical label values.
 
 ### Source selection
 

@@ -238,9 +238,27 @@ type schema struct {
 	idxDiscriminator                                                      int
 }
 
+// Use the original key, independent of its position in the sorted list.
+// A literal key may already occupy a generated name, even at full length.
+func disambiguateLabelName(base, key string, reserved map[string]int) string {
+	sum := sha256.Sum256([]byte(key))
+	digest := hex.EncodeToString(sum[:])
+	for n := 8; n <= len(digest); n++ {
+		name := base + "_h" + digest[:n]
+		if reserved[name] == 0 {
+			return name
+		}
+	}
+	for i := 1; ; i++ {
+		name := base + "_h" + digest + "_" + strconv.Itoa(i)
+		if reserved[name] == 0 {
+			return name
+		}
+	}
+}
+
 // addExposedLabels returns the original keys in the same order as their
-// metric labels. Reserve every natural name before numbering conflicts,
-// including keys that already end in e.g. "_conflict1".
+// metric labels. Reserve all natural names before resolving conflicts.
 func (s *schema) addExposedLabels(prefix string, keys []string) []string {
 	keys = slices.Clone(keys)
 	slices.Sort(keys)
@@ -249,15 +267,11 @@ func (s *schema) addExposedLabels(prefix string, keys []string) []string {
 	for _, key := range keys {
 		counts[sanitiseLabel(key)]++
 	}
-	ordinal := make(map[string]int)
 	for _, key := range keys {
 		name := sanitiseLabel(key)
 		if counts[name] > 1 {
-			base := name
-			for counts[name] != 0 {
-				ordinal[base]++
-				name = base + "_conflict" + strconv.Itoa(ordinal[base])
-			}
+			name = disambiguateLabelName(name, key, counts)
+			counts[name] = 1
 		}
 		s.names = append(s.names, prefix+name)
 	}

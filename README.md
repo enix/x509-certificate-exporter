@@ -189,6 +189,12 @@ stack you already have.
    before the row limit and **Omitted** shows how many fall beyond it.
    Column filters apply only to the returned rows.
 
+   Helm uses `prometheusRules.criticalDaysLeft`, `warningDaysLeft` and
+   `crlWarningDaysLeft` for the dashboard's expiry bands and table colors.
+   The standalone JSON uses 14, 28 and 7 days respectively. The bands
+   describe time remaining, independently of alert expression overrides
+   and alert delays.
+
    Issuer rankings and validity statistics cover all selected targets.
    Each copy of a certificate counts separately. Enable
    `exposeNotBeforeMetric: true` in Helm or `metrics.exposeNotBefore: true`

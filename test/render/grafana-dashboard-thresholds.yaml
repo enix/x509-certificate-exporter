@@ -1,0 +1,6 @@
+grafana:
+  createDashboard: true
+prometheusRules:
+  criticalDaysLeft: 5
+  warningDaysLeft: 30
+  crlWarningDaysLeft: 2

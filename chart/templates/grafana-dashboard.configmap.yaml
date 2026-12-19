@@ -1,6 +1,47 @@
 {{- if .Values.grafana.createDashboard }}
 {{- $path := "grafana-dashboards/x509-certificate-exporter.json" }}
 {{- $dashboardName := regexReplaceAll "(^.*/)(.*)\\.json$" $path "${2}" }}
+{{- $dashboard := .Files.Get $path | mustFromJson }}
+{{- $rules := .Values.prometheusRules }}
+{{- $days := dict "critical_threshold" $rules.criticalDaysLeft "warning_threshold" $rules.warningDaysLeft }}
+{{- range $var := $dashboard.templating.list }}
+  {{- if hasKey $days $var.name }}
+    {{- $_ := set $var "query" (get $days $var.name | int | toString) }}
+  {{- end }}
+{{- end }}
+
+{{- /* Grafana interpolates constants in PromQL and titles, but cell colors
+       need numeric thresholds in seconds. Panel 46 lists certificates,
+       panel 107 lists CRLs. Omit empty bands, including zero-day windows. */}}
+{{- $windows := dict "46" (dict "red" $rules.criticalDaysLeft "yellow" $rules.warningDaysLeft)
+                     "107" (dict "yellow" $rules.crlWarningDaysLeft) }}
+{{- range $panel := $dashboard.panels }}
+  {{- $id := toString $panel.id }}
+  {{- /* A disabled or fully overlapping warning band has no date range. */}}
+  {{- if and (eq $id "20") (le (int $rules.warningDaysLeft) (int $rules.criticalDaysLeft)) }}
+    {{- $_ := set $panel "title" "Warning only" }}
+    {{- $_ := set $panel "description" "The configured warning window is fully covered by the critical window." }}
+  {{- end }}
+  {{- with $limits := get $windows $id }}
+    {{- $steps := list (dict "color" "dark-red" "value" nil) }}
+    {{- $start := 0 }}
+    {{- range $color := list "red" "yellow" }}
+      {{- $end := get $limits $color | int }}
+      {{- if gt $end $start }}
+        {{- $steps = append $steps (dict "color" $color "value" (mul $start 86400)) }}
+        {{- $start = $end }}
+      {{- end }}
+    {{- end }}
+    {{- $steps = append $steps (dict "color" "green" "value" (mul $start 86400)) }}
+    {{- range $override := $panel.fieldConfig.overrides }}
+      {{- range $prop := $override.properties }}
+        {{- if and (eq $override.matcher.options "Time left") (eq $prop.id "thresholds") }}
+          {{- $_ := set $prop.value "steps" $steps }}
+        {{- end }}
+      {{- end }}
+    {{- end }}
+  {{- end }}
+{{- end }}
 apiVersion: v1
 kind: ConfigMap
 metadata:
@@ -17,5 +58,5 @@ metadata:
     {{- toYaml . | trim | nindent 4 }}
   {{- end }}
 data:
-  {{ $dashboardName }}.json: {{ .Files.Get $path | toJson }}
+  {{ $dashboardName }}.json: {{ $dashboard | mustToRawJson | toJson }}
 {{- end }}

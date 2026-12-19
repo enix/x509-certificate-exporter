@@ -1,0 +1,6 @@
+# The constants used by the counters, titles and issuer ranking are in days.
+\"name\":\"critical_threshold\",\"query\":\"5\"
+\"name\":\"warning_threshold\",\"query\":\"30\"
+# Table thresholds are in seconds. Certificate and CRL colors are independent.
+{\"color\":\"red\",\"value\":0},{\"color\":\"yellow\",\"value\":432000},{\"color\":\"green\",\"value\":2592000}
+{\"color\":\"yellow\",\"value\":0},{\"color\":\"green\",\"value\":172800}

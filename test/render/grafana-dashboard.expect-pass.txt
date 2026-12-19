@@ -19,3 +19,11 @@ increase(x509_source_errors_total{
 x509_location
 cabundle_resource_name
 configmap_namespace
+# The chart defaults also work for standalone imports.
+\"name\":\"critical_threshold\",\"query\":\"14\"
+\"name\":\"warning_threshold\",\"query\":\"28\"
+\u003c bool $critical_threshold
+\u003e= bool $critical_threshold
+\u003c bool $warning_threshold
+($warning_threshold * 86400)
+{\"color\":\"yellow\",\"value\":1209600},{\"color\":\"green\",\"value\":2419200}

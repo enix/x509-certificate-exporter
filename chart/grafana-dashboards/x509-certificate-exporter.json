@@ -325,7 +325,7 @@
         "w": 3,
         "h": 4
       },
-      "description": "Certificates expiring in under 14 days. Already expired observations are excluded.",
+      "description": "Upcoming expirations in the critical window, excluding expired observations.",
       "id": 19,
       "options": {
         "colorMode": "value",
@@ -353,14 +353,14 @@
             "type": "prometheus"
           },
           "editorMode": "code",
-          "expr": "sum((((x509_cert_not_after{cluster=~\"$cluster\",job=~\"$job\",instance=~\"$instance\"} - time()) / 86400) >= bool 0) * (((x509_cert_not_after{cluster=~\"$cluster\",job=~\"$job\",instance=~\"$instance\"} - time()) / 86400) < bool 14))",
+          "expr": "sum((((x509_cert_not_after{cluster=~\"$cluster\",job=~\"$job\",instance=~\"$instance\"} - time()) / 86400) >= bool 0) * (((x509_cert_not_after{cluster=~\"$cluster\",job=~\"$job\",instance=~\"$instance\"} - time()) / 86400) < bool $critical_threshold))",
           "refId": "A",
           "instant": true,
           "range": false,
           "format": "time_series"
         }
       ],
-      "title": "< 14d",
+      "title": "< ${critical_threshold}d",
       "type": "stat"
     },
     {
@@ -402,7 +402,7 @@
         "w": 3,
         "h": 4
       },
-      "description": "Days remaining from 14 inclusive to 28 exclusive.",
+      "description": "Upcoming expirations in the warning window, excluding the critical window.",
       "id": 20,
       "options": {
         "colorMode": "value",
@@ -430,14 +430,14 @@
             "type": "prometheus"
           },
           "editorMode": "code",
-          "expr": "sum((((x509_cert_not_after{cluster=~\"$cluster\",job=~\"$job\",instance=~\"$instance\"} - time()) / 86400) >= bool 14) * (((x509_cert_not_after{cluster=~\"$cluster\",job=~\"$job\",instance=~\"$instance\"} - time()) / 86400) < bool 28))",
+          "expr": "sum((((x509_cert_not_after{cluster=~\"$cluster\",job=~\"$job\",instance=~\"$instance\"} - time()) / 86400) >= bool $critical_threshold) * (((x509_cert_not_after{cluster=~\"$cluster\",job=~\"$job\",instance=~\"$instance\"} - time()) / 86400) < bool $warning_threshold))",
           "refId": "A",
           "instant": true,
           "range": false,
           "format": "time_series"
         }
       ],
-      "title": "14–28d",
+      "title": "${critical_threshold}–${warning_threshold}d",
       "type": "stat"
     },
     {
@@ -1215,14 +1215,14 @@
             "type": "prometheus"
           },
           "editorMode": "code",
-          "expr": "label_join(label_replace(topk(10, count by (issuer_CN, issuer_O) (((x509_cert_not_after{cluster=~\"$cluster\",job=~\"$job\",instance=~\"$instance\"} - time()) >= 0) < (28 * 86400))), \"x509_cn\", \"No CN\", \"issuer_CN\", \"^$\"), \"x509_cn\", \"\", \"issuer_CN\", \"x509_cn\")",
+          "expr": "label_join(label_replace(topk(10, count by (issuer_CN, issuer_O) (((x509_cert_not_after{cluster=~\"$cluster\",job=~\"$job\",instance=~\"$instance\"} - time()) >= 0) < ($warning_threshold * 86400))), \"x509_cn\", \"No CN\", \"issuer_CN\", \"^$\"), \"x509_cn\", \"\", \"issuer_CN\", \"x509_cn\")",
           "refId": "A",
           "instant": true,
           "range": false,
           "format": "table"
         }
       ],
-      "title": "Renewals within 28 days · top 10",
+      "title": "Renewals within $warning_threshold days · top 10",
       "transformations": [
         {
           "id": "filterFieldsByName",
@@ -2526,7 +2526,7 @@
         }
       ],
       "type": "table",
-      "description": "Next 100 CRL updates including overdue entries, independently of the certificate window. The warning window is seven days."
+      "description": "Next 100 CRL updates including overdue entries, independently of the certificate window. Yellow indicates that a refresh is due soon."
     },
     {
       "datasource": {
@@ -3977,6 +3977,20 @@
         "query": "25, 50, 100, 250, 500, 1000",
         "skipUrlSync": false,
         "description": "Maximum number of certificates returned by Prometheus, earliest expiry first. Narrow the scope or raise this limit when omitted rows are reported."
+      },
+      {
+        "type": "constant",
+        "name": "critical_threshold",
+        "query": "14",
+        "hide": 2,
+        "skipUrlSync": true
+      },
+      {
+        "type": "constant",
+        "name": "warning_threshold",
+        "query": "28",
+        "hide": 2,
+        "skipUrlSync": true
       }
     ]
   },

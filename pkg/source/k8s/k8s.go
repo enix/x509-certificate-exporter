@@ -296,27 +296,29 @@ func (s *Source) Run(ctx context.Context, sink cert.Sink) error {
 	if err != nil {
 		return fmt.Errorf("create informer name %q: %w", s.opts.Name, err)
 	}
-	defer infName.Release()
-
-	// --- Namespace informer (unchanged: small objects, no OOM risk) ---
 	// Cluster-scoped only; label-based namespace rules require it.
 	if s.opts.Namespace == "" && s.opts.NamespaceFilter.needsLabels() {
 		nsFactory := informers.NewSharedInformerFactoryWithOptions(
 			s.opts.Client, s.opts.ResyncEvery,
 			informers.WithInformerName(infName),
 		)
+		// Shutdown joins the namespace handler and releases infName.
+		defer nsFactory.Shutdown()
 		nsInf := nsFactory.Core().V1().Namespaces().Informer()
-		_, _ = nsInf.AddEventHandler(cache.ResourceEventHandlerFuncs{
+		handler, err := nsInf.AddEventHandler(cache.ResourceEventHandlerFuncs{
 			AddFunc:    func(obj any) { s.onNamespace(sink, obj, false) },
 			UpdateFunc: func(_, obj any) { s.onNamespace(sink, obj, false) },
 			DeleteFunc: func(obj any) { s.onNamespace(sink, obj, true) },
 		})
+		if err != nil {
+			return fmt.Errorf("register namespace handler: %w", err)
+		}
 		nsFactory.Start(ctx.Done())
-		// Namespace selection should be known before processing secrets, so
-		// we sync the namespace cache first before starting the secret list.
+		// The informer cache may be current while its handler is still
+		// populating allowedNamespaces. Wait for delivery of initial events.
 		nsSyncStart := time.Now()
 		s.log.Debug("waiting for namespace informer sync")
-		if !waitForCacheSync(ctx, []cache.SharedInformer{nsInf}) {
+		if !cache.WaitForCacheSync(ctx.Done(), handler.HasSynced) {
 			s.log.Error("namespace informer sync did not complete",
 				"cause", ctx.Err(), "elapsed", time.Since(nsSyncStart))
 			s.recordTransportErr("namespaces", cert.ReasonNamespaceSyncFail)
@@ -332,6 +334,8 @@ func (s *Source) Run(ctx context.Context, sink cert.Sink) error {
 			}
 		}
 		s.log.Debug("namespace informer synced", "elapsed", time.Since(nsSyncStart))
+	} else {
+		defer infName.Release()
 	}
 
 	// --- Secrets and ConfigMaps: direct paginated LIST + WATCH ---
@@ -649,15 +653,6 @@ func (s *Source) deleteAbsentRefs(sink cert.Sink, kind string, seen map[string]s
 			s.replaceKeysLocked(sink, id, nil)
 		}
 	}
-}
-
-func waitForCacheSync(ctx context.Context, infs []cache.SharedInformer) bool {
-	for _, inf := range infs {
-		if !cache.WaitForCacheSync(ctx.Done(), inf.HasSynced) {
-			return false
-		}
-	}
-	return true
 }
 
 // runConfigMapsDirect is the memory-safe replacement for the ConfigMap

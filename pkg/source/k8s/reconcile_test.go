@@ -95,18 +95,20 @@ func TestReconcileKeysOnUpdateAndRelist(t *testing.T) {
 }
 
 func TestNamespaceSelectionReconcilesBothWatches(t *testing.T) {
-	ns := &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: "team", Labels: map[string]string{"other": ""}}}
+	ns := &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: "team", Labels: map[string]string{"watch": ""}}}
 	meta := metav1.ObjectMeta{Name: "bundle", Namespace: ns.Name}
 	data := makeCertPEM(t)
 	client := fake.NewSimpleClientset(ns,
 		&corev1.Secret{ObjectMeta: meta, Data: map[string][]byte{"a.crt": data}},
 		&corev1.ConfigMap{ObjectMeta: meta, Data: map[string]string{"a.crt": string(data)}})
 	rules := []SecretTypeRule{{KeyRe: regexp.MustCompile(`\.crt$`), Parser: pem.New()}}
+	reg := registry.New(registry.Config{}, nopLogger())
+	initialCount := make(chan int, 1)
 	src := New(Options{
 		Name: "both", Client: client, SecretRules: rules, ConfigMapRules: rules,
 		NamespaceFilter: NamespaceFilter{IncludeLabels: []string{"watch"}},
+		OnReady:         func(bool) { initialCount <- reg.Stats().TotalItems },
 	}, nopLogger())
-	reg := registry.New(registry.Config{}, nopLogger())
 	ctx, cancel := context.WithCancel(t.Context())
 	done := make(chan struct{})
 	go func() {
@@ -121,8 +123,11 @@ func TestNamespaceSelectionReconcilesBothWatches(t *testing.T) {
 				watches++
 			}
 		}
-		return watches >= 2
-	}, "both watches started")
+		return watches >= 2 && len(initialCount) != 0
+	}, "both watches started and initial sync complete")
+	if got := <-initialCount; got != 2 {
+		t.Fatalf("items at first sync = %d, want 2", got)
+	}
 	setLabel := func(key string) {
 		t.Helper()
 		updated := ns.DeepCopy()
@@ -131,10 +136,10 @@ func TestNamespaceSelectionReconcilesBothWatches(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	setLabel("watch")
-	waitFor(t, func() bool { return reg.Stats().TotalItems == 2 }, "both watches relisted")
 	setLabel("other")
 	waitFor(t, func() bool { return reg.Stats().TotalItems == 0 }, "both objects evicted")
+	setLabel("watch")
+	waitFor(t, func() bool { return reg.Stats().TotalItems == 2 }, "both watches relisted")
 }
 
 func TestNamespaceExcludedDuringParse(t *testing.T) {

@@ -106,6 +106,7 @@ data:
       {{- end }}
 {{- end }}
 {{- range $dsName, $dsDef := .Values.hostPathsExporter.daemonSets }}
+{{- $watchDirPrefixes := include "x509-certificate-exporter.watchDirPrefixes" (dict "defaults" $.Values.hostPathsExporter "ds" $dsDef) | fromJsonArray }}
 ---
 apiVersion: v1
 kind: ConfigMap
@@ -178,17 +179,9 @@ data:
         # list also confines symlink resolution to these scopes — anything
         # that escapes raises x509_source_errors_total{reason="out_of_scope_symlink"}.
         pathMappings:
-          {{- $watchDirPrefixes := list }}
-          {{- range $entry := dig "watchDirectories" $.Values.hostPathsExporter.watchDirectories $dsDef }}
-          {{- $watchDirPrefixes = append $watchDirPrefixes (include "x509-certificate-exporter.watchDirStaticPrefix" $entry) }}
-          {{- end }}
-          {{- range $prefix := $watchDirPrefixes | uniq }}
+          {{- range $prefix := $watchDirPrefixes }}
           - from: {{ $prefix | quote }}
             to: {{ printf "/mnt/watch/dir-%s/%s" ($prefix | sha1sum) $prefix | clean | quote }}
-          {{- end }}
-          {{- range dig "watchSpecificExtensionDirectories" $.Values.hostPathsExporter.watchSpecificExtensionDirectories $dsDef }}
-          - from: {{ .directory | clean | quote }}
-            to: {{ printf "/mnt/watch/dir-%s/%s" (.directory | clean | sha1sum) (.directory | clean) | clean | quote }}
           {{- end }}
           {{- range dig "watchFiles" $.Values.hostPathsExporter.watchFiles $dsDef }}
           - from: {{ . | clean | dir | quote }}

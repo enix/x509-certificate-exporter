@@ -35,6 +35,7 @@ spec:
 {{- end }}
 {{- with .Values.hostPathsExporter.daemonSets }}
 {{- range $dsName, $dsDef := . }}
+{{- $watchDirPrefixes := include "x509-certificate-exporter.watchDirPrefixes" (dict "defaults" $.Values.hostPathsExporter "ds" $dsDef) | fromJsonArray }}
 ---
 apiVersion: policy/v1beta1
 kind: PodSecurityPolicy
@@ -51,11 +52,7 @@ spec:
   - 'hostPath'
   - 'secret'
   allowedHostPaths:
-  {{- $watchDirPrefixes := list }}
-  {{- range $entry := dig "watchDirectories" $.Values.hostPathsExporter.watchDirectories $dsDef }}
-  {{- $watchDirPrefixes = append $watchDirPrefixes (include "x509-certificate-exporter.watchDirStaticPrefix" $entry) }}
-  {{- end }}
-  {{- range $prefix := $watchDirPrefixes | uniq }}
+  {{- range $prefix := $watchDirPrefixes }}
   - pathPrefix: "{{ $prefix }}"
     readOnly: true
   {{- end }}

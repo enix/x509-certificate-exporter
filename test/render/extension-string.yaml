@@ -1,0 +1,4 @@
+hostPathsExporter:
+  watchSpecificExtensionDirectories: [/etc/ssl/certs]
+  daemonSets:
+    nodes: {}

@@ -688,11 +688,18 @@ hostPathsExporter:
   # @schema
   # -- [SEE README] List of directory paths of the host to scan for PEM encoded certificate files to be watched and exported as metrics. Each entry is a literal directory (scanned one level deep, default) or a shell-glob pattern with `**` for recursion — e.g. `/var/lib/kubelet/pods/**/*.crt` walks every Pod's volume subtree. The static prefix before any `*`/`?`/`[`/`**` is what gets mounted from the host, so a recursive pattern still binds the smallest containing directory rather than the whole filesystem.
   watchDirectories: []
+  # Older schemas accepted strings. Keep unused defaults valid when all
+  # DaemonSets override this list. Active entries must be objects.
   # @schema
   # type: array
-  # items: {type: string}
+  # items:
+  #   type: [object, string]
+  #   required: [directory, extension]
+  #   properties:
+  #     directory: {type: string, minLength: 1}
+  #     extension: {type: string, minLength: 1}
   # @schema
-  # -- [SEE README] List of directory paths of the host to scan for specific extension files to be watched and exported as metrics (one level deep)
+  # -- List of `{directory: /etc/ssl/certs, extension: crt}` entries to scan one level deep. Specify the extension without a leading dot.
   watchSpecificExtensionDirectories: []
   # @schema
   # type: array

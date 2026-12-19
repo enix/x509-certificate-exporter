@@ -1,0 +1,3 @@
+hostPathsExporter:
+  watchSpecificExtensionDirectories:
+    - extension: crt

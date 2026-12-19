@@ -38,6 +38,11 @@ hostPathsExporter:
       watchSpecificExtensionDirectories:
         - directory: /etc/ssl/certs
           extension: crt
+        # Both repeated and overlapping directories share one mount.
+        - directory: /etc/ssl/certs/
+          extension: pem
+        - directory: /var/lib/kubelet/pods
+          extension: cer
       # Single-file watch — mountPath is the parent dir.
       watchFiles:
         - /etc/kubernetes/admin-cert.pem

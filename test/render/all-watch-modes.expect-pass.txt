@@ -1,0 +1,4 @@
+# All extension patterns survive deduplication of the mounts.
+/etc/ssl/certs/*.crt
+/etc/ssl/certs/*.pem
+/var/lib/kubelet/pods/*.cer

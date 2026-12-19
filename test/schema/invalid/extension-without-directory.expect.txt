@@ -1,0 +1,2 @@
+at '/hostPathsExporter/watchSpecificExtensionDirectories/0'
+directory

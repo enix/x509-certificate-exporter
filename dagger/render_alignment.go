@@ -209,6 +209,7 @@ func validateMountAlignment(rendered string) (string, error) {
 			for _, c := range containers {
 				cm, _ := c.(map[string]any)
 				vms, _ := cm["volumeMounts"].([]any)
+				seen := map[string]bool{}
 				for _, vm := range vms {
 					vmm, _ := vm.(map[string]any)
 					vname, _ := vmm["name"].(string)
@@ -220,7 +221,12 @@ func validateMountAlignment(rendered string) (string, error) {
 					if strings.HasPrefix(vname, "dir-") ||
 						strings.HasPrefix(vname, "file-") ||
 						strings.HasPrefix(vname, "kube-") {
-						b.mounts = append(b.mounts, path.Clean(mp))
+						mp = path.Clean(mp)
+						if seen[mp] {
+							return "", fmt.Errorf("%s: duplicate host-path mount %q in one container", name, mp)
+						}
+						seen[mp] = true
+						b.mounts = append(b.mounts, mp)
 					}
 				}
 			}
@@ -295,6 +301,9 @@ func validateMountAlignment(rendered string) (string, error) {
 		// "1 issue(s)" with no actionable context.
 		return "", fmt.Errorf("chart render misaligned: %d issue(s) across %d daemonset(s):\n  %s",
 			len(fails), len(bundles), strings.Join(fails, "\n  "))
+	}
+	if ok == 0 {
+		return "", errors.New("all-watch-modes: no scan paths found in rendered ConfigMaps")
 	}
 	return fmt.Sprintf("OK — %d scan path(s) aligned across %d daemonset(s)\n", ok, len(bundles)), nil
 }

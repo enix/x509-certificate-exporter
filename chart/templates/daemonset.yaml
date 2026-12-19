@@ -1,5 +1,6 @@
 {{- with .Values.hostPathsExporter.daemonSets }}
 {{- range $dsName, $dsDef := . }}
+{{- $watchDirPrefixes := include "x509-certificate-exporter.watchDirPrefixes" (dict "defaults" $.Values.hostPathsExporter "ds" $dsDef) | fromJsonArray }}
 {{- $extraVolumes := concat (dig "extraVolumes" $.Values.hostPathsExporter.extraVolumes $dsDef) $.Values.extraVolumes }}
 {{- $extraVolumeMounts := concat (dig "extraVolumeMounts" $.Values.hostPathsExporter.extraVolumeMounts $dsDef) $.Values.extraVolumeMounts }}
 {{- $extraEnvs := concat (default (list) $.Values.hostPathsExporter.env) (default (list) $dsDef.env) }}
@@ -99,18 +100,9 @@ spec:
         - name: config
           mountPath: /etc/x509-certificate-exporter
           readOnly: true
-        {{- $watchDirPrefixes := list }}
-        {{- range $entry := dig "watchDirectories" $.Values.hostPathsExporter.watchDirectories $dsDef }}
-        {{- $watchDirPrefixes = append $watchDirPrefixes (include "x509-certificate-exporter.watchDirStaticPrefix" $entry) }}
-        {{- end }}
-        {{- range $prefix := $watchDirPrefixes | uniq }}
+        {{- range $prefix := $watchDirPrefixes }}
         - name: dir-{{ $prefix | sha1sum }}
           mountPath: {{ printf "/mnt/watch/dir-%s/%s" ($prefix | sha1sum) $prefix | clean }}
-          readOnly: true
-        {{- end }}
-        {{- range dig "watchSpecificExtensionDirectories" $.Values.hostPathsExporter.watchSpecificExtensionDirectories $dsDef }}
-        - name: dir-{{ .directory| clean | sha1sum }}
-          mountPath: {{ printf "/mnt/watch/dir-%s/%s" (.directory | clean | sha1sum) (.directory | clean) | clean }}
           readOnly: true
         {{- end }}
         {{- range dig "watchFiles" $.Values.hostPathsExporter.watchFiles $dsDef }}
@@ -217,22 +209,10 @@ spec:
       {{- if hasKey $dsDef "hostPathVolumeType" }}
         {{- $hostPathType = $dsDef.hostPathVolumeType }}
       {{- end }}
-      {{- $watchDirPrefixes := list }}
-      {{- range $entry := dig "watchDirectories" $.Values.hostPathsExporter.watchDirectories $dsDef }}
-      {{- $watchDirPrefixes = append $watchDirPrefixes (include "x509-certificate-exporter.watchDirStaticPrefix" $entry) }}
-      {{- end }}
-      {{- range $prefix := $watchDirPrefixes | uniq }}
+      {{- range $prefix := $watchDirPrefixes }}
       - name: dir-{{ $prefix | sha1sum }}
         hostPath:
           path: {{ $prefix }}
-          {{- if $hostPathType }}
-          type: {{ $hostPathType | quote }}
-          {{- end }}
-      {{- end }}
-      {{- range dig "watchSpecificExtensionDirectories" $.Values.hostPathsExporter.watchSpecificExtensionDirectories $dsDef }}
-      - name: dir-{{ .directory | clean | sha1sum }}
-        hostPath:
-          path: {{ .directory | clean }}
           {{- if $hostPathType }}
           type: {{ $hostPathType | quote }}
           {{- end }}

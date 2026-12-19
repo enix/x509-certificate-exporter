@@ -269,6 +269,24 @@ recursive pattern under a concrete directory.
 {{- end -}}
 
 {{/*
+Directory watches and extension filters share a volume per static prefix.
+Keep the individual patterns in the scan config, even for shared mounts.
+*/}}
+{{- define "x509-certificate-exporter.watchDirPrefixes" -}}
+{{- $prefixes := list -}}
+{{- range $entry := dig "watchDirectories" .defaults.watchDirectories .ds -}}
+  {{- $prefixes = append $prefixes (include "x509-certificate-exporter.watchDirStaticPrefix" $entry) -}}
+{{- end -}}
+{{- range $entry := dig "watchSpecificExtensionDirectories" .defaults.watchSpecificExtensionDirectories .ds -}}
+  {{- if not (kindIs "map" $entry) -}}
+    {{- fail "watchSpecificExtensionDirectories entries must specify directory and extension" -}}
+  {{- end -}}
+  {{- $prefixes = append $prefixes ($entry.directory | clean) -}}
+{{- end -}}
+{{- $prefixes | uniq | toJson -}}
+{{- end -}}
+
+{{/*
 kubectl image for hook jobs.
 Precedence: digest > explicit tag > auto-detected cluster version.
 When digest is set the tag is omitted (digest is immutable).

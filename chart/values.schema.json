@@ -368,7 +368,24 @@
         },
         "watchSpecificExtensionDirectories": {
           "items": {
-            "type": "string"
+            "properties": {
+              "directory": {
+                "minLength": 1,
+                "type": "string"
+              },
+              "extension": {
+                "minLength": 1,
+                "type": "string"
+              }
+            },
+            "required": [
+              "directory",
+              "extension"
+            ],
+            "type": [
+              "object",
+              "string"
+            ]
           },
           "type": "array"
         }

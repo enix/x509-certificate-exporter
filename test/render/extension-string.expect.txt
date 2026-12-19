@@ -1,0 +1,1 @@
+watchSpecificExtensionDirectories entries must specify directory and extension

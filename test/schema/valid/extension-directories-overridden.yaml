@@ -1,0 +1,7 @@
+# A legacy string in unused defaults must not break an existing release.
+hostPathsExporter:
+  watchSpecificExtensionDirectories: [/etc/ssl/certs]
+  daemonSets:
+    nodes:
+      watchSpecificExtensionDirectories: []
+      watchDirectories: [/etc/kubernetes/pki]

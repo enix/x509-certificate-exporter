@@ -341,24 +341,19 @@ func (s *Source) Run(ctx context.Context, sink cert.Sink) error {
 	// initial sync via a dedicated channel.
 	secretsSynced := make(chan struct{})
 	cmsSynced := make(chan struct{})
-	var secretsDone, cmsDone chan struct{}
+	// Cancellation can also arrive while waiting for the first LIST.
+	// Keep the sink owned by Run until both workers have stopped.
+	var workers sync.WaitGroup
+	defer workers.Wait()
 
 	if len(s.opts.SecretRules) > 0 {
-		secretsDone = make(chan struct{})
-		go func() {
-			defer close(secretsDone)
-			s.runSecretsDirect(ctx, sink, secretsSynced)
-		}()
+		workers.Go(func() { s.runSecretsDirect(ctx, sink, secretsSynced) })
 	} else {
 		close(secretsSynced)
 	}
 
 	if len(s.opts.ConfigMapRules) > 0 {
-		cmsDone = make(chan struct{})
-		go func() {
-			defer close(cmsDone)
-			s.runConfigMapsDirect(ctx, sink, cmsSynced)
-		}()
+		workers.Go(func() { s.runConfigMapsDirect(ctx, sink, cmsSynced) })
 	} else {
 		close(cmsSynced)
 	}
@@ -393,12 +388,6 @@ func (s *Source) Run(ctx context.Context, sink cert.Sink) error {
 	// own loops driven by ctx.
 	<-ctx.Done()
 	s.log.Debug("kubernetes source stopping", "cause", ctx.Err())
-	if secretsDone != nil {
-		<-secretsDone
-	}
-	if cmsDone != nil {
-		<-cmsDone
-	}
 	return ctx.Err()
 }
 

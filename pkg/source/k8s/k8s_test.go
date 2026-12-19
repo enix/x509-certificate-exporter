@@ -8,6 +8,7 @@ import (
 	"crypto/x509"
 	"crypto/x509/pkix"
 	encpem "encoding/pem"
+	"errors"
 	"io"
 	"log/slog"
 	"math/big"
@@ -15,6 +16,7 @@ import (
 	"runtime"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	corev1 "k8s.io/api/core/v1"
@@ -630,4 +632,46 @@ func TestNamespaceAllowedGlob(t *testing.T) {
 			t.Errorf("namespaceAllowed(%q) = %v; want %v", c.ns, got, c.want)
 		}
 	}
+}
+
+type pausedParser struct {
+	started chan struct{}
+	release chan struct{}
+}
+
+func (p pausedParser) Format() string { return cert.FormatPEM }
+
+func (p pausedParser) Parse(_ []byte, ref cert.SourceRef, _ cert.ParseOptions) cert.Bundle {
+	close(p.started)
+	<-p.release
+	return cert.Bundle{Source: ref}
+}
+
+func TestCancelDuringInitialListWaitsForWorkers(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		parser := pausedParser{started: make(chan struct{}), release: make(chan struct{})}
+		client := fake.NewSimpleClientset(&corev1.Secret{
+			ObjectMeta: metav1.ObjectMeta{Name: "s", Namespace: "ns"},
+			Data:       map[string][]byte{"cert": {}},
+		})
+		src := New(Options{Name: "cancel", Client: client,
+			SecretRules: []SecretTypeRule{{KeyRe: regexp.MustCompile("cert"), Parser: parser}},
+		}, nopLogger())
+		ctx, cancel := context.WithCancel(t.Context())
+		done := make(chan error, 1)
+		go func() { done <- src.Run(ctx, &fakeSink{}) }()
+		<-parser.started
+		cancel()
+		synctest.Wait()
+		select {
+		case <-done:
+			close(parser.release)
+			t.Fatal("Run returned while a list worker could still write to the sink")
+		default:
+		}
+		close(parser.release)
+		if err := <-done; !errors.Is(err, context.Canceled) {
+			t.Fatalf("Run returned %v", err)
+		}
+	})
 }

@@ -181,6 +181,7 @@ type metricRow struct {
 type rowGroups map[string][]metricRow
 
 func (groups rowGroups) add(row metricRow) {
+	row.values = encodeLabelValues(row.values...)
 	// All values are final except the still-empty discriminator. A byte
 	// outside valid UTF-8 separates labels even when a value contains NUL.
 	key := strings.Join(row.values, "\xff")
@@ -224,9 +225,9 @@ func (r *Registry) emitBundleMetrics(ch chan<- prometheus.Metric, bundles []cert
 		if len(group) > 1 {
 			kind := group[0].source.Kind
 			extra := float64(len(group) - 1)
-			r.collisionTotal.WithLabelValues(kind).Add(extra)
+			r.collisionTotal.WithLabelValues(encodeLabelValue(kind)).Add(extra)
 			if r.cfg.Collision == CollisionNever {
-				r.collisionDropped.WithLabelValues(kind).Add(extra)
+				r.collisionDropped.WithLabelValues(encodeLabelValue(kind)).Add(extra)
 			}
 		}
 		for _, row := range r.resolve(group) {

@@ -78,6 +78,19 @@ directory components from `filepath` — handy on hostPath-style
 deployments where every path starts with the same `/mnt/watch/...`
 prefix.
 
+### Label values and UTF-8
+
+Prometheus requires valid UTF-8. A file name on Unix can contain arbitrary
+bytes. If a label value contains invalid UTF-8 or starts with the reserved
+prefix `~hex:`, the exporter writes `~hex:` followed by the lowercase
+hexadecimal encoding of the entire original value. All other values pass
+through unchanged.
+
+For example, the single byte `0xff` becomes `~hex:ff`. The literal text
+`~hex:ff` becomes `~hex:7e6865783a6666`. To recover the original bytes,
+strip the prefix and decode the remainder once. The same rule applies
+to source names on both item and source metrics.
+
 ### Exposed Kubernetes label names
 
 The exporter combines the keys from all sources separately for Secrets,

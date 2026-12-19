@@ -200,7 +200,7 @@ func (r *Registry) initSelfMetrics() {
 	variadicBuildInfo := product.VariadicBuildInfo()
 	buildLabels := make(prometheus.Labels, len(variadicBuildInfo)/2)
 	for i := 0; i < len(variadicBuildInfo); i += 2 {
-		buildLabels[variadicBuildInfo[i].(string)] = variadicBuildInfo[i+1].(string)
+		buildLabels[variadicBuildInfo[i].(string)] = encodeLabelValue(variadicBuildInfo[i+1].(string))
 	}
 	r.buildInfo = prometheus.NewGauge(prometheus.GaugeOpts{
 		Name: "x509_exporter_build_info", Help: "Constant 1, with build labels.",
@@ -278,7 +278,7 @@ func (r *Registry) Upsert(b cert.Bundle) {
 	key := keyFor(b.Source)
 	r.mu.Lock()
 	if _, exists := r.bundles[key]; !exists {
-		r.sourceBundles.WithLabelValues(b.Source.Kind, b.Source.SourceName).Inc()
+		r.sourceBundles.WithLabelValues(encodeLabelValues(b.Source.Kind, b.Source.SourceName)...).Inc()
 	}
 	r.bundles[key] = b
 	r.mu.Unlock()
@@ -291,7 +291,7 @@ func (r *Registry) Delete(ref cert.SourceRef) {
 	r.mu.Lock()
 	if b, ok := r.bundles[key]; ok {
 		delete(r.bundles, key)
-		r.sourceBundles.WithLabelValues(b.Source.Kind, b.Source.SourceName).Dec()
+		r.sourceBundles.WithLabelValues(encodeLabelValues(b.Source.Kind, b.Source.SourceName)...).Dec()
 	}
 	r.mu.Unlock()
 }
@@ -325,11 +325,11 @@ func (r *Registry) recordBundleErrors(b cert.Bundle) {
 			switch b.Source.Format {
 			case cert.FormatPKCS12:
 				if r.pkcs12PassphraseFailures != nil {
-					r.pkcs12PassphraseFailures.WithLabelValues(b.Source.SourceName).Inc()
+					r.pkcs12PassphraseFailures.WithLabelValues(encodeLabelValue(b.Source.SourceName)).Inc()
 				}
 			case cert.FormatJKS:
 				if r.jksPassphraseFailures != nil {
-					r.jksPassphraseFailures.WithLabelValues(b.Source.SourceName).Inc()
+					r.jksPassphraseFailures.WithLabelValues(encodeLabelValue(b.Source.SourceName)).Inc()
 				}
 			}
 		}
@@ -344,7 +344,7 @@ func (r *Registry) MarkSourceUp(kind, name string, up bool) {
 	if up {
 		v = 1
 	}
-	r.sourceUp.WithLabelValues(kind, name).Set(v)
+	r.sourceUp.WithLabelValues(encodeLabelValues(kind, name)...).Set(v)
 }
 
 // MarkSourceError increments x509_source_errors_total for an out-of-bundle
@@ -356,7 +356,7 @@ func (r *Registry) MarkSourceError(kind, name, reason string) {
 		r.uiErrors[name+":"+reason]++
 		r.statsMu.Unlock()
 	}
-	r.sourceErrors.WithLabelValues(kind, name, reason).Inc()
+	r.sourceErrors.WithLabelValues(encodeLabelValues(kind, name, reason)...).Inc()
 }
 
 // ObserveParse observes a parse duration. No-op when diagnostic
@@ -365,7 +365,7 @@ func (r *Registry) ObserveParse(format string, d time.Duration) {
 	if r.parseDuration == nil {
 		return
 	}
-	r.parseDuration.WithLabelValues(format).Observe(d.Seconds())
+	r.parseDuration.WithLabelValues(encodeLabelValue(format)).Observe(d.Seconds())
 }
 
 // ObserveKubeRequest observes a kubernetes request duration. The UI
@@ -380,7 +380,7 @@ func (r *Registry) ObserveKubeRequest(verb, resource string, d time.Duration) {
 	if r.kubeRequestDuration == nil {
 		return
 	}
-	r.kubeRequestDuration.WithLabelValues(verb, resource).Observe(d.Seconds())
+	r.kubeRequestDuration.WithLabelValues(encodeLabelValues(verb, resource)...).Observe(d.Seconds())
 }
 
 // MarkPanic increments the panic counter for a component.
@@ -390,7 +390,7 @@ func (r *Registry) MarkPanic(component string) {
 		r.uiPanics++
 		r.statsMu.Unlock()
 	}
-	r.panicTotal.WithLabelValues(component).Inc()
+	r.panicTotal.WithLabelValues(encodeLabelValue(component)).Inc()
 }
 
 // MarkInformerScope sets the active scope for a kubernetes source.
@@ -404,7 +404,7 @@ func (r *Registry) MarkInformerScope(sourceName, scope string) {
 		if s == scope {
 			v = 1
 		}
-		r.informerScope.WithLabelValues(sourceName, s).Set(v)
+		r.informerScope.WithLabelValues(encodeLabelValues(sourceName, s)...).Set(v)
 	}
 }
 
@@ -420,7 +420,7 @@ func (r *Registry) SetInformerQueueDepth(sourceName, resource string, depth int)
 	if r.informerQueueDepth == nil {
 		return
 	}
-	r.informerQueueDepth.WithLabelValues(sourceName, resource).Set(float64(depth))
+	r.informerQueueDepth.WithLabelValues(encodeLabelValues(sourceName, resource)...).Set(float64(depth))
 }
 
 // MarkWatchResync increments the resync counter.
@@ -430,7 +430,7 @@ func (r *Registry) MarkWatchResync(sourceName, resource string) {
 		r.uiResyncs[sourceName+":"+resource]++
 		r.statsMu.Unlock()
 	}
-	r.watchResyncs.WithLabelValues(sourceName, resource).Inc()
+	r.watchResyncs.WithLabelValues(encodeLabelValues(sourceName, resource)...).Inc()
 }
 
 // MarkTransportError increments the kubernetes-source transport error
@@ -438,7 +438,7 @@ func (r *Registry) MarkWatchResync(sourceName, resource string) {
 // of the cert.Reason* transport constants — anything else is accepted
 // but breaks alert expressions that match on those literals.
 func (r *Registry) MarkTransportError(sourceName, resource, reason string) {
-	r.transportErrors.WithLabelValues(sourceName, resource, reason).Inc()
+	r.transportErrors.WithLabelValues(encodeLabelValues(sourceName, resource, reason)...).Inc()
 }
 
 // PreInitBundleSource materialises counter series at zero for a source
@@ -466,15 +466,15 @@ func (r *Registry) MarkTransportError(sourceName, resource, reason string) {
 // Safe to call multiple times; WithLabelValues is idempotent.
 func (r *Registry) PreInitBundleSource(kind, name string) {
 	for _, reason := range cert.BundleReasons {
-		r.sourceErrors.WithLabelValues(kind, name, reason)
+		r.sourceErrors.WithLabelValues(encodeLabelValues(kind, name, reason)...)
 	}
-	r.collisionTotal.WithLabelValues(kind)
-	r.collisionDropped.WithLabelValues(kind)
+	r.collisionTotal.WithLabelValues(encodeLabelValue(kind))
+	r.collisionDropped.WithLabelValues(encodeLabelValue(kind))
 	if r.pkcs12PassphraseFailures != nil {
-		r.pkcs12PassphraseFailures.WithLabelValues(name)
+		r.pkcs12PassphraseFailures.WithLabelValues(encodeLabelValue(name))
 	}
 	if r.jksPassphraseFailures != nil {
-		r.jksPassphraseFailures.WithLabelValues(name)
+		r.jksPassphraseFailures.WithLabelValues(encodeLabelValue(name))
 	}
 }
 
@@ -493,14 +493,14 @@ func (r *Registry) PreInitBundleSource(kind, name string) {
 // Safe to call multiple times.
 func (r *Registry) PreInitKubeTransport(name string, resources []string, namespaceInformer bool) {
 	for _, resource := range resources {
-		r.watchResyncs.WithLabelValues(name, resource)
+		r.watchResyncs.WithLabelValues(encodeLabelValues(name, resource)...)
 		for _, reason := range cert.KubeTransportPerResourceReasons {
-			r.transportErrors.WithLabelValues(name, resource, reason)
+			r.transportErrors.WithLabelValues(encodeLabelValues(name, resource, reason)...)
 		}
 	}
 	if namespaceInformer {
-		r.watchResyncs.WithLabelValues(name, "namespaces")
-		r.transportErrors.WithLabelValues(name, "namespaces", cert.ReasonNamespaceSyncFail)
+		r.watchResyncs.WithLabelValues(encodeLabelValues(name, "namespaces")...)
+		r.transportErrors.WithLabelValues(encodeLabelValues(name, "namespaces", cert.ReasonNamespaceSyncFail)...)
 	}
 }
 

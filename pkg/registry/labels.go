@@ -10,6 +10,7 @@ import (
 	"strconv"
 	"strings"
 	"unicode"
+	"unicode/utf8"
 
 	"github.com/enix/x509-certificate-exporter/v4/pkg/cert"
 )
@@ -81,6 +82,26 @@ func trimPath(p string, n int) string {
 		res = "/" + res
 	}
 	return res
+}
+
+// Escape the reserved prefix too, so no literal value can impersonate an
+// encoded one. Keep the original bytes in bundle keys and discriminators.
+func encodeLabelValue(value string) string {
+	const prefix = "~hex:"
+	if !utf8.ValidString(value) || strings.HasPrefix(value, prefix) {
+		return prefix + hex.EncodeToString([]byte(value))
+	}
+	return value
+}
+
+// encodeLabelValues prepares a fresh set of values for Prometheus in place.
+func encodeLabelValues(values ...string) []string {
+	for i, value := range values {
+		if value != "" {
+			values[i] = encodeLabelValue(value)
+		}
+	}
+	return values
 }
 
 func sanitiseLabel(s string) string {

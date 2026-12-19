@@ -664,9 +664,9 @@ func TestCancelDuringInitialListWaitsForWorkers(t *testing.T) {
 		cancel()
 		synctest.Wait()
 		select {
-		case <-done:
+		case err := <-done:
 			close(parser.release)
-			t.Fatal("Run returned while a list worker could still write to the sink")
+			t.Fatalf("Run returned %v while a list worker could still write to the sink", err)
 		default:
 		}
 		close(parser.release)

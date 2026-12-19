@@ -21,6 +21,7 @@ import (
 
 	"github.com/enix/x509-certificate-exporter/v4/pkg/cert"
 	"github.com/enix/x509-certificate-exporter/v4/pkg/cert/pem"
+	"github.com/enix/x509-certificate-exporter/v4/pkg/source/internal/parse"
 )
 
 // DefaultRefreshInterval is how often the source re-reads its
@@ -209,7 +210,7 @@ func (s *Source) emit(id entryID, b64Data, refPath string, sink cert.Sink, seen 
 		})
 		return
 	}
-	sink.Upsert(s.parser.Parse(data, ref, cert.ParseOptions{}))
+	sink.Upsert(parse.Bundle(sink, s.parser, data, ref, cert.ParseOptions{}))
 }
 
 func readFile(p string) ([]byte, error) {

@@ -655,8 +655,11 @@ temporarily, scrape, investigate, flip it off.
 
 ### `x509_parse_duration_seconds`
 
-Time spent parsing a single bundle (PEM block sequence, PKCS#12 archive,
-etc.) into the internal certificate representation.
+Time spent in each call to a format parser, including failed attempts.
+For example, trying DER and then successfully reading a file as PEM
+adds one observation to each format. File reads, Kubernetes API calls
+and kubeconfig decoding happen outside the timer. A cache hit that
+skips parsing adds no observations.
 
 - **Type**: histogram
 - **Labels**: `format`

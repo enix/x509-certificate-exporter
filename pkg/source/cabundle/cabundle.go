@@ -41,6 +41,7 @@ import (
 
 	"github.com/enix/x509-certificate-exporter/v4/pkg/cert"
 	pemparse "github.com/enix/x509-certificate-exporter/v4/pkg/cert/pem"
+	"github.com/enix/x509-certificate-exporter/v4/pkg/source/internal/parse"
 )
 
 // Resources gates which K8s resource kinds the source watches. Each is
@@ -399,7 +400,7 @@ func (s *Source) reconcile(sink cert.Sink, id resID, entries []webhookEntry, lab
 			SourceName: s.opts.Name,
 			Attributes: attrs,
 		}
-		b := s.parser.Parse(e.caBundle, ref, cert.ParseOptions{})
+		b := parse.Bundle(sink, s.parser, e.caBundle, ref, cert.ParseOptions{})
 		sink.Upsert(b)
 		now[ref.String()] = ref
 	}

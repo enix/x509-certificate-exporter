@@ -60,6 +60,7 @@ import (
 	"k8s.io/client-go/tools/cache"
 
 	"github.com/enix/x509-certificate-exporter/v4/pkg/cert"
+	"github.com/enix/x509-certificate-exporter/v4/pkg/source/internal/parse"
 )
 
 // Built-in defaults applied by New() and the LIST/WATCH loops. Centralised
@@ -927,7 +928,7 @@ func (s *Source) onSecret(ctx context.Context, sink cert.Sink, obj any, deleted 
 				bundles = append(bundles, b)
 				continue
 			}
-			b := rule.Parser.Parse(v, ref, po)
+			b := parse.Bundle(sink, rule.Parser, v, ref, po)
 			bundles = append(bundles, b)
 		}
 	}
@@ -967,18 +968,18 @@ func (s *Source) onConfigMap(sink cert.Sink, obj any, deleted bool) {
 		if rule.KeyRe == nil {
 			continue
 		}
-		parse := func(key string, data []byte) {
+		parseKey := func(key string, data []byte) {
 			ref := s.refConfigMap(cm, key, rule.Parser.Format())
-			bundles = append(bundles, rule.Parser.Parse(data, ref, rule.ParseOpts))
+			bundles = append(bundles, parse.Bundle(sink, rule.Parser, data, ref, rule.ParseOpts))
 		}
 		for k, v := range cm.Data {
 			if rule.KeyRe.MatchString(k) {
-				parse(k, []byte(v))
+				parseKey(k, []byte(v))
 			}
 		}
 		for k, v := range cm.BinaryData {
 			if rule.KeyRe.MatchString(k) {
-				parse(k, v)
+				parseKey(k, v)
 			}
 		}
 	}

@@ -22,8 +22,11 @@ import (
 
 	"github.com/enix/x509-certificate-exporter/v4/pkg/cert"
 	"github.com/enix/x509-certificate-exporter/v4/pkg/cert/der"
+	"github.com/enix/x509-certificate-exporter/v4/pkg/cert/jks"
 	"github.com/enix/x509-certificate-exporter/v4/pkg/cert/pem"
+	"github.com/enix/x509-certificate-exporter/v4/pkg/cert/pkcs12"
 	"github.com/enix/x509-certificate-exporter/v4/pkg/fileglob"
+	"github.com/enix/x509-certificate-exporter/v4/pkg/source/internal/parsetest"
 )
 
 func nopLogger() *slog.Logger { return slog.New(slog.NewTextHandler(io.Discard, nil)) }
@@ -818,6 +821,24 @@ func TestReadErrorBundleDeletedWithPath(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestParseDuration(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "cert.pem")
+	writePEM(t, path, "leaf")
+	want := map[string]uint64{cert.FormatDER: 1, cert.FormatJKS: 1, cert.FormatPKCS12: 1, cert.FormatPEM: 1}
+	parsetest.Check(t, want, func(sink cert.Sink) {
+		src := New(Options{
+			Name: "files", Patterns: []fileglob.Pattern{fileglob.MustCompile(path)},
+			Formats:       []cert.FormatParser{der.New(), jks.New(), pkcs12.New(), pem.New()},
+			SkipUnchanged: true,
+		}, nopLogger())
+		src.runOnce(t.Context(), sink, true)  // Three failed attempts, then valid PEM.
+		src.runOnce(t.Context(), sink, false) // Cache hit.
+		src.opts.Reader = errReader{err: os.ErrPermission}
+		src.opts.SkipUnchanged = false
+		src.runOnce(t.Context(), sink, false) // Read error before parsing.
+	})
 }
 
 func TestMultiFormatReplacement(t *testing.T) {

@@ -18,6 +18,7 @@ import (
 
 	"github.com/enix/x509-certificate-exporter/v4/pkg/cert"
 	"github.com/enix/x509-certificate-exporter/v4/pkg/fileglob"
+	"github.com/enix/x509-certificate-exporter/v4/pkg/source/internal/parse"
 )
 
 // Reader fetches the bytes of one path. The default implementation reads
@@ -278,7 +279,7 @@ func (s *Source) processEntry(ctx context.Context, sink cert.Sink, e fileglob.En
 			}
 			ref.Attributes["pattern"] = e.Pattern
 		}
-		b := p.Parse(data, ref, s.opts.ParseOpts)
+		b := parse.Bundle(sink, p, data, ref, s.opts.ParseOpts)
 		// If all formats fail, the last error must replace any previously
 		// published certificate for this path.
 		if b.HasFatalError() && i+1 < len(s.opts.Formats) {

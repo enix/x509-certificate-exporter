@@ -24,6 +24,7 @@ import (
 	aggregatorfake "k8s.io/kube-aggregator/pkg/client/clientset_generated/clientset/fake"
 
 	"github.com/enix/x509-certificate-exporter/v4/pkg/cert"
+	"github.com/enix/x509-certificate-exporter/v4/pkg/source/internal/parsetest"
 )
 
 func nopLogger() *slog.Logger { return slog.New(slog.NewTextHandler(io.Discard, nil)) }
@@ -70,6 +71,14 @@ func waitFor(t *testing.T, cond func() bool, msg string) {
 		time.Sleep(20 * time.Millisecond)
 	}
 	t.Fatalf("timeout waiting for: %s", msg)
+}
+
+func TestParseDuration(t *testing.T) {
+	entries := []webhookEntry{{name: "ready", caBundle: makeCertPEM(t)}, {name: "pending"}}
+	parsetest.Check(t, map[string]uint64{cert.FormatPEM: 1}, func(sink cert.Sink) {
+		src := New(Options{Name: "cabundles"}, nopLogger())
+		src.reconcile(sink, resID{kind: kindMutating, name: "hooks"}, entries, nil)
+	})
 }
 
 func TestMWCEmitsOnePerEntry(t *testing.T) {

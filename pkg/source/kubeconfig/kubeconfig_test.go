@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"github.com/enix/x509-certificate-exporter/v4/pkg/cert"
+	"github.com/enix/x509-certificate-exporter/v4/pkg/source/internal/parsetest"
 )
 
 func nopLogger() *slog.Logger { return slog.New(slog.NewTextHandler(io.Discard, nil)) }
@@ -51,6 +52,16 @@ func makeCert(t *testing.T, cn string) []byte {
 	}
 	der, _ := x509.CreateCertificate(rand.Reader, tpl, tpl, &key.PublicKey, key)
 	return encpem.EncodeToMemory(&encpem.Block{Type: "CERTIFICATE", Bytes: der})
+}
+
+func TestParseDuration(t *testing.T) {
+	data := base64.StdEncoding.EncodeToString(makeCert(t, "ca"))
+	parsetest.Check(t, map[string]uint64{cert.FormatPEM: 1}, func(sink cert.Sink) {
+		src := New(Options{Name: "kc"}, nopLogger())
+		seen := map[entryID]struct{}{}
+		src.emit(entryID{"config", "cluster", "valid"}, data, "", sink, seen)
+		src.emit(entryID{"config", "user", "invalid"}, "!", "", sink, seen)
+	})
 }
 
 func TestKubeconfigEmbeddedData(t *testing.T) {

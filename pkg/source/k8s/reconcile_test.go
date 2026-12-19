@@ -14,6 +14,7 @@ import (
 	"github.com/enix/x509-certificate-exporter/v4/pkg/cert/der"
 	"github.com/enix/x509-certificate-exporter/v4/pkg/cert/pem"
 	"github.com/enix/x509-certificate-exporter/v4/pkg/registry"
+	"github.com/enix/x509-certificate-exporter/v4/pkg/source/internal/parsetest"
 )
 
 func TestDeleteExactObject(t *testing.T) {
@@ -35,6 +36,25 @@ func TestDeleteExactObject(t *testing.T) {
 	if got := reg.Stats().TotalItems; got != 4 {
 		t.Fatalf("after ConfigMap deletion: %d items, want 4", got)
 	}
+}
+
+func TestParseDuration(t *testing.T) {
+	data := makeCertPEM(t)
+	block, _ := encpem.Decode(data)
+	meta := metav1.ObjectMeta{Namespace: "ns", Name: "bundle"}
+	parsetest.Check(t, map[string]uint64{cert.FormatPEM: 2, cert.FormatDER: 1}, func(sink cert.Sink) {
+		rule := SecretTypeRule{KeyRe: regexp.MustCompile(`\.crt$`), Parser: pem.New()}
+		src := New(Options{
+			Name: "k", SecretRules: []SecretTypeRule{rule},
+			ConfigMapRules: []SecretTypeRule{rule, {KeyRe: regexp.MustCompile(`\.der$`), Parser: der.New()}},
+		}, nopLogger())
+		src.onSecret(t.Context(), sink, &corev1.Secret{ObjectMeta: meta, Data: map[string][]byte{"a.crt": data}}, false)
+		src.onConfigMap(sink, &corev1.ConfigMap{
+			ObjectMeta: meta,
+			Data:       map[string]string{"a.crt": string(data)},
+			BinaryData: map[string][]byte{"b.der": block.Bytes, "ignored": data},
+		}, false)
+	})
 }
 
 func TestConfigMapBinaryData(t *testing.T) {

@@ -542,21 +542,6 @@ func TestRunNoClient(t *testing.T) {
 	}
 }
 
-func TestParseTrackedKey(t *testing.T) {
-	r := parseTrackedKey("kube-secret:ns/n#tls.crt", "src")
-	if r.Kind != "kube-secret" || r.Location != "ns/n" || r.Key != "tls.crt" || r.SourceName != "src" {
-		t.Fatalf("got %+v", r)
-	}
-	r = parseTrackedKey("file:/x", "src")
-	if r.Kind != "file" || r.Location != "/x" || r.Key != "" {
-		t.Fatalf("got %+v", r)
-	}
-	r = parseTrackedKey("nopcolon", "src")
-	if r.Kind != "" {
-		t.Fatalf("got %+v", r)
-	}
-}
-
 func TestNameAndAcceptName(t *testing.T) {
 	src := New(Options{Name: "x"}, nopLogger())
 	if src.Name() != "x" {

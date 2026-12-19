@@ -203,13 +203,18 @@ type Options struct {
 	Recorder Recorder
 }
 
+// objectID separates Kubernetes objects even when one name prefixes another.
+type objectID struct {
+	kind, location string
+}
+
 // Source implements cert.Source.
 type Source struct {
 	opts Options
 	log  *slog.Logger
 
 	mu      sync.Mutex
-	tracked map[string]struct{} // ref keys we've upserted
+	tracked map[objectID]map[string]string // data key -> format, never the object payload
 
 	// nsLabels caches the latest seen labels per namespace name, keyed by
 	// namespace name. Populated only when NamespaceFilter.needsLabels().
@@ -245,7 +250,7 @@ func New(opts Options, logger *slog.Logger) *Source {
 	return &Source{
 		opts:            opts,
 		log:             logger.With("source_name", opts.Name),
-		tracked:         map[string]struct{}{},
+		tracked:         make(map[objectID]map[string]string),
 		nsLabels:        map[string]map[string]string{},
 		nsLabelsChanged: make(chan struct{}, 1),
 	}
@@ -638,21 +643,14 @@ func (s *Source) watchSecretLoop(ctx context.Context, sink cert.Sink, rv string,
 // that disappeared while the watch was disconnected (or, for the very first
 // list, that disappeared between previous runs).
 func (s *Source) deleteAbsentRefs(sink cert.Sink, kind string, seen map[string]struct{}) {
-	prefix := kind + ":"
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	for k := range s.tracked {
-		if !strings.HasPrefix(k, prefix) {
+	for id := range s.tracked {
+		if id.kind != kind {
 			continue
 		}
-		loc := k[len(prefix):]
-		if h := strings.IndexByte(loc, '#'); h >= 0 {
-			loc = loc[:h]
-		}
-		if _, ok := seen[loc]; !ok {
-			ref := parseTrackedKey(k, s.opts.Name)
-			sink.Delete(ref)
-			delete(s.tracked, k)
+		if _, ok := seen[id.location]; !ok {
+			s.replaceKeysLocked(sink, id, nil)
 		}
 	}
 }
@@ -839,23 +837,23 @@ func (s *Source) onSecret(ctx context.Context, sink cert.Sink, obj any, deleted 
 	if sec == nil {
 		return
 	}
-	loc := fmt.Sprintf("%s/%s", sec.Namespace, sec.Name)
+	id := objectID{kind: cert.KindKubeSecret, location: sec.Namespace + "/" + sec.Name}
 	if deleted {
-		s.deleteAllRefs(sink, cert.KindKubeSecret, loc)
+		s.reconcile(sink, id, nil)
 		s.log.Debug("secret deleted", "namespace", sec.Namespace, "name", sec.Name)
 		return
 	}
 	if !s.acceptName(sec.Name, s.opts.SecretFilter) {
-		s.deleteAllRefs(sink, cert.KindKubeSecret, loc)
+		s.reconcile(sink, id, nil)
 		s.log.Debug("secret rejected", "namespace", sec.Namespace, "name", sec.Name, "reason", cert.ReasonNameFilter)
 		return
 	}
 	if !s.namespaceAllowed(sec.Namespace) {
-		s.deleteAllRefs(sink, cert.KindKubeSecret, loc)
+		s.reconcile(sink, id, nil)
 		s.log.Debug("secret rejected", "namespace", sec.Namespace, "name", sec.Name, "reason", cert.ReasonNamespaceFilter)
 		return
 	}
-	emitted := 0
+	var bundles []cert.Bundle
 	for _, rule := range s.opts.SecretRules {
 		if rule.Type != "" && string(sec.Type) != rule.Type {
 			continue
@@ -935,21 +933,20 @@ func (s *Source) onSecret(ctx context.Context, sink cert.Sink, obj any, deleted 
 					Reason: cert.ReasonBadPassphrase,
 					Err:    passphraseErr,
 				}}}
-				s.trackUpsert(sink, b)
-				emitted++
+				bundles = append(bundles, b)
 				continue
 			}
 			b := rule.Parser.Parse(v, ref, po)
-			s.trackUpsert(sink, b)
-			emitted++
+			bundles = append(bundles, b)
 		}
 	}
-	if emitted == 0 {
+	s.reconcile(sink, id, bundles)
+	if len(bundles) == 0 {
 		s.log.Debug("secret matched no rule",
 			"namespace", sec.Namespace, "name", sec.Name, "type", string(sec.Type))
 	} else {
 		s.log.Debug("secret accepted",
-			"namespace", sec.Namespace, "name", sec.Name, "type", string(sec.Type), "bundles", emitted)
+			"namespace", sec.Namespace, "name", sec.Name, "type", string(sec.Type), "bundles", len(bundles))
 	}
 }
 
@@ -958,23 +955,23 @@ func (s *Source) onConfigMap(sink cert.Sink, obj any, deleted bool) {
 	if cm == nil {
 		return
 	}
-	loc := fmt.Sprintf("%s/%s", cm.Namespace, cm.Name)
+	id := objectID{kind: cert.KindKubeConfigMap, location: cm.Namespace + "/" + cm.Name}
 	if deleted {
-		s.deleteAllRefs(sink, cert.KindKubeConfigMap, loc)
+		s.reconcile(sink, id, nil)
 		s.log.Debug("configmap deleted", "namespace", cm.Namespace, "name", cm.Name)
 		return
 	}
 	if !s.acceptName(cm.Name, s.opts.ConfigMapFilter) {
-		s.deleteAllRefs(sink, cert.KindKubeConfigMap, loc)
+		s.reconcile(sink, id, nil)
 		s.log.Debug("configmap rejected", "namespace", cm.Namespace, "name", cm.Name, "reason", cert.ReasonNameFilter)
 		return
 	}
 	if !s.namespaceAllowed(cm.Namespace) {
-		s.deleteAllRefs(sink, cert.KindKubeConfigMap, loc)
+		s.reconcile(sink, id, nil)
 		s.log.Debug("configmap rejected", "namespace", cm.Namespace, "name", cm.Name, "reason", cert.ReasonNamespaceFilter)
 		return
 	}
-	emitted := 0
+	var bundles []cert.Bundle
 	for _, rule := range s.opts.ConfigMapRules {
 		for k, v := range cm.Data {
 			if rule.KeyRe == nil || !rule.KeyRe.MatchString(k) {
@@ -982,16 +979,16 @@ func (s *Source) onConfigMap(sink cert.Sink, obj any, deleted bool) {
 			}
 			ref := s.refConfigMap(cm, k, rule.Parser.Format())
 			b := rule.Parser.Parse([]byte(v), ref, rule.ParseOpts)
-			s.trackUpsert(sink, b)
-			emitted++
+			bundles = append(bundles, b)
 		}
 	}
-	if emitted == 0 {
+	s.reconcile(sink, id, bundles)
+	if len(bundles) == 0 {
 		s.log.Debug("configmap matched no rule",
 			"namespace", cm.Namespace, "name", cm.Name)
 	} else {
 		s.log.Debug("configmap accepted",
-			"namespace", cm.Namespace, "name", cm.Name, "bundles", emitted)
+			"namespace", cm.Namespace, "name", cm.Name, "bundles", len(bundles))
 	}
 }
 
@@ -1054,54 +1051,39 @@ func (s *Source) refConfigMap(cm *corev1.ConfigMap, key, format string) cert.Sou
 	}
 }
 
-func (s *Source) trackUpsert(sink cert.Sink, b cert.Bundle) {
-	s.mu.Lock()
-	s.tracked[b.Source.String()] = struct{}{}
-	s.mu.Unlock()
-	sink.Upsert(b)
-}
-
-// deleteAllRefs scans the entire tracked set looking for entries that
-// match a given (kind, location). On large clusters with high churn of
-// namespace labels (which call deleteAllRefs on every namespace event)
-// this O(total-refs) loop becomes the dominant cost in onNamespace.
-//
-// TODO(perf): replace s.tracked with a two-level index
-// `map[kind+":"+namespace+"/"]map[string]struct{}` so deleteAllRefs only
-// walks refs that actually live in the affected namespace. Deferred
-// until we observe the bottleneck in practice — see Lot 4 of the audit
-// plan.
-func (s *Source) deleteAllRefs(sink cert.Sink, kind, loc string) {
+// reconcile replaces the complete set of matching keys for one object on
+// every LIST and WATCH update. Parsing and Secret lookups happen outside
+// the lock. Serialize publication with namespace eviction so the tracking
+// index and the sink always agree on which keys are live.
+func (s *Source) reconcile(sink cert.Sink, id objectID, bundles []cert.Bundle) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	prefix := fmt.Sprintf("%s:%s", kind, loc)
-	for k := range s.tracked {
-		if !strings.HasPrefix(k, prefix) {
-			continue
-		}
-		ref := parseTrackedKey(k, s.opts.Name)
-		sink.Delete(ref)
-		delete(s.tracked, k)
+
+	if len(bundles) == 0 {
+		s.replaceKeysLocked(sink, id, nil)
+		return
 	}
+	next := make(map[string]string, len(bundles))
+	for _, b := range bundles {
+		sink.Upsert(b)
+		next[b.Source.Key] = b.Source.Format
+	}
+	s.replaceKeysLocked(sink, id, next)
 }
 
-// parseTrackedKey is the inverse of cert.SourceRef.String().
-func parseTrackedKey(k, sourceName string) cert.SourceRef {
-	// "<kind>:<location>" or "<kind>:<location>#<key>"
-	colon := strings.IndexByte(k, ':')
-	if colon < 0 {
-		return cert.SourceRef{}
+func (s *Source) replaceKeysLocked(sink cert.Sink, id objectID, keep map[string]string) {
+	for key, format := range s.tracked[id] {
+		if _, ok := keep[key]; !ok {
+			sink.Delete(cert.SourceRef{
+				Kind: id.kind, Location: id.location, SourceName: s.opts.Name,
+				Key: key, Format: format,
+			})
+		}
 	}
-	kind := k[:colon]
-	rest := k[colon+1:]
-	loc := rest
-	key := ""
-	if hash := strings.IndexByte(rest, '#'); hash >= 0 {
-		loc = rest[:hash]
-		key = rest[hash+1:]
-	}
-	return cert.SourceRef{
-		Kind: kind, Location: loc, Key: key, SourceName: sourceName,
+	if len(keep) == 0 {
+		delete(s.tracked, id)
+	} else {
+		s.tracked[id] = keep
 	}
 }
 
@@ -1226,24 +1208,13 @@ func (s *Source) onNamespace(sink cert.Sink, obj any, deleted bool) {
 	// resync (or any explicit re-emit performed by the caller) to bring
 	// the still-allowed ones back. For the e2e case the post-sync
 	// re-emit pass after WaitForCacheSync covers the initial population.
-	prefixSec := fmt.Sprintf("kube-secret:%s/", ns.Name)
-	prefixCM := fmt.Sprintf("kube-configmap:%s/", ns.Name)
-	dropped := 0
 	s.mu.Lock()
-	defer func() {
-		s.mu.Unlock()
-		s.log.Debug("namespace labels changed, dropped refs for re-evaluation",
-			"namespace", ns.Name, "deleted", deleted, "dropped", dropped)
-	}()
-	for k := range s.tracked {
-		if !strings.HasPrefix(k, prefixSec) && !strings.HasPrefix(k, prefixCM) {
-			continue
+	for id := range s.tracked {
+		if strings.HasPrefix(id.location, ns.Name+"/") {
+			s.replaceKeysLocked(sink, id, nil)
 		}
-		ref := parseTrackedKey(k, s.opts.Name)
-		sink.Delete(ref)
-		delete(s.tracked, k)
-		dropped++
 	}
+	s.mu.Unlock()
 	// Wake up the secrets list+watch loop so newly-allowed secrets in this
 	// namespace come back without waiting for the 30-min resync timer.
 	// Non-blocking: the channel has buffer 1, so concurrent label changes

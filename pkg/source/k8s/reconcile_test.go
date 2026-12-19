@@ -1,0 +1,94 @@
+package k8s
+
+import (
+	"regexp"
+	"testing"
+
+	corev1 "k8s.io/api/core/v1"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/client-go/kubernetes/fake"
+
+	"github.com/enix/x509-certificate-exporter/v4/pkg/cert"
+	"github.com/enix/x509-certificate-exporter/v4/pkg/cert/pem"
+	"github.com/enix/x509-certificate-exporter/v4/pkg/registry"
+)
+
+func TestDeleteExactObject(t *testing.T) {
+	rules := []SecretTypeRule{{KeyRe: regexp.MustCompile(`\.crt$`), Parser: pem.New()}}
+	src := New(Options{Name: "k", SecretRules: rules, ConfigMapRules: rules}, nopLogger())
+	reg := registry.New(registry.Config{}, nopLogger())
+	data := makeCertPEM(t)
+	for _, name := range []string{"foo", "foobar", "foo-bar"} {
+		meta := metav1.ObjectMeta{Namespace: "ns", Name: name}
+		src.onSecret(t.Context(), reg, &corev1.Secret{ObjectMeta: meta, Data: map[string][]byte{"a.crt": data}}, false)
+		src.onConfigMap(reg, &corev1.ConfigMap{ObjectMeta: meta, Data: map[string]string{"a.crt": string(data)}}, false)
+	}
+	meta := metav1.ObjectMeta{Namespace: "ns", Name: "foo"}
+	src.onSecret(t.Context(), reg, &corev1.Secret{ObjectMeta: meta}, true)
+	if got := reg.Stats().TotalItems; got != 5 {
+		t.Fatalf("after Secret deletion: %d items, want 5", got)
+	}
+	src.onConfigMap(reg, &corev1.ConfigMap{ObjectMeta: meta}, true)
+	if got := reg.Stats().TotalItems; got != 4 {
+		t.Fatalf("after ConfigMap deletion: %d items, want 4", got)
+	}
+}
+
+func TestReconcileKeysOnUpdateAndRelist(t *testing.T) {
+	ctx := t.Context()
+	meta := metav1.ObjectMeta{Namespace: "ns", Name: "bundle"}
+	data := makeCertPEM(t)
+	sec := &corev1.Secret{ObjectMeta: meta, Type: corev1.SecretTypeOpaque, Data: map[string][]byte{"a.crt": data, "b.crt": data}}
+	cm := &corev1.ConfigMap{ObjectMeta: meta, Data: map[string]string{"a.crt": string(data), "b.crt": string(data)}}
+	client := fake.NewSimpleClientset(sec, cm)
+	rule := SecretTypeRule{KeyRe: regexp.MustCompile(`\.crt$`), Parser: pem.New(), Type: "Opaque"}
+	src := New(Options{Name: "k", Client: client, SecretRules: []SecretTypeRule{rule}, ConfigMapRules: []SecretTypeRule{rule}}, nopLogger())
+	sink := &fakeSink{}
+	list := func() {
+		t.Helper()
+		if _, err := src.listSecretPages(ctx, sink); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := src.listConfigMapPages(ctx, sink); err != nil {
+			t.Fatal(err)
+		}
+	}
+	list()
+	delete(sec.Data, "a.crt")
+	delete(cm.Data, "a.crt")
+	src.onSecret(ctx, sink, sec, false)
+	src.onConfigMap(sink, cm, false)
+	checkDeletes := func(key string) {
+		t.Helper()
+		if len(sink.delete) != 2 {
+			t.Fatalf("want two deletes for %q, got %v", key, sink.delete)
+		}
+		for i, kind := range []string{cert.KindKubeSecret, cert.KindKubeConfigMap} {
+			ref := sink.delete[i]
+			if ref.Kind != kind || ref.Location != "ns/bundle" || ref.Key != key || ref.SourceName != "k" {
+				t.Fatalf("unexpected delete: %+v", ref)
+			}
+		}
+		sink.delete = nil
+	}
+	checkDeletes("a.crt")
+
+	// Miss a modification while disconnected. Neither object disappeared.
+	sec.Data = nil
+	cm.Data = map[string]string{"new.crt": string(data)}
+	if _, err := client.CoreV1().Secrets("ns").Update(ctx, sec, metav1.UpdateOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := client.CoreV1().ConfigMaps("ns").Update(ctx, cm, metav1.UpdateOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	list()
+	checkDeletes("b.crt")
+	if err := client.CoreV1().ConfigMaps("ns").Delete(ctx, cm.Name, metav1.DeleteOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	list()
+	if len(sink.delete) != 1 || sink.delete[0].Key != "new.crt" {
+		t.Fatalf("missing object: deletes=%v", sink.delete)
+	}
+}

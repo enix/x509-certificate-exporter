@@ -97,12 +97,7 @@ func TestRecordTransportErrForwardsWithSourceName(t *testing.T) {
 // surrounding plumbing is exercised by TestSecretsWatchEmits etc.
 func newSource(t *testing.T, rule SecretTypeRule, objs ...runtime.Object) *Source {
 	t.Helper()
-	return &Source{
-		opts:     Options{Name: "k", Client: fake.NewSimpleClientset(objs...), SecretRules: []SecretTypeRule{rule}},
-		log:      nopLogger().With("source_kind", "kubernetes"),
-		tracked:  map[string]struct{}{},
-		nsLabels: map[string]map[string]string{},
-	}
+	return New(Options{Name: "k", Client: fake.NewSimpleClientset(objs...), SecretRules: []SecretTypeRule{rule}}, nopLogger())
 }
 
 func TestPassphraseSecretRefSameNamespace(t *testing.T) {

@@ -85,10 +85,38 @@ func (r *requestResult) Increment(ctx context.Context, code string, method strin
 	}
 }
 
+// extractResource reads the collection from a Kubernetes API path. client-go
+// can preserve a proxy prefix and replace object names with {name}.
 func extractResource(path string) string {
-	parts := strings.Split(path, "/")
-	if len(parts) > 0 {
-		return parts[len(parts)-1]
+	parts := strings.Split(strings.Trim(path, "/"), "/")
+	// Match the last /api/<version>/ or /apis/<group>/<version>/.
+	// A gateway may have its own versioned API in the proxy prefix.
+	for i := len(parts) - 2; i >= 1; i-- {
+		core := parts[i-1] == "api"
+		named := i >= 2 && parts[i-2] == "apis" && parts[i-1] != ""
+		if !core && !named {
+			continue
+		}
+		version := parts[i]
+		if len(version) < 2 || version[0] != 'v' || version[1] < '0' || version[1] > '9' {
+			continue
+		}
+		rest := parts[i+1:]
+		if rest[0] == "watch" && len(rest) > 1 {
+			rest = rest[1:]
+		}
+		// Namespaces are themselves a collection, with two subresources.
+		// Other paths under namespaces/<ns>/ name a namespaced collection.
+		if rest[0] == "namespaces" && len(rest) >= 3 && rest[2] != "status" && rest[2] != "finalize" {
+			rest = rest[2:]
+		}
+		if rest[0] == "" || strings.HasPrefix(rest[0], "{") {
+			return "unknown"
+		}
+		return rest[0]
+	}
+	if parts[len(parts)-1] == "version" {
+		return "version"
 	}
 	return "unknown"
 }

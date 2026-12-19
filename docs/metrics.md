@@ -679,9 +679,11 @@ client-go. The metric is fed by client-go's
 not the Kubernetes-style verb. Watches and lists both surface as `GET`.
 
 - **Type**: histogram
-- **Labels**: `verb` (HTTP method, uppercase), `resource` (last
-  segment of the request path, e.g. `secrets`, `configmaps`,
-  `namespaces`)
+- **Labels**: `verb` (HTTP method, uppercase), `resource` (Kubernetes
+  collection, e.g. `secrets`, `configmaps`, `namespaces`). Listing
+  Secrets and fetching a single Secret both use `resource="secrets"`.
+  The server version endpoint uses `version` and unrecognised paths
+  use `unknown`.
 - **Buckets**: `0.001, 0.005, 0.01, 0.05, 0.1, 0.5, 1, 5, 10, 30` seconds
 - **Emitted only when `metrics.exposeDiagnostics` is `true`** (and only
   for Kubernetes sources).

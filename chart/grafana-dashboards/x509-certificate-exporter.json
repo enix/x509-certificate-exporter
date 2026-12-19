@@ -55,7 +55,7 @@
       }
     ]
   },
-  "description": "Unified dashboard for checking certificates expiration: Kubernetes Secrets, certificate files on nodes, or on any server.",
+  "description": "Certificate expirations, issuers, validity periods, revocation lists and exporter diagnostics. Window, List and Rows apply only to the expiration table. Each observed copy counts separately.",
   "editable": true,
   "fiscalYearStartMonth": 0,
   "gnetId": 13922,
@@ -64,28 +64,9 @@
   "links": [],
   "panels": [
     {
-      "collapsed": false,
-      "datasource": null,
-      "gridPos": {
-        "h": 1,
-        "w": 24,
-        "x": 0,
-        "y": 0
-      },
-      "id": 24,
-      "panels": [],
-      "targets": [
-        {
-          "datasource": null,
-          "refId": "A"
-        }
-      ],
-      "title": "Overview",
-      "type": "row"
-    },
-    {
       "datasource": {
-        "uid": "${DS_PROMETHEUS}"
+        "uid": "${DS_PROMETHEUS}",
+        "type": "prometheus"
       },
       "fieldConfig": {
         "defaults": {
@@ -96,369 +77,26 @@
           "thresholds": {
             "mode": "absolute",
             "steps": [
-              {
-                "color": "super-light-blue",
-                "value": null
-              }
-            ]
-          },
-          "unit": "none"
-        },
-        "overrides": []
-      },
-      "gridPos": {
-        "h": 6,
-        "w": 5,
-        "x": 0,
-        "y": 1
-      },
-      "id": 2,
-      "options": {
-        "colorMode": "value",
-        "graphMode": "area",
-        "justifyMode": "auto",
-        "orientation": "auto",
-        "percentChangeColorMode": "standard",
-        "reduceOptions": {
-          "calcs": ["lastNotNull"],
-          "fields": "",
-          "values": false
-        },
-        "showPercentChange": false,
-        "text": {},
-        "textMode": "value",
-        "wideLayout": true
-      },
-      "pluginVersion": "11.2.0",
-      "targets": [
-        {
-          "datasource": {
-            "uid": "${DS_PROMETHEUS}"
-          },
-          "expr": "count(x509_cert_not_after)",
-          "interval": "",
-          "legendFormat": "",
-          "queryType": "randomWalk",
-          "refId": "A"
-        }
-      ],
-      "title": "Total Certificates",
-      "type": "stat"
-    },
-    {
-      "datasource": {
-        "uid": "${DS_PROMETHEUS}"
-      },
-      "fieldConfig": {
-        "defaults": {
-          "color": {
-            "mode": "thresholds"
-          },
-          "mappings": [],
-          "thresholds": {
-            "mode": "absolute",
-            "steps": [
-              {
-                "color": "green",
-                "value": null
-              },
-              {
-                "color": "dark-red",
-                "value": 1
-              }
-            ]
-          },
-          "unit": "none"
-        },
-        "overrides": []
-      },
-      "gridPos": {
-        "h": 6,
-        "w": 3,
-        "x": 5,
-        "y": 1
-      },
-      "id": 18,
-      "options": {
-        "colorMode": "background",
-        "graphMode": "area",
-        "justifyMode": "auto",
-        "orientation": "auto",
-        "percentChangeColorMode": "standard",
-        "reduceOptions": {
-          "calcs": ["lastNotNull"],
-          "fields": "",
-          "values": false
-        },
-        "showPercentChange": false,
-        "text": {},
-        "textMode": "value",
-        "wideLayout": true
-      },
-      "pluginVersion": "11.2.0",
-      "targets": [
-        {
-          "datasource": {
-            "uid": "${DS_PROMETHEUS}"
-          },
-          "expr": "sum(((x509_cert_not_after - time()) / 86400) < bool 0)",
-          "interval": "",
-          "legendFormat": "",
-          "queryType": "randomWalk",
-          "refId": "A"
-        }
-      ],
-      "title": "Expired",
-      "type": "stat"
-    },
-    {
-      "datasource": {
-        "uid": "${DS_PROMETHEUS}"
-      },
-      "fieldConfig": {
-        "defaults": {
-          "color": {
-            "mode": "thresholds"
-          },
-          "mappings": [],
-          "thresholds": {
-            "mode": "absolute",
-            "steps": [
-              {
-                "color": "green",
-                "value": null
-              },
               {
                 "color": "red",
-                "value": 1
-              }
-            ]
-          },
-          "unit": "none"
-        },
-        "overrides": []
-      },
-      "gridPos": {
-        "h": 6,
-        "w": 3,
-        "x": 8,
-        "y": 1
-      },
-      "id": 19,
-      "options": {
-        "colorMode": "background",
-        "graphMode": "area",
-        "justifyMode": "auto",
-        "orientation": "auto",
-        "percentChangeColorMode": "standard",
-        "reduceOptions": {
-          "calcs": ["lastNotNull"],
-          "fields": "",
-          "values": false
-        },
-        "showPercentChange": false,
-        "text": {},
-        "textMode": "value",
-        "wideLayout": true
-      },
-      "pluginVersion": "11.2.0",
-      "targets": [
-        {
-          "datasource": {
-            "uid": "${DS_PROMETHEUS}"
-          },
-          "expr": "sum(0 < ((x509_cert_not_after - time()) / 86400) < bool $critical_threshold)",
-          "interval": "",
-          "legendFormat": "",
-          "queryType": "randomWalk",
-          "refId": "A"
-        }
-      ],
-      "title": "Expiring within $critical_threshold days",
-      "type": "stat"
-    },
-    {
-      "datasource": {
-        "uid": "${DS_PROMETHEUS}"
-      },
-      "fieldConfig": {
-        "defaults": {
-          "color": {
-            "mode": "thresholds"
-          },
-          "mappings": [],
-          "thresholds": {
-            "mode": "absolute",
-            "steps": [
-              {
-                "color": "green",
                 "value": null
               },
               {
-                "color": "yellow",
+                "color": "light-blue",
                 "value": 1
               }
             ]
           },
-          "unit": "none"
+          "unit": "none",
+          "decimals": 0
         },
         "overrides": []
       },
       "gridPos": {
-        "h": 6,
+        "x": 0,
+        "y": 0,
         "w": 3,
-        "x": 11,
-        "y": 1
-      },
-      "id": 20,
-      "options": {
-        "colorMode": "background",
-        "graphMode": "area",
-        "justifyMode": "auto",
-        "orientation": "auto",
-        "percentChangeColorMode": "standard",
-        "reduceOptions": {
-          "calcs": ["lastNotNull"],
-          "fields": "",
-          "values": false
-        },
-        "showPercentChange": false,
-        "text": {},
-        "textMode": "value",
-        "wideLayout": true
-      },
-      "pluginVersion": "11.2.0",
-      "targets": [
-        {
-          "datasource": {
-            "uid": "${DS_PROMETHEUS}"
-          },
-          "expr": "sum(0 < ((x509_cert_not_after - time()) / 86400) < bool $warning_threshold)",
-          "instant": false,
-          "interval": "",
-          "legendFormat": "",
-          "queryType": "randomWalk",
-          "refId": "A"
-        }
-      ],
-      "title": "Expiring within $warning_threshold days",
-      "type": "stat"
-    },
-    {
-      "datasource": {
-        "uid": "${DS_PROMETHEUS}"
-      },
-      "fieldConfig": {
-        "defaults": {
-          "color": {
-            "mode": "palette-classic"
-          },
-          "custom": {
-            "hideFrom": {
-              "legend": false,
-              "tooltip": false,
-              "viz": false
-            }
-          },
-          "decimals": 0,
-          "mappings": [],
-          "unit": "short"
-        },
-        "overrides": []
-      },
-      "gridPos": {
-        "h": 6,
-        "w": 7,
-        "x": 14,
-        "y": 1
-      },
-      "id": 8,
-      "options": {
-        "legend": {
-          "calcs": [],
-          "displayMode": "table",
-          "placement": "right",
-          "showLegend": true,
-          "values": ["value", "percent"]
-        },
-        "pieType": "donut",
-        "reduceOptions": {
-          "calcs": ["lastNotNull"],
-          "fields": "",
-          "values": false
-        },
-        "tooltip": {
-          "mode": "single",
-          "sort": "none"
-        }
-      },
-      "pluginVersion": "7.4.1",
-      "targets": [
-        {
-          "datasource": {
-            "uid": "${DS_PROMETHEUS}"
-          },
-          "expr": "count(x509_cert_not_after{secret_name!=\"\"})",
-          "instant": true,
-          "interval": "",
-          "legendFormat": "Kubernetes Secret",
-          "queryType": "randomWalk",
-          "refId": "A"
-        },
-        {
-          "datasource": {
-            "uid": "${DS_PROMETHEUS}"
-          },
-          "expr": "count(x509_cert_not_after{filepath!=\"\",embedded_key!=\"\"})",
-          "hide": false,
-          "instant": true,
-          "interval": "",
-          "legendFormat": "Kubeconfig Embedded",
-          "refId": "B"
-        },
-        {
-          "datasource": {
-            "uid": "${DS_PROMETHEUS}"
-          },
-          "expr": "count(x509_cert_not_after{filepath!=\"\",embedded_key=\"\"})",
-          "hide": false,
-          "instant": true,
-          "interval": "",
-          "legendFormat": "Certificate File",
-          "refId": "C"
-        }
-      ],
-      "title": "Media",
-      "type": "piechart"
-    },
-    {
-      "datasource": {
-        "uid": "${DS_PROMETHEUS}"
-      },
-      "fieldConfig": {
-        "defaults": {
-          "color": {
-            "mode": "thresholds"
-          },
-          "mappings": [],
-          "thresholds": {
-            "mode": "absolute",
-            "steps": [
-              {
-                "color": "super-light-blue",
-                "value": null
-              }
-            ]
-          },
-          "unit": "none"
-        },
-        "overrides": []
-      },
-      "gridPos": {
-        "h": 3,
-        "w": 3,
-        "x": 21,
-        "y": 1
+        "h": 4
       },
       "description": "Reporting targets identified by cluster (when present), job and instance. Each target counts once across all its sources.",
       "id": 17,
@@ -469,7 +107,9 @@
         "orientation": "auto",
         "percentChangeColorMode": "standard",
         "reduceOptions": {
-          "calcs": ["lastNotNull"],
+          "calcs": [
+            "lastNotNull"
+          ],
           "fields": "",
           "values": false
         },
@@ -478,26 +118,478 @@
         "textMode": "value",
         "wideLayout": true
       },
-      "pluginVersion": "11.2.0",
+      "pluginVersion": "11.1.0",
       "targets": [
         {
           "datasource": {
-            "uid": "${DS_PROMETHEUS}"
+            "uid": "${DS_PROMETHEUS}",
+            "type": "prometheus"
           },
-          "expr": "count(group by (cluster, job, instance) (x509_exporter_build_info)) or vector(0)",
+          "editorMode": "code",
+          "expr": "count(group by (cluster, job, instance) (x509_exporter_build_info{cluster=~\"$cluster\",job=~\"$job\",instance=~\"$instance\"})) or vector(0)",
+          "refId": "A",
           "instant": true,
-          "interval": "",
-          "legendFormat": "",
           "range": false,
-          "refId": "A"
+          "format": "time_series"
         }
       ],
-      "title": "Exporters",
+      "title": "Targets",
       "type": "stat"
     },
     {
       "datasource": {
-        "uid": "${DS_PROMETHEUS}"
+        "uid": "${DS_PROMETHEUS}",
+        "type": "prometheus"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "thresholds"
+          },
+          "mappings": [],
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "orange",
+                "value": null
+              },
+              {
+                "color": "light-blue",
+                "value": 1
+              }
+            ]
+          },
+          "unit": "none",
+          "decimals": 0
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "x": 3,
+        "y": 0,
+        "w": 3,
+        "h": 4
+      },
+      "description": "Total certificate observations across the selected targets, without list filters. Multiple copies count separately.",
+      "id": 2,
+      "options": {
+        "colorMode": "value",
+        "graphMode": "none",
+        "justifyMode": "auto",
+        "orientation": "auto",
+        "percentChangeColorMode": "standard",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "showPercentChange": false,
+        "text": {},
+        "textMode": "value",
+        "wideLayout": true
+      },
+      "pluginVersion": "11.1.0",
+      "targets": [
+        {
+          "datasource": {
+            "uid": "${DS_PROMETHEUS}",
+            "type": "prometheus"
+          },
+          "editorMode": "code",
+          "expr": "count(x509_cert_not_after{cluster=~\"$cluster\",job=~\"$job\",instance=~\"$instance\"}) or (0 * count(x509_exporter_build_info{cluster=~\"$cluster\",job=~\"$job\",instance=~\"$instance\"}))",
+          "refId": "A",
+          "instant": true,
+          "range": false,
+          "format": "time_series"
+        }
+      ],
+      "title": "Observed",
+      "type": "stat"
+    },
+    {
+      "datasource": {
+        "uid": "${DS_PROMETHEUS}",
+        "type": "prometheus"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "thresholds"
+          },
+          "mappings": [],
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "text",
+                "value": null
+              },
+              {
+                "color": "green",
+                "value": 0
+              },
+              {
+                "color": "dark-red",
+                "value": 1
+              }
+            ]
+          },
+          "unit": "none",
+          "decimals": 0
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "x": 6,
+        "y": 0,
+        "w": 3,
+        "h": 4
+      },
+      "description": "Certificates past their expiration date.",
+      "id": 18,
+      "options": {
+        "colorMode": "value",
+        "graphMode": "none",
+        "justifyMode": "auto",
+        "orientation": "auto",
+        "percentChangeColorMode": "standard",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "showPercentChange": false,
+        "text": {},
+        "textMode": "value",
+        "wideLayout": true
+      },
+      "pluginVersion": "11.1.0",
+      "targets": [
+        {
+          "datasource": {
+            "uid": "${DS_PROMETHEUS}",
+            "type": "prometheus"
+          },
+          "editorMode": "code",
+          "expr": "sum(((x509_cert_not_after{cluster=~\"$cluster\",job=~\"$job\",instance=~\"$instance\"} - time()) / 86400) < bool 0)",
+          "refId": "A",
+          "instant": true,
+          "range": false,
+          "format": "time_series"
+        }
+      ],
+      "title": "Expired",
+      "type": "stat"
+    },
+    {
+      "datasource": {
+        "uid": "${DS_PROMETHEUS}",
+        "type": "prometheus"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "thresholds"
+          },
+          "mappings": [],
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "text",
+                "value": null
+              },
+              {
+                "color": "green",
+                "value": 0
+              },
+              {
+                "color": "red",
+                "value": 1
+              }
+            ]
+          },
+          "unit": "none",
+          "decimals": 0
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "x": 9,
+        "y": 0,
+        "w": 3,
+        "h": 4
+      },
+      "description": "Certificates expiring in under 14 days. Already expired observations are excluded.",
+      "id": 19,
+      "options": {
+        "colorMode": "value",
+        "graphMode": "none",
+        "justifyMode": "auto",
+        "orientation": "auto",
+        "percentChangeColorMode": "standard",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "showPercentChange": false,
+        "text": {},
+        "textMode": "value",
+        "wideLayout": true
+      },
+      "pluginVersion": "11.1.0",
+      "targets": [
+        {
+          "datasource": {
+            "uid": "${DS_PROMETHEUS}",
+            "type": "prometheus"
+          },
+          "editorMode": "code",
+          "expr": "sum((((x509_cert_not_after{cluster=~\"$cluster\",job=~\"$job\",instance=~\"$instance\"} - time()) / 86400) >= bool 0) * (((x509_cert_not_after{cluster=~\"$cluster\",job=~\"$job\",instance=~\"$instance\"} - time()) / 86400) < bool 14))",
+          "refId": "A",
+          "instant": true,
+          "range": false,
+          "format": "time_series"
+        }
+      ],
+      "title": "< 14d",
+      "type": "stat"
+    },
+    {
+      "datasource": {
+        "uid": "${DS_PROMETHEUS}",
+        "type": "prometheus"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "thresholds"
+          },
+          "mappings": [],
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "text",
+                "value": null
+              },
+              {
+                "color": "green",
+                "value": 0
+              },
+              {
+                "color": "yellow",
+                "value": 1
+              }
+            ]
+          },
+          "unit": "none",
+          "decimals": 0
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 0,
+        "w": 3,
+        "h": 4
+      },
+      "description": "Days remaining from 14 inclusive to 28 exclusive.",
+      "id": 20,
+      "options": {
+        "colorMode": "value",
+        "graphMode": "none",
+        "justifyMode": "auto",
+        "orientation": "auto",
+        "percentChangeColorMode": "standard",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "showPercentChange": false,
+        "text": {},
+        "textMode": "value",
+        "wideLayout": true
+      },
+      "pluginVersion": "11.1.0",
+      "targets": [
+        {
+          "datasource": {
+            "uid": "${DS_PROMETHEUS}",
+            "type": "prometheus"
+          },
+          "editorMode": "code",
+          "expr": "sum((((x509_cert_not_after{cluster=~\"$cluster\",job=~\"$job\",instance=~\"$instance\"} - time()) / 86400) >= bool 14) * (((x509_cert_not_after{cluster=~\"$cluster\",job=~\"$job\",instance=~\"$instance\"} - time()) / 86400) < bool 28))",
+          "refId": "A",
+          "instant": true,
+          "range": false,
+          "format": "time_series"
+        }
+      ],
+      "title": "14–28d",
+      "type": "stat"
+    },
+    {
+      "datasource": {
+        "uid": "${DS_PROMETHEUS}",
+        "type": "prometheus"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "thresholds"
+          },
+          "mappings": [],
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "text",
+                "value": null
+              },
+              {
+                "color": "green",
+                "value": 0
+              },
+              {
+                "color": "red",
+                "value": 1
+              }
+            ]
+          },
+          "unit": "none",
+          "decimals": 0
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "x": 15,
+        "y": 0,
+        "w": 3,
+        "h": 4
+      },
+      "description": "CRLs past nextUpdate. No data means no CRLs were observed.",
+      "id": 105,
+      "options": {
+        "colorMode": "value",
+        "graphMode": "none",
+        "justifyMode": "auto",
+        "orientation": "auto",
+        "percentChangeColorMode": "standard",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "showPercentChange": false,
+        "text": {},
+        "textMode": "value",
+        "wideLayout": true
+      },
+      "pluginVersion": "11.1.0",
+      "targets": [
+        {
+          "datasource": {
+            "uid": "${DS_PROMETHEUS}",
+            "type": "prometheus"
+          },
+          "editorMode": "code",
+          "expr": "sum(x509_crl_next_update{cluster=~\"$cluster\",job=~\"$job\",instance=~\"$instance\"} < bool time())",
+          "refId": "A",
+          "instant": true,
+          "range": false,
+          "format": "time_series"
+        }
+      ],
+      "title": "Late CRLs",
+      "type": "stat"
+    },
+    {
+      "datasource": {
+        "uid": "${DS_PROMETHEUS}",
+        "type": "prometheus"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "thresholds"
+          },
+          "mappings": [],
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "light-blue",
+                "value": null
+              }
+            ]
+          },
+          "unit": "none",
+          "decimals": 0
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "x": 18,
+        "y": 0,
+        "w": 3,
+        "h": 4
+      },
+      "description": "Observations matching Window and List before the row limit. The six counters on the left cover all selected targets.",
+      "id": 109,
+      "options": {
+        "colorMode": "value",
+        "graphMode": "none",
+        "justifyMode": "auto",
+        "orientation": "auto",
+        "percentChangeColorMode": "standard",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "showPercentChange": false,
+        "text": {},
+        "textMode": "value",
+        "wideLayout": true
+      },
+      "pluginVersion": "11.1.0",
+      "targets": [
+        {
+          "datasource": {
+            "uid": "${DS_PROMETHEUS}",
+            "type": "prometheus"
+          },
+          "editorMode": "code",
+          "expr": "(count((((x509_cert_not_after{cluster=~\"$cluster\",job=~\"$job\",instance=~\"$instance\"} - time()) >= $list_start) < ($list_threshold * 86400))) or (0 * count(x509_cert_not_after{cluster=~\"$cluster\",job=~\"$job\",instance=~\"$instance\"})))",
+          "refId": "A",
+          "instant": true,
+          "range": false,
+          "format": "time_series"
+        }
+      ],
+      "title": "Matches",
+      "type": "stat"
+    },
+    {
+      "datasource": {
+        "uid": "${DS_PROMETHEUS}",
+        "type": "prometheus"
       },
       "fieldConfig": {
         "defaults": {
@@ -513,30 +605,34 @@
                 "value": null
               },
               {
-                "color": "red",
+                "color": "orange",
                 "value": 1
               }
             ]
           },
-          "unit": "none"
+          "unit": "none",
+          "decimals": 0
         },
         "overrides": []
       },
       "gridPos": {
-        "h": 3,
-        "w": 3,
         "x": 21,
-        "y": 4
+        "y": 0,
+        "w": 3,
+        "h": 4
       },
-      "id": 36,
+      "description": "Matching observations beyond the row limit. Narrow the scope or raise Rows to see more. Ties at the cutoff can change order.",
+      "id": 110,
       "options": {
         "colorMode": "value",
-        "graphMode": "area",
+        "graphMode": "none",
         "justifyMode": "auto",
         "orientation": "auto",
         "percentChangeColorMode": "standard",
         "reduceOptions": {
-          "calcs": ["lastNotNull"],
+          "calcs": [
+            "lastNotNull"
+          ],
           "fields": "",
           "values": false
         },
@@ -545,46 +641,28 @@
         "textMode": "value",
         "wideLayout": true
       },
-      "pluginVersion": "11.2.0",
+      "pluginVersion": "11.1.0",
       "targets": [
         {
           "datasource": {
-            "uid": "${DS_PROMETHEUS}"
+            "uid": "${DS_PROMETHEUS}",
+            "type": "prometheus"
           },
-          "expr": "sum(x509_source_errors_total)",
-          "instant": false,
-          "interval": "",
-          "legendFormat": "",
-          "queryType": "randomWalk",
-          "refId": "A"
+          "editorMode": "code",
+          "expr": "clamp_min((count((((x509_cert_not_after{cluster=~\"$cluster\",job=~\"$job\",instance=~\"$instance\"} - time()) >= $list_start) < ($list_threshold * 86400))) or (0 * count(x509_cert_not_after{cluster=~\"$cluster\",job=~\"$job\",instance=~\"$instance\"}))) - $list_limit, 0)",
+          "refId": "A",
+          "instant": true,
+          "range": false,
+          "format": "time_series"
         }
       ],
-      "title": "Exporter Errors",
+      "title": "Omitted",
       "type": "stat"
     },
     {
-      "collapsed": false,
-      "datasource": null,
-      "gridPos": {
-        "h": 1,
-        "w": 24,
-        "x": 0,
-        "y": 7
-      },
-      "id": 26,
-      "panels": [],
-      "targets": [
-        {
-          "datasource": null,
-          "refId": "A"
-        }
-      ],
-      "title": "Expiration",
-      "type": "row"
-    },
-    {
       "datasource": {
-        "uid": "${DS_PROMETHEUS}"
+        "uid": "${DS_PROMETHEUS}",
+        "type": "prometheus"
       },
       "fieldConfig": {
         "defaults": {
@@ -596,14 +674,15 @@
               "type": "auto"
             },
             "filterable": true,
-            "inspect": false
+            "inspect": true,
+            "minWidth": 95
           },
           "mappings": [],
           "thresholds": {
             "mode": "absolute",
             "steps": [
               {
-                "color": "red",
+                "color": "text",
                 "value": null
               }
             ]
@@ -613,26 +692,30 @@
           {
             "matcher": {
               "id": "byName",
-              "options": "Time Left"
+              "options": "Time left"
             },
             "properties": [
+              {
+                "id": "custom.filterable",
+                "value": false
+              },
               {
                 "id": "custom.align",
                 "value": "center"
               },
               {
                 "id": "custom.width",
-                "value": 200
+                "value": 112
               },
               {
-                "id": "custom.filterable",
-                "value": false
+                "id": "unit",
+                "value": "s"
               },
               {
                 "id": "custom.cellOptions",
                 "value": {
-                  "mode": "gradient",
-                  "type": "color-background"
+                  "type": "color-background",
+                  "mode": "basic"
                 }
               },
               {
@@ -650,28 +733,159 @@
                     },
                     {
                       "color": "yellow",
-                      "value": 7
+                      "value": 1209600
                     },
                     {
                       "color": "green",
-                      "value": 28
+                      "value": 2419200
                     }
                   ]
                 }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Origin"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 110
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Location"
+            },
+            "properties": [
+              {
+                "id": "custom.cellOptions",
+                "value": {
+                  "type": "auto",
+                  "wrapText": true
+                }
               },
               {
-                "id": "unit",
-                "value": "d"
+                "id": "custom.minWidth",
+                "value": 218
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Source"
+            },
+            "properties": [
+              {
+                "id": "custom.cellOptions",
+                "value": {
+                  "type": "auto",
+                  "wrapText": true
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Subject"
+            },
+            "properties": [
+              {
+                "id": "custom.cellOptions",
+                "value": {
+                  "type": "auto",
+                  "wrapText": true
+                }
+              },
+              {
+                "id": "custom.minWidth",
+                "value": 143
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Issuer"
+            },
+            "properties": [
+              {
+                "id": "custom.cellOptions",
+                "value": {
+                  "type": "auto",
+                  "wrapText": true
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Cluster"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 92
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Job"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 85
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Instance"
+            },
+            "properties": [
+              {
+                "id": "custom.cellOptions",
+                "value": {
+                  "type": "auto",
+                  "wrapText": true
+                }
+              },
+              {
+                "id": "custom.minWidth",
+                "value": 119
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "ID"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 82
               }
             ]
           }
         ]
       },
       "gridPos": {
-        "h": 13,
-        "w": 12,
         "x": 0,
-        "y": 8
+        "y": 4,
+        "w": 24,
+        "h": 12
       },
       "id": 46,
       "options": {
@@ -679,34 +893,35 @@
         "footer": {
           "countRows": false,
           "fields": "",
-          "reducer": ["sum"],
+          "reducer": [
+            "sum"
+          ],
           "show": false
         },
         "showHeader": true
       },
-      "pluginVersion": "11.2.0",
+      "pluginVersion": "11.1.0",
       "targets": [
         {
           "datasource": {
-            "uid": "${DS_PROMETHEUS}"
+            "uid": "${DS_PROMETHEUS}",
+            "type": "prometheus"
           },
-          "exemplar": false,
-          "expr": "sort(((x509_cert_not_after{secret_name!=\"\"} - time()) / 86400) < $list_threshold)",
-          "format": "table",
+          "editorMode": "code",
+          "expr": "sort(label_replace(label_join(label_replace(label_replace(label_join(label_join(label_replace(label_join(label_replace(label_replace(label_replace(label_replace(label_replace(label_replace(label_replace(bottomk($list_limit, (((x509_cert_not_after{cluster=~\"$cluster\",job=~\"$job\",instance=~\"$instance\"} - time()) >= $list_start) < ($list_threshold * 86400))),\n  \"x509_origin\", \"Other\", \"job\", \".*\"),\n  \"x509_origin\", \"File\", \"filename\", \".+\"),\n  \"x509_origin\", \"File\", \"filepath\", \".+\"),\n  \"x509_origin\", \"Kubeconfig\", \"embedded_kind\", \".+\"),\n  \"x509_origin\", \"Secret\", \"secret_name\", \".+\"),\n  \"x509_origin\", \"ConfigMap\", \"configmap_name\", \".+\"),\n  \"x509_origin\", \"CA bundle\", \"cabundle_resource_name\", \".+\"),\n  \"x509_location\", \"\", \"secret_namespace\", \"configmap_namespace\", \"cabundle_resource_kind\", \"filename\"),\n  \"x509_location\", \"$1\", \"filepath\", \"(.+)\"),\n  \"x509_resource\", \"\", \"secret_name\", \"configmap_name\", \"cabundle_resource_name\", \"embedded_kind\"),\n  \"x509_item\", \"\", \"secret_key\", \"configmap_key\", \"cabundle_entry\", \"embedded_key\"),\n  \"x509_resource\", \"/$1\", \"x509_resource\", \"(.+)\"),\n  \"x509_item\", \"/$1\", \"x509_item\", \"(.+)\"),\n  \"x509_location\", \"\", \"x509_location\", \"x509_resource\", \"x509_item\"),\n  \"x509_location\", \"—\", \"x509_location\", \"^$\"))",
+          "refId": "A",
           "instant": true,
-          "interval": "",
-          "legendFormat": "",
-          "queryType": "randomWalk",
-          "refId": "A"
+          "range": false,
+          "format": "table"
         }
       ],
-      "title": "Kubernetes Secrets (time left < $list_threshold days)",
+      "title": "Certificate expirations · < $list_threshold days · first $list_limit",
       "transformations": [
         {
           "id": "filterFieldsByName",
           "options": {
             "include": {
-              "pattern": "^(subject_CN|secret_namespace|secret_name|Value)$"
+              "pattern": "^(Value|x509_origin|x509_location|source_name|subject_CN|issuer_CN|cluster|job|instance|serial_number|discriminator)$"
             }
           }
         },
@@ -715,25 +930,54 @@
           "options": {
             "excludeByName": {},
             "indexByName": {
-              "Value": 3,
-              "secret_name": 2,
-              "secret_namespace": 1,
-              "subject_CN": 0
+              "Value": 0,
+              "x509_origin": 1,
+              "x509_location": 2,
+              "source_name": 3,
+              "subject_CN": 4,
+              "issuer_CN": 5,
+              "cluster": 6,
+              "job": 7,
+              "instance": 8,
+              "serial_number": 9,
+              "discriminator": 10
             },
             "renameByName": {
-              "Value": "Time Left",
-              "secret_name": "Secret Name",
-              "secret_namespace": "Secret Namespace",
-              "subject_CN": "Subject CN"
+              "Value": "Time left",
+              "x509_origin": "Origin",
+              "x509_location": "Location",
+              "source_name": "Source",
+              "subject_CN": "Subject",
+              "issuer_CN": "Issuer",
+              "cluster": "Cluster",
+              "job": "Job",
+              "instance": "Instance",
+              "serial_number": "Serial",
+              "discriminator": "ID"
             }
           }
         }
       ],
-      "type": "table"
+      "type": "table",
+      "description": "Earliest expiry first. Window, List and Rows apply here. A negative duration is overdue. Column filters act on the returned rows only. Use target filters to narrow the selection before the limit."
+    },
+    {
+      "type": "row",
+      "collapsed": false,
+      "panels": [],
+      "id": 12,
+      "title": "Issuers and validity · all selected observations",
+      "gridPos": {
+        "x": 0,
+        "y": 16,
+        "w": 24,
+        "h": 1
+      }
     },
     {
       "datasource": {
-        "uid": "${DS_PROMETHEUS}"
+        "uid": "${DS_PROMETHEUS}",
+        "type": "prometheus"
       },
       "fieldConfig": {
         "defaults": {
@@ -745,14 +989,15 @@
               "type": "auto"
             },
             "filterable": true,
-            "inspect": false
+            "inspect": true,
+            "minWidth": 95
           },
           "mappings": [],
           "thresholds": {
             "mode": "absolute",
             "steps": [
               {
-                "color": "red",
+                "color": "text",
                 "value": null
               }
             ]
@@ -762,26 +1007,1295 @@
           {
             "matcher": {
               "id": "byName",
-              "options": "Time Left"
+              "options": "Count"
             },
             "properties": [
+              {
+                "id": "custom.filterable",
+                "value": false
+              },
               {
                 "id": "custom.align",
                 "value": "center"
               },
               {
                 "id": "custom.width",
-                "value": 200
+                "value": 136
               },
+              {
+                "id": "unit",
+                "value": "none"
+              },
+              {
+                "id": "custom.cellOptions",
+                "value": {
+                  "type": "gauge",
+                  "mode": "basic",
+                  "valueDisplayMode": "text"
+                }
+              },
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "light-blue"
+                }
+              },
+              {
+                "id": "min",
+                "value": 0
+              }
+            ]
+          }
+        ]
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 17,
+        "w": 10,
+        "h": 12
+      },
+      "id": 14,
+      "options": {
+        "cellHeight": "sm",
+        "footer": {
+          "countRows": false,
+          "fields": "",
+          "reducer": [
+            "sum"
+          ],
+          "show": false
+        },
+        "showHeader": true
+      },
+      "pluginVersion": "11.1.0",
+      "targets": [
+        {
+          "datasource": {
+            "uid": "${DS_PROMETHEUS}",
+            "type": "prometheus"
+          },
+          "editorMode": "code",
+          "expr": "label_join(label_replace(topk(10, count by (issuer_CN, issuer_O) (x509_cert_not_after{cluster=~\"$cluster\",job=~\"$job\",instance=~\"$instance\"})), \"x509_cn\", \"No CN\", \"issuer_CN\", \"^$\"), \"x509_cn\", \"\", \"issuer_CN\", \"x509_cn\")",
+          "refId": "A",
+          "instant": true,
+          "range": false,
+          "format": "table"
+        }
+      ],
+      "title": "Largest issuers · top 10",
+      "transformations": [
+        {
+          "id": "filterFieldsByName",
+          "options": {
+            "include": {
+              "pattern": "^(x509_cn|issuer_O|Value)$"
+            }
+          }
+        },
+        {
+          "id": "organize",
+          "options": {
+            "excludeByName": {},
+            "indexByName": {
+              "x509_cn": 0,
+              "issuer_O": 1,
+              "Value": 2
+            },
+            "renameByName": {
+              "x509_cn": "Issuer CN",
+              "issuer_O": "Organization",
+              "Value": "Count"
+            }
+          }
+        }
+      ],
+      "type": "table",
+      "description": "All observations, including expired and long-lived certificates. Grouped by the visible issuer CN and organization. Names may be missing or shared by different CAs. Independent of Window and Rows."
+    },
+    {
+      "datasource": {
+        "uid": "${DS_PROMETHEUS}",
+        "type": "prometheus"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "thresholds"
+          },
+          "custom": {
+            "cellOptions": {
+              "type": "auto"
+            },
+            "filterable": true,
+            "inspect": true,
+            "minWidth": 95
+          },
+          "mappings": [],
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "text",
+                "value": null
+              }
+            ]
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Count"
+            },
+            "properties": [
               {
                 "id": "custom.filterable",
                 "value": false
               },
               {
+                "id": "custom.align",
+                "value": "center"
+              },
+              {
+                "id": "custom.width",
+                "value": 136
+              },
+              {
+                "id": "unit",
+                "value": "none"
+              },
+              {
                 "id": "custom.cellOptions",
                 "value": {
-                  "mode": "gradient",
-                  "type": "color-background"
+                  "type": "gauge",
+                  "mode": "basic",
+                  "valueDisplayMode": "text"
+                }
+              },
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "yellow"
+                }
+              },
+              {
+                "id": "min",
+                "value": 0
+              }
+            ]
+          }
+        ]
+      },
+      "gridPos": {
+        "x": 10,
+        "y": 17,
+        "w": 10,
+        "h": 12
+      },
+      "id": 113,
+      "options": {
+        "cellHeight": "sm",
+        "footer": {
+          "countRows": false,
+          "fields": "",
+          "reducer": [
+            "sum"
+          ],
+          "show": false
+        },
+        "showHeader": true
+      },
+      "pluginVersion": "11.1.0",
+      "targets": [
+        {
+          "datasource": {
+            "uid": "${DS_PROMETHEUS}",
+            "type": "prometheus"
+          },
+          "editorMode": "code",
+          "expr": "label_join(label_replace(topk(10, count by (issuer_CN, issuer_O) (((x509_cert_not_after{cluster=~\"$cluster\",job=~\"$job\",instance=~\"$instance\"} - time()) >= 0) < (28 * 86400))), \"x509_cn\", \"No CN\", \"issuer_CN\", \"^$\"), \"x509_cn\", \"\", \"issuer_CN\", \"x509_cn\")",
+          "refId": "A",
+          "instant": true,
+          "range": false,
+          "format": "table"
+        }
+      ],
+      "title": "Renewals within 28 days · top 10",
+      "transformations": [
+        {
+          "id": "filterFieldsByName",
+          "options": {
+            "include": {
+              "pattern": "^(x509_cn|issuer_O|Value)$"
+            }
+          }
+        },
+        {
+          "id": "organize",
+          "options": {
+            "excludeByName": {},
+            "indexByName": {
+              "x509_cn": 0,
+              "issuer_O": 1,
+              "Value": 2
+            },
+            "renameByName": {
+              "x509_cn": "Issuer CN",
+              "issuer_O": "Organization",
+              "Value": "Count"
+            }
+          }
+        }
+      ],
+      "type": "table",
+      "description": "Upcoming renewals only. Already expired observations are excluded. Grouped by the visible issuer CN and organization. Names may be missing or shared by different CAs. Independent of Window and Rows."
+    },
+    {
+      "datasource": {
+        "uid": "${DS_PROMETHEUS}",
+        "type": "prometheus"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "thresholds"
+          },
+          "mappings": [],
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "light-blue",
+                "value": null
+              }
+            ]
+          },
+          "unit": "none",
+          "decimals": 0
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "x": 20,
+        "y": 17,
+        "w": 4,
+        "h": 6
+      },
+      "description": "Distinct combinations of issuer CN and organization. Missing fields are grouped together. This does not identify unique signing keys.",
+      "id": 115,
+      "options": {
+        "colorMode": "value",
+        "graphMode": "none",
+        "justifyMode": "auto",
+        "orientation": "auto",
+        "percentChangeColorMode": "standard",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "showPercentChange": false,
+        "text": {},
+        "textMode": "value",
+        "wideLayout": true
+      },
+      "pluginVersion": "11.1.0",
+      "targets": [
+        {
+          "datasource": {
+            "uid": "${DS_PROMETHEUS}",
+            "type": "prometheus"
+          },
+          "editorMode": "code",
+          "expr": "count(count by (issuer_CN, issuer_O) (x509_cert_not_after{cluster=~\"$cluster\",job=~\"$job\",instance=~\"$instance\"}))",
+          "refId": "A",
+          "instant": true,
+          "range": false,
+          "format": "time_series"
+        }
+      ],
+      "title": "Issuer groups",
+      "type": "stat"
+    },
+    {
+      "datasource": {
+        "uid": "${DS_PROMETHEUS}",
+        "type": "prometheus"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "thresholds"
+          },
+          "mappings": [],
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "orange",
+                "value": null
+              },
+              {
+                "color": "light-blue",
+                "value": 100
+              }
+            ]
+          },
+          "unit": "percent",
+          "decimals": 2
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "x": 20,
+        "y": 23,
+        "w": 4,
+        "h": 6
+      },
+      "description": "Share of observations with a matching notBefore timestamp. Enable exposeNotBeforeMetric in Helm (metrics.exposeNotBefore outside Helm). Partial coverage means only a subset contributes to validity statistics.",
+      "id": 114,
+      "options": {
+        "colorMode": "value",
+        "graphMode": "none",
+        "justifyMode": "auto",
+        "orientation": "auto",
+        "percentChangeColorMode": "standard",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "showPercentChange": false,
+        "text": {},
+        "textMode": "value",
+        "wideLayout": true
+      },
+      "pluginVersion": "11.1.0",
+      "targets": [
+        {
+          "datasource": {
+            "uid": "${DS_PROMETHEUS}",
+            "type": "prometheus"
+          },
+          "editorMode": "code",
+          "expr": "100 * (count((x509_cert_not_after{cluster=~\"$cluster\",job=~\"$job\",instance=~\"$instance\"} - x509_cert_not_before{cluster=~\"$cluster\",job=~\"$job\",instance=~\"$instance\"})) or (0 * count(x509_cert_not_after{cluster=~\"$cluster\",job=~\"$job\",instance=~\"$instance\"}))) / count(x509_cert_not_after{cluster=~\"$cluster\",job=~\"$job\",instance=~\"$instance\"})",
+          "refId": "A",
+          "instant": true,
+          "range": false,
+          "format": "time_series"
+        }
+      ],
+      "title": "Validity coverage",
+      "type": "stat"
+    },
+    {
+      "type": "row",
+      "collapsed": true,
+      "panels": [
+        {
+          "datasource": {
+            "uid": "${DS_PROMETHEUS}",
+            "type": "prometheus"
+          },
+          "fieldConfig": {
+            "defaults": {
+              "color": {
+                "mode": "thresholds"
+              },
+              "mappings": [],
+              "thresholds": {
+                "mode": "absolute",
+                "steps": [
+                  {
+                    "color": "light-blue",
+                    "value": null
+                  }
+                ]
+              },
+              "unit": "s",
+              "decimals": 2
+            },
+            "overrides": []
+          },
+          "gridPos": {
+            "x": 0,
+            "y": 30,
+            "w": 6,
+            "h": 4
+          },
+          "description": "Full lifetime of observations with matching notBefore and notAfter. All origins and all expiry dates are included.",
+          "id": 117,
+          "options": {
+            "colorMode": "value",
+            "graphMode": "none",
+            "justifyMode": "auto",
+            "orientation": "auto",
+            "percentChangeColorMode": "standard",
+            "reduceOptions": {
+              "calcs": [
+                "lastNotNull"
+              ],
+              "fields": "",
+              "values": false
+            },
+            "showPercentChange": false,
+            "text": {},
+            "textMode": "value",
+            "wideLayout": true
+          },
+          "pluginVersion": "11.1.0",
+          "targets": [
+            {
+              "datasource": {
+                "uid": "${DS_PROMETHEUS}",
+                "type": "prometheus"
+              },
+              "editorMode": "code",
+              "expr": "min((x509_cert_not_after{cluster=~\"$cluster\",job=~\"$job\",instance=~\"$instance\"} - x509_cert_not_before{cluster=~\"$cluster\",job=~\"$job\",instance=~\"$instance\"}))",
+              "refId": "A",
+              "instant": true,
+              "range": false,
+              "format": "time_series"
+            }
+          ],
+          "title": "Shortest validity",
+          "type": "stat"
+        },
+        {
+          "datasource": {
+            "uid": "${DS_PROMETHEUS}",
+            "type": "prometheus"
+          },
+          "fieldConfig": {
+            "defaults": {
+              "color": {
+                "mode": "thresholds"
+              },
+              "mappings": [],
+              "thresholds": {
+                "mode": "absolute",
+                "steps": [
+                  {
+                    "color": "light-blue",
+                    "value": null
+                  }
+                ]
+              },
+              "unit": "s",
+              "decimals": 2
+            },
+            "overrides": []
+          },
+          "gridPos": {
+            "x": 6,
+            "y": 30,
+            "w": 6,
+            "h": 4
+          },
+          "description": "Full lifetime of observations with matching notBefore and notAfter. All origins and all expiry dates are included.",
+          "id": 118,
+          "options": {
+            "colorMode": "value",
+            "graphMode": "none",
+            "justifyMode": "auto",
+            "orientation": "auto",
+            "percentChangeColorMode": "standard",
+            "reduceOptions": {
+              "calcs": [
+                "lastNotNull"
+              ],
+              "fields": "",
+              "values": false
+            },
+            "showPercentChange": false,
+            "text": {},
+            "textMode": "value",
+            "wideLayout": true
+          },
+          "pluginVersion": "11.1.0",
+          "targets": [
+            {
+              "datasource": {
+                "uid": "${DS_PROMETHEUS}",
+                "type": "prometheus"
+              },
+              "editorMode": "code",
+              "expr": "quantile(0.5, (x509_cert_not_after{cluster=~\"$cluster\",job=~\"$job\",instance=~\"$instance\"} - x509_cert_not_before{cluster=~\"$cluster\",job=~\"$job\",instance=~\"$instance\"}))",
+              "refId": "A",
+              "instant": true,
+              "range": false,
+              "format": "time_series"
+            }
+          ],
+          "title": "Median validity",
+          "type": "stat"
+        },
+        {
+          "datasource": {
+            "uid": "${DS_PROMETHEUS}",
+            "type": "prometheus"
+          },
+          "fieldConfig": {
+            "defaults": {
+              "color": {
+                "mode": "thresholds"
+              },
+              "mappings": [],
+              "thresholds": {
+                "mode": "absolute",
+                "steps": [
+                  {
+                    "color": "light-blue",
+                    "value": null
+                  }
+                ]
+              },
+              "unit": "s",
+              "decimals": 2
+            },
+            "overrides": []
+          },
+          "gridPos": {
+            "x": 12,
+            "y": 30,
+            "w": 6,
+            "h": 4
+          },
+          "description": "Full lifetime of observations with matching notBefore and notAfter. All origins and all expiry dates are included.",
+          "id": 119,
+          "options": {
+            "colorMode": "value",
+            "graphMode": "none",
+            "justifyMode": "auto",
+            "orientation": "auto",
+            "percentChangeColorMode": "standard",
+            "reduceOptions": {
+              "calcs": [
+                "lastNotNull"
+              ],
+              "fields": "",
+              "values": false
+            },
+            "showPercentChange": false,
+            "text": {},
+            "textMode": "value",
+            "wideLayout": true
+          },
+          "pluginVersion": "11.1.0",
+          "targets": [
+            {
+              "datasource": {
+                "uid": "${DS_PROMETHEUS}",
+                "type": "prometheus"
+              },
+              "editorMode": "code",
+              "expr": "quantile(0.95, (x509_cert_not_after{cluster=~\"$cluster\",job=~\"$job\",instance=~\"$instance\"} - x509_cert_not_before{cluster=~\"$cluster\",job=~\"$job\",instance=~\"$instance\"}))",
+              "refId": "A",
+              "instant": true,
+              "range": false,
+              "format": "time_series"
+            }
+          ],
+          "title": "95th percentile",
+          "type": "stat"
+        },
+        {
+          "datasource": {
+            "uid": "${DS_PROMETHEUS}",
+            "type": "prometheus"
+          },
+          "fieldConfig": {
+            "defaults": {
+              "color": {
+                "mode": "thresholds"
+              },
+              "mappings": [],
+              "thresholds": {
+                "mode": "absolute",
+                "steps": [
+                  {
+                    "color": "light-blue",
+                    "value": null
+                  }
+                ]
+              },
+              "unit": "s",
+              "decimals": 2
+            },
+            "overrides": []
+          },
+          "gridPos": {
+            "x": 18,
+            "y": 30,
+            "w": 6,
+            "h": 4
+          },
+          "description": "Full lifetime of observations with matching notBefore and notAfter. All origins and all expiry dates are included.",
+          "id": 120,
+          "options": {
+            "colorMode": "value",
+            "graphMode": "none",
+            "justifyMode": "auto",
+            "orientation": "auto",
+            "percentChangeColorMode": "standard",
+            "reduceOptions": {
+              "calcs": [
+                "lastNotNull"
+              ],
+              "fields": "",
+              "values": false
+            },
+            "showPercentChange": false,
+            "text": {},
+            "textMode": "value",
+            "wideLayout": true
+          },
+          "pluginVersion": "11.1.0",
+          "targets": [
+            {
+              "datasource": {
+                "uid": "${DS_PROMETHEUS}",
+                "type": "prometheus"
+              },
+              "editorMode": "code",
+              "expr": "max((x509_cert_not_after{cluster=~\"$cluster\",job=~\"$job\",instance=~\"$instance\"} - x509_cert_not_before{cluster=~\"$cluster\",job=~\"$job\",instance=~\"$instance\"}))",
+              "refId": "A",
+              "instant": true,
+              "range": false,
+              "format": "time_series"
+            }
+          ],
+          "title": "Longest validity",
+          "type": "stat"
+        },
+        {
+          "datasource": {
+            "uid": "${DS_PROMETHEUS}",
+            "type": "prometheus"
+          },
+          "fieldConfig": {
+            "defaults": {
+              "color": {
+                "mode": "thresholds"
+              },
+              "custom": {
+                "cellOptions": {
+                  "type": "auto"
+                },
+                "filterable": true,
+                "inspect": true,
+                "minWidth": 95
+              },
+              "mappings": [],
+              "thresholds": {
+                "mode": "absolute",
+                "steps": [
+                  {
+                    "color": "text",
+                    "value": null
+                  }
+                ]
+              }
+            },
+            "overrides": [
+              {
+                "matcher": {
+                  "id": "byName",
+                  "options": "Validity"
+                },
+                "properties": [
+                  {
+                    "id": "custom.filterable",
+                    "value": false
+                  },
+                  {
+                    "id": "custom.align",
+                    "value": "center"
+                  },
+                  {
+                    "id": "custom.width",
+                    "value": 112
+                  },
+                  {
+                    "id": "unit",
+                    "value": "s"
+                  }
+                ]
+              },
+              {
+                "matcher": {
+                  "id": "byName",
+                  "options": "Origin"
+                },
+                "properties": [
+                  {
+                    "id": "custom.width",
+                    "value": 110
+                  }
+                ]
+              },
+              {
+                "matcher": {
+                  "id": "byName",
+                  "options": "Location"
+                },
+                "properties": [
+                  {
+                    "id": "custom.cellOptions",
+                    "value": {
+                      "type": "auto",
+                      "wrapText": true
+                    }
+                  },
+                  {
+                    "id": "custom.minWidth",
+                    "value": 218
+                  }
+                ]
+              },
+              {
+                "matcher": {
+                  "id": "byName",
+                  "options": "Source"
+                },
+                "properties": [
+                  {
+                    "id": "custom.cellOptions",
+                    "value": {
+                      "type": "auto",
+                      "wrapText": true
+                    }
+                  }
+                ]
+              },
+              {
+                "matcher": {
+                  "id": "byName",
+                  "options": "Subject"
+                },
+                "properties": [
+                  {
+                    "id": "custom.cellOptions",
+                    "value": {
+                      "type": "auto",
+                      "wrapText": true
+                    }
+                  },
+                  {
+                    "id": "custom.minWidth",
+                    "value": 143
+                  }
+                ]
+              },
+              {
+                "matcher": {
+                  "id": "byName",
+                  "options": "Issuer"
+                },
+                "properties": [
+                  {
+                    "id": "custom.cellOptions",
+                    "value": {
+                      "type": "auto",
+                      "wrapText": true
+                    }
+                  }
+                ]
+              },
+              {
+                "matcher": {
+                  "id": "byName",
+                  "options": "Cluster"
+                },
+                "properties": [
+                  {
+                    "id": "custom.width",
+                    "value": 92
+                  }
+                ]
+              },
+              {
+                "matcher": {
+                  "id": "byName",
+                  "options": "Job"
+                },
+                "properties": [
+                  {
+                    "id": "custom.width",
+                    "value": 85
+                  }
+                ]
+              },
+              {
+                "matcher": {
+                  "id": "byName",
+                  "options": "Instance"
+                },
+                "properties": [
+                  {
+                    "id": "custom.cellOptions",
+                    "value": {
+                      "type": "auto",
+                      "wrapText": true
+                    }
+                  },
+                  {
+                    "id": "custom.minWidth",
+                    "value": 119
+                  }
+                ]
+              },
+              {
+                "matcher": {
+                  "id": "byName",
+                  "options": "ID"
+                },
+                "properties": [
+                  {
+                    "id": "custom.width",
+                    "value": 82
+                  }
+                ]
+              }
+            ]
+          },
+          "gridPos": {
+            "x": 0,
+            "y": 34,
+            "w": 24,
+            "h": 12
+          },
+          "id": 31,
+          "options": {
+            "cellHeight": "sm",
+            "footer": {
+              "countRows": false,
+              "fields": "",
+              "reducer": [
+                "sum"
+              ],
+              "show": false
+            },
+            "showHeader": true
+          },
+          "pluginVersion": "11.1.0",
+          "targets": [
+            {
+              "datasource": {
+                "uid": "${DS_PROMETHEUS}",
+                "type": "prometheus"
+              },
+              "editorMode": "code",
+              "expr": "sort(label_replace(label_join(label_replace(label_replace(label_join(label_join(label_replace(label_join(label_replace(label_replace(label_replace(label_replace(label_replace(label_replace(label_replace(bottomk(10, (x509_cert_not_after{cluster=~\"$cluster\",job=~\"$job\",instance=~\"$instance\"} - x509_cert_not_before{cluster=~\"$cluster\",job=~\"$job\",instance=~\"$instance\"})),\n  \"x509_origin\", \"Other\", \"job\", \".*\"),\n  \"x509_origin\", \"File\", \"filename\", \".+\"),\n  \"x509_origin\", \"File\", \"filepath\", \".+\"),\n  \"x509_origin\", \"Kubeconfig\", \"embedded_kind\", \".+\"),\n  \"x509_origin\", \"Secret\", \"secret_name\", \".+\"),\n  \"x509_origin\", \"ConfigMap\", \"configmap_name\", \".+\"),\n  \"x509_origin\", \"CA bundle\", \"cabundle_resource_name\", \".+\"),\n  \"x509_location\", \"\", \"secret_namespace\", \"configmap_namespace\", \"cabundle_resource_kind\", \"filename\"),\n  \"x509_location\", \"$1\", \"filepath\", \"(.+)\"),\n  \"x509_resource\", \"\", \"secret_name\", \"configmap_name\", \"cabundle_resource_name\", \"embedded_kind\"),\n  \"x509_item\", \"\", \"secret_key\", \"configmap_key\", \"cabundle_entry\", \"embedded_key\"),\n  \"x509_resource\", \"/$1\", \"x509_resource\", \"(.+)\"),\n  \"x509_item\", \"/$1\", \"x509_item\", \"(.+)\"),\n  \"x509_location\", \"\", \"x509_location\", \"x509_resource\", \"x509_item\"),\n  \"x509_location\", \"—\", \"x509_location\", \"^$\"))",
+              "refId": "A",
+              "instant": true,
+              "range": false,
+              "format": "table"
+            }
+          ],
+          "title": "Shortest validity periods · 10 observations",
+          "transformations": [
+            {
+              "id": "filterFieldsByName",
+              "options": {
+                "include": {
+                  "pattern": "^(Value|x509_origin|x509_location|source_name|subject_CN|issuer_CN|cluster|job|instance|serial_number|discriminator)$"
+                }
+              }
+            },
+            {
+              "id": "organize",
+              "options": {
+                "excludeByName": {},
+                "indexByName": {
+                  "Value": 0,
+                  "x509_origin": 1,
+                  "x509_location": 2,
+                  "source_name": 3,
+                  "subject_CN": 4,
+                  "issuer_CN": 5,
+                  "cluster": 6,
+                  "job": 7,
+                  "instance": 8,
+                  "serial_number": 9,
+                  "discriminator": 10
+                },
+                "renameByName": {
+                  "Value": "Validity",
+                  "x509_origin": "Origin",
+                  "x509_location": "Location",
+                  "source_name": "Source",
+                  "subject_CN": "Subject",
+                  "issuer_CN": "Issuer",
+                  "cluster": "Cluster",
+                  "job": "Job",
+                  "instance": "Instance",
+                  "serial_number": "Serial",
+                  "discriminator": "ID"
+                }
+              }
+            }
+          ],
+          "type": "table",
+          "description": "Full validity period for the selected targets, across all origins. Only matched notBefore and notAfter pairs are included. Independent of expiry window and row limit."
+        },
+        {
+          "datasource": {
+            "uid": "${DS_PROMETHEUS}",
+            "type": "prometheus"
+          },
+          "fieldConfig": {
+            "defaults": {
+              "color": {
+                "mode": "thresholds"
+              },
+              "custom": {
+                "cellOptions": {
+                  "type": "auto"
+                },
+                "filterable": true,
+                "inspect": true,
+                "minWidth": 95
+              },
+              "mappings": [],
+              "thresholds": {
+                "mode": "absolute",
+                "steps": [
+                  {
+                    "color": "text",
+                    "value": null
+                  }
+                ]
+              }
+            },
+            "overrides": [
+              {
+                "matcher": {
+                  "id": "byName",
+                  "options": "Validity"
+                },
+                "properties": [
+                  {
+                    "id": "custom.filterable",
+                    "value": false
+                  },
+                  {
+                    "id": "custom.align",
+                    "value": "center"
+                  },
+                  {
+                    "id": "custom.width",
+                    "value": 112
+                  },
+                  {
+                    "id": "unit",
+                    "value": "s"
+                  }
+                ]
+              },
+              {
+                "matcher": {
+                  "id": "byName",
+                  "options": "Origin"
+                },
+                "properties": [
+                  {
+                    "id": "custom.width",
+                    "value": 110
+                  }
+                ]
+              },
+              {
+                "matcher": {
+                  "id": "byName",
+                  "options": "Location"
+                },
+                "properties": [
+                  {
+                    "id": "custom.cellOptions",
+                    "value": {
+                      "type": "auto",
+                      "wrapText": true
+                    }
+                  },
+                  {
+                    "id": "custom.minWidth",
+                    "value": 218
+                  }
+                ]
+              },
+              {
+                "matcher": {
+                  "id": "byName",
+                  "options": "Source"
+                },
+                "properties": [
+                  {
+                    "id": "custom.cellOptions",
+                    "value": {
+                      "type": "auto",
+                      "wrapText": true
+                    }
+                  }
+                ]
+              },
+              {
+                "matcher": {
+                  "id": "byName",
+                  "options": "Subject"
+                },
+                "properties": [
+                  {
+                    "id": "custom.cellOptions",
+                    "value": {
+                      "type": "auto",
+                      "wrapText": true
+                    }
+                  },
+                  {
+                    "id": "custom.minWidth",
+                    "value": 143
+                  }
+                ]
+              },
+              {
+                "matcher": {
+                  "id": "byName",
+                  "options": "Issuer"
+                },
+                "properties": [
+                  {
+                    "id": "custom.cellOptions",
+                    "value": {
+                      "type": "auto",
+                      "wrapText": true
+                    }
+                  }
+                ]
+              },
+              {
+                "matcher": {
+                  "id": "byName",
+                  "options": "Cluster"
+                },
+                "properties": [
+                  {
+                    "id": "custom.width",
+                    "value": 92
+                  }
+                ]
+              },
+              {
+                "matcher": {
+                  "id": "byName",
+                  "options": "Job"
+                },
+                "properties": [
+                  {
+                    "id": "custom.width",
+                    "value": 85
+                  }
+                ]
+              },
+              {
+                "matcher": {
+                  "id": "byName",
+                  "options": "Instance"
+                },
+                "properties": [
+                  {
+                    "id": "custom.cellOptions",
+                    "value": {
+                      "type": "auto",
+                      "wrapText": true
+                    }
+                  },
+                  {
+                    "id": "custom.minWidth",
+                    "value": 119
+                  }
+                ]
+              },
+              {
+                "matcher": {
+                  "id": "byName",
+                  "options": "ID"
+                },
+                "properties": [
+                  {
+                    "id": "custom.width",
+                    "value": 82
+                  }
+                ]
+              }
+            ]
+          },
+          "gridPos": {
+            "x": 0,
+            "y": 46,
+            "w": 24,
+            "h": 12
+          },
+          "id": 28,
+          "options": {
+            "cellHeight": "sm",
+            "footer": {
+              "countRows": false,
+              "fields": "",
+              "reducer": [
+                "sum"
+              ],
+              "show": false
+            },
+            "showHeader": true
+          },
+          "pluginVersion": "11.1.0",
+          "targets": [
+            {
+              "datasource": {
+                "uid": "${DS_PROMETHEUS}",
+                "type": "prometheus"
+              },
+              "editorMode": "code",
+              "expr": "sort_desc(label_replace(label_join(label_replace(label_replace(label_join(label_join(label_replace(label_join(label_replace(label_replace(label_replace(label_replace(label_replace(label_replace(label_replace(topk(10, (x509_cert_not_after{cluster=~\"$cluster\",job=~\"$job\",instance=~\"$instance\"} - x509_cert_not_before{cluster=~\"$cluster\",job=~\"$job\",instance=~\"$instance\"})),\n  \"x509_origin\", \"Other\", \"job\", \".*\"),\n  \"x509_origin\", \"File\", \"filename\", \".+\"),\n  \"x509_origin\", \"File\", \"filepath\", \".+\"),\n  \"x509_origin\", \"Kubeconfig\", \"embedded_kind\", \".+\"),\n  \"x509_origin\", \"Secret\", \"secret_name\", \".+\"),\n  \"x509_origin\", \"ConfigMap\", \"configmap_name\", \".+\"),\n  \"x509_origin\", \"CA bundle\", \"cabundle_resource_name\", \".+\"),\n  \"x509_location\", \"\", \"secret_namespace\", \"configmap_namespace\", \"cabundle_resource_kind\", \"filename\"),\n  \"x509_location\", \"$1\", \"filepath\", \"(.+)\"),\n  \"x509_resource\", \"\", \"secret_name\", \"configmap_name\", \"cabundle_resource_name\", \"embedded_kind\"),\n  \"x509_item\", \"\", \"secret_key\", \"configmap_key\", \"cabundle_entry\", \"embedded_key\"),\n  \"x509_resource\", \"/$1\", \"x509_resource\", \"(.+)\"),\n  \"x509_item\", \"/$1\", \"x509_item\", \"(.+)\"),\n  \"x509_location\", \"\", \"x509_location\", \"x509_resource\", \"x509_item\"),\n  \"x509_location\", \"—\", \"x509_location\", \"^$\"))",
+              "refId": "A",
+              "instant": true,
+              "range": false,
+              "format": "table"
+            }
+          ],
+          "title": "Longest validity periods · 10 observations",
+          "transformations": [
+            {
+              "id": "filterFieldsByName",
+              "options": {
+                "include": {
+                  "pattern": "^(Value|x509_origin|x509_location|source_name|subject_CN|issuer_CN|cluster|job|instance|serial_number|discriminator)$"
+                }
+              }
+            },
+            {
+              "id": "organize",
+              "options": {
+                "excludeByName": {},
+                "indexByName": {
+                  "Value": 0,
+                  "x509_origin": 1,
+                  "x509_location": 2,
+                  "source_name": 3,
+                  "subject_CN": 4,
+                  "issuer_CN": 5,
+                  "cluster": 6,
+                  "job": 7,
+                  "instance": 8,
+                  "serial_number": 9,
+                  "discriminator": 10
+                },
+                "renameByName": {
+                  "Value": "Validity",
+                  "x509_origin": "Origin",
+                  "x509_location": "Location",
+                  "source_name": "Source",
+                  "subject_CN": "Subject",
+                  "issuer_CN": "Issuer",
+                  "cluster": "Cluster",
+                  "job": "Job",
+                  "instance": "Instance",
+                  "serial_number": "Serial",
+                  "discriminator": "ID"
+                }
+              }
+            }
+          ],
+          "type": "table",
+          "description": "Full validity period for the selected targets, across all origins. Only matched notBefore and notAfter pairs are included. Independent of expiry window and row limit."
+        }
+      ],
+      "id": 116,
+      "title": "Validity periods · requires exposeNotBeforeMetric",
+      "gridPos": {
+        "x": 0,
+        "y": 29,
+        "w": 24,
+        "h": 1
+      }
+    },
+    {
+      "type": "row",
+      "collapsed": false,
+      "panels": [],
+      "id": 123,
+      "title": "Revocation lists and source errors",
+      "gridPos": {
+        "x": 0,
+        "y": 30,
+        "w": 24,
+        "h": 1
+      }
+    },
+    {
+      "datasource": {
+        "uid": "${DS_PROMETHEUS}",
+        "type": "prometheus"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "thresholds"
+          },
+          "custom": {
+            "cellOptions": {
+              "type": "auto"
+            },
+            "filterable": true,
+            "inspect": true,
+            "minWidth": 95
+          },
+          "mappings": [],
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "text",
+                "value": null
+              }
+            ]
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Time left"
+            },
+            "properties": [
+              {
+                "id": "custom.filterable",
+                "value": false
+              },
+              {
+                "id": "custom.align",
+                "value": "center"
+              },
+              {
+                "id": "custom.width",
+                "value": 112
+              },
+              {
+                "id": "unit",
+                "value": "s"
+              },
+              {
+                "id": "custom.cellOptions",
+                "value": {
+                  "type": "color-background",
+                  "mode": "basic"
                 }
               },
               {
@@ -794,523 +2308,189 @@
                       "value": null
                     },
                     {
-                      "color": "red",
+                      "color": "yellow",
                       "value": 0
                     },
                     {
-                      "color": "#EAB839",
-                      "value": 7
-                    },
-                    {
                       "color": "green",
-                      "value": 28
+                      "value": 604800
                     }
                   ]
                 }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Origin"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 110
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Location"
+            },
+            "properties": [
+              {
+                "id": "custom.cellOptions",
+                "value": {
+                  "type": "auto",
+                  "wrapText": true
+                }
               },
               {
-                "id": "unit",
-                "value": "d"
+                "id": "custom.minWidth",
+                "value": 218
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Issuer"
+            },
+            "properties": [
+              {
+                "id": "custom.cellOptions",
+                "value": {
+                  "type": "auto",
+                  "wrapText": true
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "CRL no."
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 100
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Source"
+            },
+            "properties": [
+              {
+                "id": "custom.cellOptions",
+                "value": {
+                  "type": "auto",
+                  "wrapText": true
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Cluster"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 92
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Job"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 85
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Instance"
+            },
+            "properties": [
+              {
+                "id": "custom.cellOptions",
+                "value": {
+                  "type": "auto",
+                  "wrapText": true
+                }
+              },
+              {
+                "id": "custom.minWidth",
+                "value": 119
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "ID"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 82
               }
             ]
           }
         ]
       },
       "gridPos": {
-        "h": 13,
-        "w": 12,
-        "x": 12,
-        "y": 8
-      },
-      "id": 47,
-      "options": {
-        "cellHeight": "sm",
-        "footer": {
-          "countRows": false,
-          "fields": "",
-          "reducer": ["sum"],
-          "show": false
-        },
-        "showHeader": true
-      },
-      "pluginVersion": "11.2.0",
-      "targets": [
-        {
-          "datasource": {
-            "uid": "${DS_PROMETHEUS}"
-          },
-          "exemplar": false,
-          "expr": "sort(((x509_cert_not_after{filepath!=\"\"} - time()) / 86400) < $list_threshold)",
-          "format": "table",
-          "instant": true,
-          "interval": "",
-          "legendFormat": "",
-          "queryType": "randomWalk",
-          "refId": "A"
-        }
-      ],
-      "title": "Host Files (time left < $list_threshold days)",
-      "transformations": [
-        {
-          "id": "filterFieldsByName",
-          "options": {
-            "include": {
-              "pattern": "^(subject_CN|instance|filepath|Value)$"
-            }
-          }
-        },
-        {
-          "id": "organize",
-          "options": {
-            "excludeByName": {},
-            "indexByName": {
-              "Value": 3,
-              "filepath": 2,
-              "instance": 1,
-              "subject_CN": 0
-            },
-            "renameByName": {
-              "Value": "Time Left",
-              "filepath": "File Path",
-              "instance": "Instance",
-              "subject_CN": "Subject CN"
-            }
-          }
-        }
-      ],
-      "type": "table"
-    },
-    {
-      "collapsed": false,
-      "datasource": null,
-      "gridPos": {
-        "h": 1,
+        "x": 0,
+        "y": 31,
         "w": 24,
-        "x": 0,
-        "y": 21
+        "h": 7
       },
-      "id": 12,
-      "panels": [],
-      "targets": [
-        {
-          "datasource": null,
-          "refId": "A"
-        }
-      ],
-      "title": "Charts",
-      "type": "row"
-    },
-    {
-      "datasource": {
-        "uid": "${DS_PROMETHEUS}"
-      },
-      "fieldConfig": {
-        "defaults": {
-          "color": {
-            "mode": "thresholds"
-          },
-          "custom": {
-            "cellOptions": {
-              "type": "auto"
-            },
-            "filterable": false,
-            "inspect": false
-          },
-          "mappings": [],
-          "thresholds": {
-            "mode": "absolute",
-            "steps": [
-              {
-                "color": "green",
-                "value": null
-              },
-              {
-                "color": "red",
-                "value": 80
-              }
-            ]
-          }
-        },
-        "overrides": [
-          {
-            "matcher": {
-              "id": "byName",
-              "options": "Certificate Count"
-            },
-            "properties": [
-              {
-                "id": "custom.align",
-                "value": "center"
-              },
-              {
-                "id": "custom.width",
-                "value": 150
-              }
-            ]
-          }
-        ]
-      },
-      "gridPos": {
-        "h": 12,
-        "w": 8,
-        "x": 0,
-        "y": 22
-      },
-      "id": 14,
+      "id": 107,
       "options": {
         "cellHeight": "sm",
         "footer": {
           "countRows": false,
           "fields": "",
-          "reducer": ["sum"],
+          "reducer": [
+            "sum"
+          ],
           "show": false
         },
         "showHeader": true
       },
-      "pluginVersion": "11.2.0",
+      "pluginVersion": "11.1.0",
       "targets": [
         {
           "datasource": {
-            "uid": "${DS_PROMETHEUS}"
+            "uid": "${DS_PROMETHEUS}",
+            "type": "prometheus"
           },
-          "expr": "topk(10, sort_desc(count by (issuer_CN) (x509_cert_not_after)))",
-          "format": "table",
+          "editorMode": "code",
+          "expr": "sort(label_replace(label_join(label_replace(label_replace(label_join(label_join(label_replace(label_join(label_replace(label_replace(label_replace(label_replace(label_replace(label_replace(label_replace(bottomk(100, (x509_crl_next_update{cluster=~\"$cluster\",job=~\"$job\",instance=~\"$instance\"} - time())),\n  \"x509_origin\", \"Other\", \"job\", \".*\"),\n  \"x509_origin\", \"File\", \"filename\", \".+\"),\n  \"x509_origin\", \"File\", \"filepath\", \".+\"),\n  \"x509_origin\", \"Kubeconfig\", \"embedded_kind\", \".+\"),\n  \"x509_origin\", \"Secret\", \"secret_name\", \".+\"),\n  \"x509_origin\", \"ConfigMap\", \"configmap_name\", \".+\"),\n  \"x509_origin\", \"CA bundle\", \"cabundle_resource_name\", \".+\"),\n  \"x509_location\", \"\", \"secret_namespace\", \"configmap_namespace\", \"cabundle_resource_kind\", \"filename\"),\n  \"x509_location\", \"$1\", \"filepath\", \"(.+)\"),\n  \"x509_resource\", \"\", \"secret_name\", \"configmap_name\", \"cabundle_resource_name\", \"embedded_kind\"),\n  \"x509_item\", \"\", \"secret_key\", \"configmap_key\", \"cabundle_entry\", \"embedded_key\"),\n  \"x509_resource\", \"/$1\", \"x509_resource\", \"(.+)\"),\n  \"x509_item\", \"/$1\", \"x509_item\", \"(.+)\"),\n  \"x509_location\", \"\", \"x509_location\", \"x509_resource\", \"x509_item\"),\n  \"x509_location\", \"—\", \"x509_location\", \"^$\"))",
+          "refId": "A",
           "instant": true,
-          "interval": "",
-          "intervalFactor": 1,
-          "legendFormat": "",
-          "queryType": "randomWalk",
-          "refId": "A"
+          "range": false,
+          "format": "table"
         }
       ],
-      "title": "Top Issuers",
+      "title": "Revocation lists · next 100 updates",
       "transformations": [
         {
           "id": "filterFieldsByName",
           "options": {
             "include": {
-              "names": ["issuer_CN", "Value"]
-            }
-          }
-        },
-        {
-          "id": "organize",
-          "options": {
-            "excludeByName": {},
-            "indexByName": {},
-            "renameByName": {
-              "Value": "Certificate Count",
-              "issuer_CN": "Issuer CN"
-            }
-          }
-        }
-      ],
-      "type": "table"
-    },
-    {
-      "datasource": {
-        "uid": "${DS_PROMETHEUS}"
-      },
-      "fieldConfig": {
-        "defaults": {
-          "color": {
-            "mode": "thresholds"
-          },
-          "custom": {
-            "cellOptions": {
-              "type": "auto"
-            },
-            "filterable": false,
-            "inspect": false
-          },
-          "mappings": [],
-          "thresholds": {
-            "mode": "absolute",
-            "steps": [
-              {
-                "color": "green",
-                "value": null
-              },
-              {
-                "color": "red",
-                "value": 80
-              }
-            ]
-          }
-        },
-        "overrides": [
-          {
-            "matcher": {
-              "id": "byName",
-              "options": "Certificate Count"
-            },
-            "properties": [
-              {
-                "id": "custom.align",
-                "value": "center"
-              },
-              {
-                "id": "custom.width",
-                "value": 150
-              }
-            ]
-          }
-        ]
-      },
-      "gridPos": {
-        "h": 12,
-        "w": 8,
-        "x": 8,
-        "y": 22
-      },
-      "id": 15,
-      "options": {
-        "cellHeight": "sm",
-        "footer": {
-          "countRows": false,
-          "fields": "",
-          "reducer": ["sum"],
-          "show": false
-        },
-        "showHeader": true
-      },
-      "pluginVersion": "11.2.0",
-      "targets": [
-        {
-          "datasource": {
-            "uid": "${DS_PROMETHEUS}"
-          },
-          "expr": "topk(10, sort_desc(count by (secret_namespace) (x509_cert_not_after{secret_namespace!=\"\"})))",
-          "format": "table",
-          "instant": true,
-          "interval": "",
-          "intervalFactor": 1,
-          "legendFormat": "",
-          "queryType": "randomWalk",
-          "refId": "A"
-        }
-      ],
-      "title": "Top Namespaces (Kubernetes Secrets)",
-      "transformations": [
-        {
-          "id": "filterFieldsByName",
-          "options": {
-            "include": {
-              "names": ["Value", "secret_namespace"]
-            }
-          }
-        },
-        {
-          "id": "organize",
-          "options": {
-            "excludeByName": {},
-            "indexByName": {},
-            "renameByName": {
-              "Value": "Certificate Count",
-              "secret_namespace": "Namespace"
-            }
-          }
-        }
-      ],
-      "type": "table"
-    },
-    {
-      "datasource": {
-        "uid": "${DS_PROMETHEUS}"
-      },
-      "fieldConfig": {
-        "defaults": {
-          "color": {
-            "mode": "thresholds"
-          },
-          "custom": {
-            "cellOptions": {
-              "type": "auto"
-            },
-            "filterable": false,
-            "inspect": false
-          },
-          "mappings": [],
-          "thresholds": {
-            "mode": "absolute",
-            "steps": [
-              {
-                "color": "green",
-                "value": null
-              },
-              {
-                "color": "red",
-                "value": 80
-              }
-            ]
-          }
-        },
-        "overrides": [
-          {
-            "matcher": {
-              "id": "byName",
-              "options": "Certificate Count"
-            },
-            "properties": [
-              {
-                "id": "custom.align",
-                "value": "center"
-              },
-              {
-                "id": "custom.width",
-                "value": 150
-              }
-            ]
-          }
-        ]
-      },
-      "gridPos": {
-        "h": 12,
-        "w": 8,
-        "x": 16,
-        "y": 22
-      },
-      "id": 16,
-      "options": {
-        "cellHeight": "sm",
-        "footer": {
-          "countRows": false,
-          "fields": "",
-          "reducer": ["sum"],
-          "show": false
-        },
-        "showHeader": true
-      },
-      "pluginVersion": "11.2.0",
-      "targets": [
-        {
-          "datasource": {
-            "uid": "${DS_PROMETHEUS}"
-          },
-          "expr": "topk(10, sort_desc(count by (instance) (x509_cert_not_after{filepath!=\"\"})))",
-          "format": "table",
-          "instant": true,
-          "interval": "",
-          "intervalFactor": 1,
-          "legendFormat": "",
-          "queryType": "randomWalk",
-          "refId": "A"
-        }
-      ],
-      "title": "Top Instances (Host Paths)",
-      "transformations": [
-        {
-          "id": "filterFieldsByName",
-          "options": {
-            "include": {
-              "names": ["Value", "instance"]
-            }
-          }
-        },
-        {
-          "id": "organize",
-          "options": {
-            "excludeByName": {},
-            "indexByName": {},
-            "renameByName": {
-              "Value": "Certificate Count",
-              "instance": "Instance"
-            }
-          }
-        }
-      ],
-      "type": "table"
-    },
-    {
-      "datasource": {
-        "uid": "${DS_PROMETHEUS}"
-      },
-      "fieldConfig": {
-        "defaults": {
-          "color": {
-            "mode": "thresholds"
-          },
-          "custom": {
-            "filterable": false
-          },
-          "mappings": [],
-          "thresholds": {
-            "mode": "absolute",
-            "steps": [
-              {
-                "color": "green"
-              },
-              {
-                "color": "red",
-                "value": 80
-              }
-            ]
-          }
-        },
-        "overrides": [
-          {
-            "matcher": {
-              "id": "byName",
-              "options": "Days"
-            },
-            "properties": [
-              {
-                "id": "custom.align",
-                "value": "center"
-              },
-              {
-                "id": "custom.width",
-                "value": 100
-              }
-            ]
-          },
-          {
-            "matcher": {
-              "id": "byName",
-              "options": "Secret Namespace"
-            },
-            "properties": [
-              {
-                "id": "custom.width",
-                "value": 258
-              }
-            ]
-          }
-        ]
-      },
-      "gridPos": {
-        "h": 12,
-        "w": 12,
-        "x": 0,
-        "y": 34
-      },
-      "id": 31,
-      "options": {
-        "showHeader": true,
-        "sortBy": []
-      },
-      "pluginVersion": "11.2.0",
-      "targets": [
-        {
-          "datasource": {
-            "uid": "${DS_PROMETHEUS}"
-          },
-          "expr": "bottomk(10, (x509_cert_not_after{secret_name!=\"\"} - x509_cert_not_before) / 86400)",
-          "format": "table",
-          "instant": true,
-          "interval": "",
-          "legendFormat": "",
-          "queryType": "randomWalk",
-          "refId": "A"
-        }
-      ],
-      "title": "Kubernetes Secrets : Shortest Validity Period",
-      "transformations": [
-        {
-          "id": "filterFieldsByName",
-          "options": {
-            "include": {
-              "pattern": "^(subject_CN|secret_namespace|secret_name|Value)$"
+              "pattern": "^(Value|x509_origin|x509_location|issuer_CN|crl_number|source_name|cluster|job|instance|discriminator)$"
             }
           }
         },
@@ -1319,834 +2499,39 @@
           "options": {
             "excludeByName": {},
             "indexByName": {
-              "Value": 3,
-              "secret_name": 2,
-              "secret_namespace": 1,
-              "subject_CN": 0
+              "Value": 0,
+              "x509_origin": 1,
+              "x509_location": 2,
+              "issuer_CN": 3,
+              "crl_number": 4,
+              "source_name": 5,
+              "cluster": 6,
+              "job": 7,
+              "instance": 8,
+              "discriminator": 9
             },
             "renameByName": {
-              "Value": "Days",
-              "secret_name": "Secret Name",
-              "secret_namespace": "Secret Namespace",
-              "subject_CN": "Subject CN"
-            }
-          }
-        }
-      ],
-      "type": "table"
-    },
-    {
-      "datasource": {
-        "uid": "${DS_PROMETHEUS}"
-      },
-      "fieldConfig": {
-        "defaults": {
-          "color": {
-            "mode": "thresholds"
-          },
-          "custom": {
-            "filterable": false
-          },
-          "mappings": [],
-          "thresholds": {
-            "mode": "absolute",
-            "steps": [
-              {
-                "color": "green"
-              },
-              {
-                "color": "red",
-                "value": 80
-              }
-            ]
-          }
-        },
-        "overrides": [
-          {
-            "matcher": {
-              "id": "byName",
-              "options": "Days"
-            },
-            "properties": [
-              {
-                "id": "custom.align",
-                "value": "center"
-              },
-              {
-                "id": "custom.width",
-                "value": 100
-              }
-            ]
-          }
-        ]
-      },
-      "gridPos": {
-        "h": 12,
-        "w": 12,
-        "x": 12,
-        "y": 34
-      },
-      "id": 33,
-      "options": {
-        "showHeader": true
-      },
-      "pluginVersion": "11.2.0",
-      "targets": [
-        {
-          "datasource": {
-            "uid": "${DS_PROMETHEUS}"
-          },
-          "expr": "bottomk(10, (x509_cert_not_after{filepath!=\"\"} - x509_cert_not_before) / 86400)",
-          "format": "table",
-          "instant": true,
-          "interval": "",
-          "legendFormat": "",
-          "queryType": "randomWalk",
-          "refId": "A"
-        }
-      ],
-      "title": "Host Paths : Shortest Validity Period",
-      "transformations": [
-        {
-          "id": "filterFieldsByName",
-          "options": {
-            "include": {
-              "pattern": "^(subject_CN|instance|filepath|Value)$"
-            }
-          }
-        },
-        {
-          "id": "organize",
-          "options": {
-            "excludeByName": {},
-            "indexByName": {
-              "Value": 3,
-              "filepath": 2,
-              "instance": 1,
-              "subject_CN": 0
-            },
-            "renameByName": {
-              "Value": "Days",
-              "filepath": "File Path",
-              "instance": "Instance",
-              "subject_CN": "Subject CN"
-            }
-          }
-        }
-      ],
-      "type": "table"
-    },
-    {
-      "datasource": {
-        "uid": "${DS_PROMETHEUS}"
-      },
-      "fieldConfig": {
-        "defaults": {
-          "color": {
-            "mode": "thresholds"
-          },
-          "custom": {
-            "filterable": false
-          },
-          "mappings": [],
-          "thresholds": {
-            "mode": "absolute",
-            "steps": [
-              {
-                "color": "green"
-              },
-              {
-                "color": "red",
-                "value": 80
-              }
-            ]
-          }
-        },
-        "overrides": [
-          {
-            "matcher": {
-              "id": "byName",
-              "options": "Days"
-            },
-            "properties": [
-              {
-                "id": "custom.align",
-                "value": "center"
-              },
-              {
-                "id": "custom.width",
-                "value": 100
-              }
-            ]
-          }
-        ]
-      },
-      "gridPos": {
-        "h": 12,
-        "w": 12,
-        "x": 0,
-        "y": 46
-      },
-      "id": 28,
-      "options": {
-        "showHeader": true
-      },
-      "pluginVersion": "11.2.0",
-      "targets": [
-        {
-          "datasource": {
-            "uid": "${DS_PROMETHEUS}"
-          },
-          "expr": "topk(10, (x509_cert_not_after{secret_name!=\"\"} - x509_cert_not_before) / 86400)",
-          "format": "table",
-          "instant": true,
-          "interval": "",
-          "legendFormat": "",
-          "queryType": "randomWalk",
-          "refId": "A"
-        }
-      ],
-      "title": "Kubernetes Secrets : Longest Validity Period",
-      "transformations": [
-        {
-          "id": "filterFieldsByName",
-          "options": {
-            "include": {
-              "pattern": "^(subject_CN|secret_namespace|secret_name|Value)$"
-            }
-          }
-        },
-        {
-          "id": "organize",
-          "options": {
-            "excludeByName": {},
-            "indexByName": {
-              "Value": 3,
-              "secret_name": 2,
-              "secret_namespace": 1,
-              "subject_CN": 0
-            },
-            "renameByName": {
-              "Value": "Days",
-              "secret_name": "Secret Name",
-              "secret_namespace": "Secret Namespace",
-              "subject_CN": "Subject CN"
-            }
-          }
-        }
-      ],
-      "type": "table"
-    },
-    {
-      "datasource": {
-        "uid": "${DS_PROMETHEUS}"
-      },
-      "fieldConfig": {
-        "defaults": {
-          "color": {
-            "mode": "thresholds"
-          },
-          "custom": {
-            "filterable": false
-          },
-          "mappings": [],
-          "thresholds": {
-            "mode": "absolute",
-            "steps": [
-              {
-                "color": "green"
-              },
-              {
-                "color": "red",
-                "value": 80
-              }
-            ]
-          }
-        },
-        "overrides": [
-          {
-            "matcher": {
-              "id": "byName",
-              "options": "Days"
-            },
-            "properties": [
-              {
-                "id": "custom.align",
-                "value": "center"
-              },
-              {
-                "id": "custom.width",
-                "value": 100
-              }
-            ]
-          }
-        ]
-      },
-      "gridPos": {
-        "h": 12,
-        "w": 12,
-        "x": 12,
-        "y": 46
-      },
-      "id": 32,
-      "options": {
-        "showHeader": true
-      },
-      "pluginVersion": "11.2.0",
-      "targets": [
-        {
-          "datasource": {
-            "uid": "${DS_PROMETHEUS}"
-          },
-          "expr": "topk(10, (x509_cert_not_after{filepath!=\"\"} - x509_cert_not_before) / 86400)",
-          "format": "table",
-          "instant": true,
-          "interval": "",
-          "legendFormat": "",
-          "queryType": "randomWalk",
-          "refId": "A"
-        }
-      ],
-      "title": "Host Paths : Longest Validity Period",
-      "transformations": [
-        {
-          "id": "filterFieldsByName",
-          "options": {
-            "include": {
-              "pattern": "^(subject_CN|instance|filepath|Value)$"
-            }
-          }
-        },
-        {
-          "id": "organize",
-          "options": {
-            "excludeByName": {},
-            "indexByName": {
-              "Value": 3,
-              "filepath": 2,
-              "instance": 1,
-              "subject_CN": 0
-            },
-            "renameByName": {
-              "Value": "Days",
-              "filepath": "File Path",
-              "instance": "Instance",
-              "subject_CN": "Subject CN"
-            }
-          }
-        }
-      ],
-      "type": "table"
-    },
-    {
-      "collapsed": false,
-      "datasource": null,
-      "gridPos": {
-        "h": 1,
-        "w": 24,
-        "x": 0,
-        "y": 58
-      },
-      "id": 35,
-      "panels": [],
-      "targets": [
-        {
-          "datasource": null,
-          "refId": "A"
-        }
-      ],
-      "title": "Exporters",
-      "type": "row"
-    },
-    {
-      "aliasColors": {},
-      "autoMigrateFrom": "graph",
-      "bars": false,
-      "dashLength": 10,
-      "dashes": false,
-      "datasource": {
-        "uid": "${DS_PROMETHEUS}"
-      },
-      "fieldConfig": {
-        "defaults": {
-          "custom": {}
-        },
-        "overrides": []
-      },
-      "fill": 1,
-      "fillGradient": 0,
-      "gridPos": {
-        "h": 8,
-        "w": 12,
-        "x": 0,
-        "y": 59
-      },
-      "hiddenSeries": false,
-      "description": "Reporting targets identified by cluster (when present), job and instance. Each target counts once across all its sources.",
-      "id": 38,
-      "legend": {
-        "alignAsTable": true,
-        "avg": false,
-        "current": true,
-        "max": true,
-        "min": true,
-        "rightSide": false,
-        "show": true,
-        "total": false,
-        "values": true
-      },
-      "lines": true,
-      "linewidth": 1,
-      "nullPointMode": "null",
-      "options": {
-        "alertThreshold": true
-      },
-      "percentage": false,
-      "pluginVersion": "7.4.1",
-      "pointradius": 2,
-      "points": false,
-      "renderer": "flot",
-      "seriesOverrides": [],
-      "spaceLength": 10,
-      "stack": false,
-      "steppedLine": false,
-      "targets": [
-        {
-          "datasource": {
-            "uid": "${DS_PROMETHEUS}"
-          },
-          "expr": "count(group by (cluster, job, instance) (x509_exporter_build_info)) or vector(0)",
-          "interval": "",
-          "legendFormat": "exporters",
-          "queryType": "randomWalk",
-          "refId": "A"
-        }
-      ],
-      "thresholds": [],
-      "timeRegions": [],
-      "title": "Reporting Exporters",
-      "tooltip": {
-        "shared": true,
-        "sort": 0,
-        "value_type": "individual"
-      },
-      "type": "timeseries",
-      "xaxis": {
-        "mode": "time",
-        "show": true,
-        "values": []
-      },
-      "yaxes": [
-        {
-          "$$hashKey": "object:237",
-          "format": "short",
-          "logBase": 1,
-          "show": true
-        },
-        {
-          "$$hashKey": "object:238",
-          "format": "short",
-          "logBase": 1,
-          "show": true
-        }
-      ],
-      "yaxis": {
-        "align": false
-      }
-    },
-    {
-      "aliasColors": {
-        "exporters with errors": "red"
-      },
-      "autoMigrateFrom": "graph",
-      "bars": false,
-      "dashLength": 10,
-      "dashes": false,
-      "datasource": {
-        "uid": "${DS_PROMETHEUS}"
-      },
-      "fieldConfig": {
-        "defaults": {
-          "custom": {}
-        },
-        "overrides": []
-      },
-      "fill": 1,
-      "fillGradient": 0,
-      "gridPos": {
-        "h": 8,
-        "w": 12,
-        "x": 12,
-        "y": 59
-      },
-      "hiddenSeries": false,
-      "description": "Reporting targets with at least one source error since the exporter started. Multiple sources or error reasons on the same target count once.",
-      "id": 39,
-      "legend": {
-        "alignAsTable": true,
-        "avg": false,
-        "current": true,
-        "max": true,
-        "min": true,
-        "rightSide": false,
-        "show": true,
-        "total": false,
-        "values": true
-      },
-      "lines": true,
-      "linewidth": 1,
-      "nullPointMode": "null",
-      "options": {
-        "alertThreshold": true
-      },
-      "percentage": false,
-      "pluginVersion": "7.4.1",
-      "pointradius": 2,
-      "points": false,
-      "renderer": "flot",
-      "seriesOverrides": [],
-      "spaceLength": 10,
-      "stack": false,
-      "steppedLine": false,
-      "targets": [
-        {
-          "datasource": {
-            "uid": "${DS_PROMETHEUS}"
-          },
-          "expr": "sum(max by (cluster, job, instance) (x509_source_errors_total) > bool 0) or vector(0)",
-          "interval": "",
-          "legendFormat": "exporters with errors",
-          "queryType": "randomWalk",
-          "refId": "A"
-        }
-      ],
-      "thresholds": [],
-      "timeRegions": [],
-      "title": "Exporters with Errors",
-      "tooltip": {
-        "shared": true,
-        "sort": 0,
-        "value_type": "individual"
-      },
-      "type": "timeseries",
-      "xaxis": {
-        "mode": "time",
-        "show": true,
-        "values": []
-      },
-      "yaxes": [
-        {
-          "$$hashKey": "object:237",
-          "format": "short",
-          "logBase": 1,
-          "show": true
-        },
-        {
-          "$$hashKey": "object:238",
-          "format": "short",
-          "logBase": 1,
-          "show": true
-        }
-      ],
-      "yaxis": {
-        "align": false
-      }
-    },
-    {
-      "aliasColors": {
-        "error rate": "red",
-        "errors": "red"
-      },
-      "autoMigrateFrom": "graph",
-      "bars": false,
-      "dashLength": 10,
-      "dashes": false,
-      "datasource": {
-        "uid": "${DS_PROMETHEUS}"
-      },
-      "fieldConfig": {
-        "defaults": {
-          "custom": {}
-        },
-        "overrides": []
-      },
-      "fill": 1,
-      "fillGradient": 0,
-      "gridPos": {
-        "h": 8,
-        "w": 12,
-        "x": 0,
-        "y": 67
-      },
-      "hiddenSeries": false,
-      "id": 41,
-      "legend": {
-        "alignAsTable": true,
-        "avg": false,
-        "current": true,
-        "max": true,
-        "min": true,
-        "rightSide": false,
-        "show": true,
-        "total": false,
-        "values": true
-      },
-      "lines": true,
-      "linewidth": 1,
-      "nullPointMode": "null",
-      "options": {
-        "alertThreshold": true
-      },
-      "percentage": false,
-      "pluginVersion": "7.4.1",
-      "pointradius": 2,
-      "points": false,
-      "renderer": "flot",
-      "seriesOverrides": [],
-      "spaceLength": 10,
-      "stack": false,
-      "steppedLine": false,
-      "targets": [
-        {
-          "datasource": {
-            "uid": "${DS_PROMETHEUS}"
-          },
-          "expr": "sum(rate(x509_source_errors_total[15m]))",
-          "interval": "",
-          "legendFormat": "error rate",
-          "queryType": "randomWalk",
-          "refId": "A"
-        }
-      ],
-      "thresholds": [],
-      "timeRegions": [],
-      "title": "Error Rate",
-      "tooltip": {
-        "shared": true,
-        "sort": 0,
-        "value_type": "individual"
-      },
-      "type": "timeseries",
-      "xaxis": {
-        "mode": "time",
-        "show": true,
-        "values": []
-      },
-      "yaxes": [
-        {
-          "$$hashKey": "object:237",
-          "format": "cps",
-          "logBase": 1,
-          "show": true
-        },
-        {
-          "$$hashKey": "object:238",
-          "format": "short",
-          "logBase": 1,
-          "show": true
-        }
-      ],
-      "yaxis": {
-        "align": false
-      }
-    },
-    {
-      "aliasColors": {
-        "errors": "red"
-      },
-      "autoMigrateFrom": "graph",
-      "bars": false,
-      "dashLength": 10,
-      "dashes": false,
-      "datasource": {
-        "uid": "${DS_PROMETHEUS}"
-      },
-      "fieldConfig": {
-        "defaults": {
-          "custom": {}
-        },
-        "overrides": []
-      },
-      "fill": 1,
-      "fillGradient": 0,
-      "gridPos": {
-        "h": 8,
-        "w": 12,
-        "x": 12,
-        "y": 67
-      },
-      "hiddenSeries": false,
-      "id": 40,
-      "legend": {
-        "alignAsTable": true,
-        "avg": false,
-        "current": true,
-        "max": true,
-        "min": true,
-        "rightSide": false,
-        "show": true,
-        "total": false,
-        "values": true
-      },
-      "lines": true,
-      "linewidth": 1,
-      "nullPointMode": "null",
-      "options": {
-        "alertThreshold": true
-      },
-      "percentage": false,
-      "pluginVersion": "7.4.1",
-      "pointradius": 2,
-      "points": false,
-      "renderer": "flot",
-      "seriesOverrides": [],
-      "spaceLength": 10,
-      "stack": false,
-      "steppedLine": false,
-      "targets": [
-        {
-          "datasource": {
-            "uid": "${DS_PROMETHEUS}"
-          },
-          "expr": "sum(x509_source_errors_total)",
-          "interval": "",
-          "legendFormat": "errors",
-          "queryType": "randomWalk",
-          "refId": "A"
-        }
-      ],
-      "thresholds": [],
-      "timeRegions": [],
-      "title": "Cumulative Errors",
-      "tooltip": {
-        "shared": true,
-        "sort": 0,
-        "value_type": "individual"
-      },
-      "type": "timeseries",
-      "xaxis": {
-        "mode": "time",
-        "show": true,
-        "values": []
-      },
-      "yaxes": [
-        {
-          "$$hashKey": "object:237",
-          "format": "short",
-          "logBase": 1,
-          "show": true
-        },
-        {
-          "$$hashKey": "object:238",
-          "format": "short",
-          "logBase": 1,
-          "show": true
-        }
-      ],
-      "yaxis": {
-        "align": false
-      }
-    },
-    {
-      "datasource": {
-        "uid": "${DS_PROMETHEUS}"
-      },
-      "fieldConfig": {
-        "defaults": {
-          "color": {
-            "mode": "thresholds"
-          },
-          "custom": {
-            "filterable": false
-          },
-          "mappings": [],
-          "thresholds": {
-            "mode": "absolute",
-            "steps": [
-              {
-                "color": "green"
-              },
-              {
-                "color": "red",
-                "value": 80
-              }
-            ]
-          }
-        },
-        "overrides": [
-          {
-            "matcher": {
-              "id": "byName",
-              "options": "Errors/s"
-            },
-            "properties": [
-              {
-                "id": "custom.width",
-                "value": 150
-              },
-              {
-                "id": "custom.align",
-                "value": "center"
-              }
-            ]
-          }
-        ]
-      },
-      "gridPos": {
-        "h": 12,
-        "w": 12,
-        "x": 0,
-        "y": 75
-      },
-      "description": "Average errors per second over the last six hours. Rates are calculated for each counter before summing by target.",
-      "id": 43,
-      "options": {
-        "showHeader": true
-      },
-      "pluginVersion": "11.2.0",
-      "targets": [
-        {
-          "datasource": {
-            "uid": "${DS_PROMETHEUS}"
-          },
-          "expr": "topk(10, sum by (cluster, job, instance) (rate(x509_source_errors_total[6h])))",
-          "format": "table",
-          "instant": true,
-          "interval": "",
-          "legendFormat": "",
-          "queryType": "randomWalk",
-          "refId": "A"
-        }
-      ],
-      "title": "Top Exporters by Error Rate (6h)",
-      "transformations": [
-        {
-          "id": "filterFieldsByName",
-          "options": {
-            "include": {
-              "pattern": "^(cluster|job|instance|Value)$"
-            }
-          }
-        },
-        {
-          "id": "organize",
-          "options": {
-            "excludeByName": {},
-            "indexByName": { "cluster": 0, "job": 1, "instance": 2, "Value": 3 },
-            "renameByName": {
-              "Value": "Errors/s",
+              "Value": "Time left",
+              "x509_origin": "Origin",
+              "x509_location": "Location",
+              "issuer_CN": "Issuer",
+              "crl_number": "CRL no.",
+              "source_name": "Source",
               "cluster": "Cluster",
               "job": "Job",
-              "instance": "Instance"
+              "instance": "Instance",
+              "discriminator": "ID"
             }
           }
         }
       ],
-      "type": "table"
+      "type": "table",
+      "description": "Next 100 CRL updates including overdue entries, independently of the certificate window. The warning window is seven days."
     },
     {
       "datasource": {
-        "uid": "${DS_PROMETHEUS}"
+        "uid": "${DS_PROMETHEUS}",
+        "type": "prometheus"
       },
       "fieldConfig": {
         "defaults": {
@@ -2154,18 +2539,20 @@
             "mode": "thresholds"
           },
           "custom": {
-            "filterable": false
+            "cellOptions": {
+              "type": "auto"
+            },
+            "filterable": true,
+            "inspect": true,
+            "minWidth": 95
           },
           "mappings": [],
           "thresholds": {
             "mode": "absolute",
             "steps": [
               {
-                "color": "green"
-              },
-              {
-                "color": "red",
-                "value": 80
+                "color": "text",
+                "value": null
               }
             ]
           }
@@ -2178,50 +2565,154 @@
             },
             "properties": [
               {
-                "id": "custom.width",
-                "value": 150
+                "id": "custom.filterable",
+                "value": false
               },
               {
                 "id": "custom.align",
                 "value": "center"
+              },
+              {
+                "id": "custom.width",
+                "value": 92
+              },
+              {
+                "id": "unit",
+                "value": "none"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Reason"
+            },
+            "properties": [
+              {
+                "id": "custom.cellOptions",
+                "value": {
+                  "type": "auto",
+                  "wrapText": true
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Source"
+            },
+            "properties": [
+              {
+                "id": "custom.cellOptions",
+                "value": {
+                  "type": "auto",
+                  "wrapText": true
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Kind"
+            },
+            "properties": [
+              {
+                "id": "custom.cellOptions",
+                "value": {
+                  "type": "auto",
+                  "wrapText": true
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Cluster"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 92
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Job"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 85
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Instance"
+            },
+            "properties": [
+              {
+                "id": "custom.cellOptions",
+                "value": {
+                  "type": "auto",
+                  "wrapText": true
+                }
+              },
+              {
+                "id": "custom.minWidth",
+                "value": 119
               }
             ]
           }
         ]
       },
       "gridPos": {
-        "h": 12,
-        "w": 12,
-        "x": 12,
-        "y": 75
+        "x": 0,
+        "y": 38,
+        "w": 24,
+        "h": 8
       },
-      "description": "Source errors since the exporter started, summed across all sources and error reasons on each target.",
-      "id": 44,
+      "id": 108,
       "options": {
+        "cellHeight": "sm",
+        "footer": {
+          "countRows": false,
+          "fields": "",
+          "reducer": [
+            "sum"
+          ],
+          "show": false
+        },
         "showHeader": true
       },
-      "pluginVersion": "11.2.0",
+      "pluginVersion": "11.1.0",
       "targets": [
         {
           "datasource": {
-            "uid": "${DS_PROMETHEUS}"
+            "uid": "${DS_PROMETHEUS}",
+            "type": "prometheus"
           },
-          "expr": "topk(10, sum by (cluster, job, instance) (x509_source_errors_total))",
-          "format": "table",
+          "editorMode": "code",
+          "expr": "topk(20, sum by (cluster, job, instance, source_name, source_kind, reason) (increase(x509_source_errors_total{cluster=~\"$cluster\",job=~\"$job\",instance=~\"$instance\"}[15m])) > 0)",
+          "refId": "A",
           "instant": true,
-          "interval": "",
-          "legendFormat": "",
-          "queryType": "randomWalk",
-          "refId": "A"
+          "range": false,
+          "format": "table"
         }
       ],
-      "title": "Top Exporters by Cumulative Errors",
+      "title": "Recent source errors · estimated increase over 15 minutes",
       "transformations": [
         {
           "id": "filterFieldsByName",
           "options": {
             "include": {
-              "pattern": "^(cluster|job|instance|Value)$"
+              "pattern": "^(Value|reason|source_name|source_kind|cluster|job|instance)$"
             }
           }
         },
@@ -2229,9 +2720,20 @@
           "id": "organize",
           "options": {
             "excludeByName": {},
-            "indexByName": { "cluster": 0, "job": 1, "instance": 2, "Value": 3 },
+            "indexByName": {
+              "Value": 0,
+              "reason": 1,
+              "source_name": 2,
+              "source_kind": 3,
+              "cluster": 4,
+              "job": 5,
+              "instance": 6
+            },
             "renameByName": {
               "Value": "Errors",
+              "reason": "Reason",
+              "source_name": "Source",
+              "source_kind": "Kind",
               "cluster": "Cluster",
               "job": "Job",
               "instance": "Instance"
@@ -2239,10 +2741,977 @@
           }
         }
       ],
-      "type": "table"
+      "type": "table",
+      "description": "Top 20 increases. No results can mean no increase or insufficient samples. Errors before the first sample are not counted. Check reporting targets first."
+    },
+    {
+      "type": "row",
+      "id": 26,
+      "collapsed": true,
+      "title": "Inventory breakdown",
+      "gridPos": {
+        "x": 0,
+        "y": 46,
+        "w": 24,
+        "h": 1
+      },
+      "panels": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${DS_PROMETHEUS}"
+          },
+          "fieldConfig": {
+            "defaults": {
+              "color": {
+                "mode": "palette-classic"
+              },
+              "custom": {
+                "hideFrom": {
+                  "legend": false,
+                  "tooltip": false,
+                  "viz": false
+                }
+              },
+              "decimals": 0,
+              "mappings": [],
+              "unit": "short"
+            },
+            "overrides": []
+          },
+          "gridPos": {
+            "x": 0,
+            "y": 47,
+            "w": 24,
+            "h": 8
+          },
+          "id": 8,
+          "options": {
+            "legend": {
+              "calcs": [],
+              "displayMode": "table",
+              "placement": "right",
+              "showLegend": true,
+              "values": [
+                "value",
+                "percent"
+              ]
+            },
+            "pieType": "donut",
+            "reduceOptions": {
+              "calcs": [
+                "lastNotNull"
+              ],
+              "fields": "",
+              "values": false
+            },
+            "tooltip": {
+              "mode": "single",
+              "sort": "none"
+            }
+          },
+          "pluginVersion": "11.1.0",
+          "targets": [
+            {
+              "refId": "A",
+              "expr": "count(x509_cert_not_after{cluster=~\"$cluster\",job=~\"$job\",instance=~\"$instance\",secret_name!=\"\"})",
+              "instant": true,
+              "range": false,
+              "legendFormat": "Secret",
+              "datasource": {
+                "type": "prometheus",
+                "uid": "${DS_PROMETHEUS}"
+              }
+            },
+            {
+              "refId": "B",
+              "expr": "count(x509_cert_not_after{cluster=~\"$cluster\",job=~\"$job\",instance=~\"$instance\",configmap_name!=\"\"})",
+              "instant": true,
+              "range": false,
+              "legendFormat": "ConfigMap",
+              "datasource": {
+                "type": "prometheus",
+                "uid": "${DS_PROMETHEUS}"
+              }
+            },
+            {
+              "refId": "C",
+              "expr": "count(x509_cert_not_after{cluster=~\"$cluster\",job=~\"$job\",instance=~\"$instance\",cabundle_resource_name!=\"\"})",
+              "instant": true,
+              "range": false,
+              "legendFormat": "CA bundle",
+              "datasource": {
+                "type": "prometheus",
+                "uid": "${DS_PROMETHEUS}"
+              }
+            },
+            {
+              "refId": "D",
+              "expr": "count(x509_cert_not_after{cluster=~\"$cluster\",job=~\"$job\",instance=~\"$instance\",embedded_kind!=\"\"})",
+              "instant": true,
+              "range": false,
+              "legendFormat": "Kubeconfig",
+              "datasource": {
+                "type": "prometheus",
+                "uid": "${DS_PROMETHEUS}"
+              }
+            },
+            {
+              "refId": "E",
+              "expr": "count((x509_cert_not_after{cluster=~\"$cluster\",job=~\"$job\",instance=~\"$instance\",embedded_kind=\"\",filepath!=\"\"} or x509_cert_not_after{cluster=~\"$cluster\",job=~\"$job\",instance=~\"$instance\",embedded_kind=\"\",filepath=\"\",filename!=\"\"}))",
+              "instant": true,
+              "range": false,
+              "legendFormat": "File",
+              "datasource": {
+                "type": "prometheus",
+                "uid": "${DS_PROMETHEUS}"
+              }
+            },
+            {
+              "refId": "F",
+              "expr": "count(x509_cert_not_after{cluster=~\"$cluster\",job=~\"$job\",instance=~\"$instance\",secret_name=\"\",configmap_name=\"\",cabundle_resource_name=\"\",embedded_kind=\"\",filepath=\"\",filename=\"\"})",
+              "instant": true,
+              "range": false,
+              "legendFormat": "Other",
+              "datasource": {
+                "type": "prometheus",
+                "uid": "${DS_PROMETHEUS}"
+              }
+            }
+          ],
+          "title": "Certificate origins",
+          "type": "piechart",
+          "description": "Observations across all selected targets, including expired and long-lived certificates."
+        },
+        {
+          "datasource": {
+            "uid": "${DS_PROMETHEUS}",
+            "type": "prometheus"
+          },
+          "fieldConfig": {
+            "defaults": {
+              "color": {
+                "mode": "thresholds"
+              },
+              "custom": {
+                "cellOptions": {
+                  "type": "auto"
+                },
+                "filterable": true,
+                "inspect": true,
+                "minWidth": 95
+              },
+              "mappings": [],
+              "thresholds": {
+                "mode": "absolute",
+                "steps": [
+                  {
+                    "color": "text",
+                    "value": null
+                  }
+                ]
+              }
+            },
+            "overrides": [
+              {
+                "matcher": {
+                  "id": "byName",
+                  "options": "Count"
+                },
+                "properties": [
+                  {
+                    "id": "custom.filterable",
+                    "value": false
+                  },
+                  {
+                    "id": "custom.align",
+                    "value": "center"
+                  },
+                  {
+                    "id": "custom.width",
+                    "value": 136
+                  },
+                  {
+                    "id": "unit",
+                    "value": "none"
+                  },
+                  {
+                    "id": "custom.cellOptions",
+                    "value": {
+                      "type": "gauge",
+                      "mode": "basic",
+                      "valueDisplayMode": "text"
+                    }
+                  },
+                  {
+                    "id": "color",
+                    "value": {
+                      "mode": "fixed",
+                      "fixedColor": "light-blue"
+                    }
+                  },
+                  {
+                    "id": "min",
+                    "value": 0
+                  }
+                ]
+              }
+            ]
+          },
+          "gridPos": {
+            "x": 0,
+            "y": 55,
+            "w": 14,
+            "h": 12
+          },
+          "id": 15,
+          "options": {
+            "cellHeight": "sm",
+            "footer": {
+              "countRows": false,
+              "fields": "",
+              "reducer": [
+                "sum"
+              ],
+              "show": false
+            },
+            "showHeader": true
+          },
+          "pluginVersion": "11.1.0",
+          "targets": [
+            {
+              "datasource": {
+                "uid": "${DS_PROMETHEUS}",
+                "type": "prometheus"
+              },
+              "editorMode": "code",
+              "expr": "topk(10, count by (cluster, job, instance, source_name, secret_namespace) (x509_cert_not_after{cluster=~\"$cluster\",job=~\"$job\",instance=~\"$instance\",secret_namespace!=\"\"}))",
+              "refId": "A",
+              "instant": true,
+              "range": false,
+              "format": "table"
+            }
+          ],
+          "title": "Secret namespaces by target · top 10",
+          "transformations": [
+            {
+              "id": "filterFieldsByName",
+              "options": {
+                "include": {
+                  "pattern": "^(secret_namespace|source_name|cluster|job|instance|Value)$"
+                }
+              }
+            },
+            {
+              "id": "organize",
+              "options": {
+                "excludeByName": {},
+                "indexByName": {
+                  "secret_namespace": 0,
+                  "source_name": 1,
+                  "cluster": 2,
+                  "job": 3,
+                  "instance": 4,
+                  "Value": 5
+                },
+                "renameByName": {
+                  "secret_namespace": "Namespace",
+                  "source_name": "Source",
+                  "cluster": "Cluster",
+                  "job": "Job",
+                  "instance": "Instance",
+                  "Value": "Count"
+                }
+              }
+            }
+          ],
+          "type": "table",
+          "description": "Secret observations by namespace, source and scrape target."
+        },
+        {
+          "datasource": {
+            "uid": "${DS_PROMETHEUS}",
+            "type": "prometheus"
+          },
+          "fieldConfig": {
+            "defaults": {
+              "color": {
+                "mode": "thresholds"
+              },
+              "custom": {
+                "cellOptions": {
+                  "type": "auto"
+                },
+                "filterable": true,
+                "inspect": true,
+                "minWidth": 95
+              },
+              "mappings": [],
+              "thresholds": {
+                "mode": "absolute",
+                "steps": [
+                  {
+                    "color": "text",
+                    "value": null
+                  }
+                ]
+              }
+            },
+            "overrides": [
+              {
+                "matcher": {
+                  "id": "byName",
+                  "options": "Count"
+                },
+                "properties": [
+                  {
+                    "id": "custom.filterable",
+                    "value": false
+                  },
+                  {
+                    "id": "custom.align",
+                    "value": "center"
+                  },
+                  {
+                    "id": "custom.width",
+                    "value": 136
+                  },
+                  {
+                    "id": "unit",
+                    "value": "none"
+                  },
+                  {
+                    "id": "custom.cellOptions",
+                    "value": {
+                      "type": "gauge",
+                      "mode": "basic",
+                      "valueDisplayMode": "text"
+                    }
+                  },
+                  {
+                    "id": "color",
+                    "value": {
+                      "mode": "fixed",
+                      "fixedColor": "light-blue"
+                    }
+                  },
+                  {
+                    "id": "min",
+                    "value": 0
+                  }
+                ]
+              }
+            ]
+          },
+          "gridPos": {
+            "x": 14,
+            "y": 55,
+            "w": 10,
+            "h": 12
+          },
+          "id": 16,
+          "options": {
+            "cellHeight": "sm",
+            "footer": {
+              "countRows": false,
+              "fields": "",
+              "reducer": [
+                "sum"
+              ],
+              "show": false
+            },
+            "showHeader": true
+          },
+          "pluginVersion": "11.1.0",
+          "targets": [
+            {
+              "datasource": {
+                "uid": "${DS_PROMETHEUS}",
+                "type": "prometheus"
+              },
+              "editorMode": "code",
+              "expr": "topk(10, count by (cluster, job, instance) (x509_cert_not_after{cluster=~\"$cluster\",job=~\"$job\",instance=~\"$instance\",filepath!=\"\"} or x509_cert_not_after{cluster=~\"$cluster\",job=~\"$job\",instance=~\"$instance\",filepath=\"\",filename!=\"\"}))",
+              "refId": "A",
+              "instant": true,
+              "range": false,
+              "format": "table"
+            }
+          ],
+          "title": "File observations by target · top 10",
+          "transformations": [
+            {
+              "id": "filterFieldsByName",
+              "options": {
+                "include": {
+                  "pattern": "^(cluster|job|instance|Value)$"
+                }
+              }
+            },
+            {
+              "id": "organize",
+              "options": {
+                "excludeByName": {},
+                "indexByName": {
+                  "cluster": 0,
+                  "job": 1,
+                  "instance": 2,
+                  "Value": 3
+                },
+                "renameByName": {
+                  "cluster": "Cluster",
+                  "job": "Job",
+                  "instance": "Instance",
+                  "Value": "Count"
+                }
+              }
+            }
+          ],
+          "type": "table",
+          "description": "File and kubeconfig observations, including paths reduced to just a filename."
+        }
+      ]
+    },
+    {
+      "type": "row",
+      "id": 35,
+      "collapsed": true,
+      "title": "Exporter history and rankings",
+      "gridPos": {
+        "x": 0,
+        "y": 47,
+        "w": 24,
+        "h": 1
+      },
+      "panels": [
+        {
+          "id": 38,
+          "type": "timeseries",
+          "title": "Reporting exporters",
+          "description": "Reporting targets identified by cluster (when present), job and instance. Each target counts once across all its sources.",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${DS_PROMETHEUS}"
+          },
+          "gridPos": {
+            "x": 0,
+            "y": 48,
+            "w": 12,
+            "h": 8
+          },
+          "fieldConfig": {
+            "defaults": {
+              "unit": "none",
+              "min": 0,
+              "color": {
+                "mode": "fixed",
+                "fixedColor": "light-blue"
+              },
+              "custom": {
+                "fillOpacity": 10,
+                "lineWidth": 1
+              }
+            },
+            "overrides": []
+          },
+          "options": {
+            "legend": {
+              "showLegend": true,
+              "displayMode": "table",
+              "placement": "bottom",
+              "calcs": [
+                "lastNotNull",
+                "max",
+                "min"
+              ]
+            },
+            "tooltip": {
+              "mode": "single",
+              "sort": "none"
+            }
+          },
+          "targets": [
+            {
+              "datasource": {
+                "type": "prometheus",
+                "uid": "${DS_PROMETHEUS}"
+              },
+              "editorMode": "code",
+              "expr": "count(group by (cluster, job, instance) (x509_exporter_build_info{cluster=~\"$cluster\",job=~\"$job\",instance=~\"$instance\"})) or vector(0)",
+              "legendFormat": "exporters",
+              "instant": false,
+              "range": true,
+              "refId": "A"
+            }
+          ],
+          "pluginVersion": "11.1.0"
+        },
+        {
+          "id": 39,
+          "type": "timeseries",
+          "title": "Exporters with errors",
+          "description": "Reporting targets with at least one source error since the exporter started. Multiple sources or error reasons on the same target count once.",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${DS_PROMETHEUS}"
+          },
+          "gridPos": {
+            "x": 12,
+            "y": 48,
+            "w": 12,
+            "h": 8
+          },
+          "fieldConfig": {
+            "defaults": {
+              "unit": "none",
+              "min": 0,
+              "color": {
+                "mode": "fixed",
+                "fixedColor": "orange"
+              },
+              "custom": {
+                "fillOpacity": 10,
+                "lineWidth": 1
+              }
+            },
+            "overrides": []
+          },
+          "options": {
+            "legend": {
+              "showLegend": true,
+              "displayMode": "table",
+              "placement": "bottom",
+              "calcs": [
+                "lastNotNull",
+                "max",
+                "min"
+              ]
+            },
+            "tooltip": {
+              "mode": "single",
+              "sort": "none"
+            }
+          },
+          "targets": [
+            {
+              "datasource": {
+                "type": "prometheus",
+                "uid": "${DS_PROMETHEUS}"
+              },
+              "editorMode": "code",
+              "expr": "sum(max by (cluster, job, instance) (x509_source_errors_total{cluster=~\"$cluster\",job=~\"$job\",instance=~\"$instance\"}) > bool 0) or vector(0)",
+              "legendFormat": "exporters with errors",
+              "instant": false,
+              "range": true,
+              "refId": "A"
+            }
+          ],
+          "pluginVersion": "11.1.0"
+        },
+        {
+          "id": 41,
+          "type": "timeseries",
+          "title": "Error rate · 15 minutes",
+          "description": "Errors per second across selected targets, averaged over 15 minutes.",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${DS_PROMETHEUS}"
+          },
+          "gridPos": {
+            "x": 0,
+            "y": 56,
+            "w": 12,
+            "h": 8
+          },
+          "fieldConfig": {
+            "defaults": {
+              "unit": "cps",
+              "min": 0,
+              "color": {
+                "mode": "fixed",
+                "fixedColor": "orange"
+              },
+              "custom": {
+                "fillOpacity": 10,
+                "lineWidth": 1
+              }
+            },
+            "overrides": []
+          },
+          "options": {
+            "legend": {
+              "showLegend": true,
+              "displayMode": "table",
+              "placement": "bottom",
+              "calcs": [
+                "lastNotNull",
+                "max",
+                "min"
+              ]
+            },
+            "tooltip": {
+              "mode": "single",
+              "sort": "none"
+            }
+          },
+          "targets": [
+            {
+              "datasource": {
+                "type": "prometheus",
+                "uid": "${DS_PROMETHEUS}"
+              },
+              "editorMode": "code",
+              "expr": "sum(rate(x509_source_errors_total{cluster=~\"$cluster\",job=~\"$job\",instance=~\"$instance\"}[15m]))",
+              "legendFormat": "error rate",
+              "instant": false,
+              "range": true,
+              "refId": "A"
+            }
+          ],
+          "pluginVersion": "11.1.0"
+        },
+        {
+          "id": 40,
+          "type": "timeseries",
+          "title": "Cumulative errors",
+          "description": "Sum of current counters. It can decrease when an exporter restarts or stops reporting.",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${DS_PROMETHEUS}"
+          },
+          "gridPos": {
+            "x": 12,
+            "y": 56,
+            "w": 8,
+            "h": 8
+          },
+          "fieldConfig": {
+            "defaults": {
+              "unit": "short",
+              "min": 0,
+              "color": {
+                "mode": "fixed",
+                "fixedColor": "orange"
+              },
+              "custom": {
+                "fillOpacity": 10,
+                "lineWidth": 1
+              }
+            },
+            "overrides": []
+          },
+          "options": {
+            "legend": {
+              "showLegend": true,
+              "displayMode": "table",
+              "placement": "bottom",
+              "calcs": [
+                "lastNotNull",
+                "max",
+                "min"
+              ]
+            },
+            "tooltip": {
+              "mode": "single",
+              "sort": "none"
+            }
+          },
+          "targets": [
+            {
+              "datasource": {
+                "type": "prometheus",
+                "uid": "${DS_PROMETHEUS}"
+              },
+              "editorMode": "code",
+              "expr": "sum(x509_source_errors_total{cluster=~\"$cluster\",job=~\"$job\",instance=~\"$instance\"})",
+              "legendFormat": "errors",
+              "instant": false,
+              "range": true,
+              "refId": "A"
+            }
+          ],
+          "pluginVersion": "11.1.0"
+        },
+        {
+          "datasource": {
+            "uid": "${DS_PROMETHEUS}",
+            "type": "prometheus"
+          },
+          "fieldConfig": {
+            "defaults": {
+              "color": {
+                "mode": "thresholds"
+              },
+              "mappings": [],
+              "thresholds": {
+                "mode": "absolute",
+                "steps": [
+                  {
+                    "color": "light-blue",
+                    "value": null
+                  }
+                ]
+              },
+              "unit": "none",
+              "decimals": 0
+            },
+            "overrides": []
+          },
+          "gridPos": {
+            "x": 20,
+            "y": 56,
+            "w": 4,
+            "h": 8
+          },
+          "description": "Sum of all source error counters on the selected targets at the end of the range. Restarts reset the affected counters.",
+          "id": 36,
+          "options": {
+            "colorMode": "value",
+            "graphMode": "none",
+            "justifyMode": "auto",
+            "orientation": "auto",
+            "percentChangeColorMode": "standard",
+            "reduceOptions": {
+              "calcs": [
+                "lastNotNull"
+              ],
+              "fields": "",
+              "values": false
+            },
+            "showPercentChange": false,
+            "text": {},
+            "textMode": "value",
+            "wideLayout": true
+          },
+          "pluginVersion": "11.1.0",
+          "targets": [
+            {
+              "datasource": {
+                "uid": "${DS_PROMETHEUS}",
+                "type": "prometheus"
+              },
+              "editorMode": "code",
+              "expr": "sum(x509_source_errors_total{cluster=~\"$cluster\",job=~\"$job\",instance=~\"$instance\"})",
+              "refId": "A",
+              "instant": true,
+              "range": false,
+              "format": "time_series"
+            }
+          ],
+          "title": "Errors since start",
+          "type": "stat"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${DS_PROMETHEUS}"
+          },
+          "fieldConfig": {
+            "defaults": {
+              "color": {
+                "mode": "thresholds"
+              },
+              "custom": {
+                "filterable": true,
+                "inspect": true
+              },
+              "mappings": [],
+              "thresholds": {
+                "mode": "absolute",
+                "steps": [
+                  {
+                    "color": "green"
+                  },
+                  {
+                    "color": "red",
+                    "value": 80
+                  }
+                ]
+              }
+            },
+            "overrides": [
+              {
+                "matcher": {
+                  "id": "byName",
+                  "options": "Errors/s"
+                },
+                "properties": [
+                  {
+                    "id": "custom.width",
+                    "value": 150
+                  },
+                  {
+                    "id": "custom.align",
+                    "value": "center"
+                  }
+                ]
+              }
+            ]
+          },
+          "gridPos": {
+            "h": 12,
+            "w": 12,
+            "x": 0,
+            "y": 64
+          },
+          "description": "Average errors per second over the last six hours. Rates are calculated for each counter before summing by target.",
+          "id": 43,
+          "options": {
+            "showHeader": true
+          },
+          "pluginVersion": "11.1.0",
+          "targets": [
+            {
+              "datasource": {
+                "type": "prometheus",
+                "uid": "${DS_PROMETHEUS}"
+              },
+              "editorMode": "code",
+              "refId": "A",
+              "format": "table",
+              "instant": true,
+              "range": false,
+              "expr": "topk(10, sum by (cluster, job, instance) (rate(x509_source_errors_total{cluster=~\"$cluster\",job=~\"$job\",instance=~\"$instance\"}[6h])))"
+            }
+          ],
+          "title": "Top Exporters by Error Rate (6h)",
+          "transformations": [
+            {
+              "id": "filterFieldsByName",
+              "options": {
+                "include": {
+                  "pattern": "^(cluster|job|instance|Value)$"
+                }
+              }
+            },
+            {
+              "id": "organize",
+              "options": {
+                "excludeByName": {},
+                "indexByName": {
+                  "cluster": 0,
+                  "job": 1,
+                  "instance": 2,
+                  "Value": 3
+                },
+                "renameByName": {
+                  "Value": "Errors/s",
+                  "cluster": "Cluster",
+                  "job": "Job",
+                  "instance": "Instance"
+                }
+              }
+            }
+          ],
+          "type": "table"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${DS_PROMETHEUS}"
+          },
+          "fieldConfig": {
+            "defaults": {
+              "color": {
+                "mode": "thresholds"
+              },
+              "custom": {
+                "filterable": true,
+                "inspect": true
+              },
+              "mappings": [],
+              "thresholds": {
+                "mode": "absolute",
+                "steps": [
+                  {
+                    "color": "green"
+                  },
+                  {
+                    "color": "red",
+                    "value": 80
+                  }
+                ]
+              }
+            },
+            "overrides": [
+              {
+                "matcher": {
+                  "id": "byName",
+                  "options": "Errors"
+                },
+                "properties": [
+                  {
+                    "id": "custom.width",
+                    "value": 150
+                  },
+                  {
+                    "id": "custom.align",
+                    "value": "center"
+                  }
+                ]
+              }
+            ]
+          },
+          "gridPos": {
+            "h": 12,
+            "w": 12,
+            "x": 12,
+            "y": 64
+          },
+          "description": "Source errors since the exporter started, summed across all sources and error reasons on each target.",
+          "id": 44,
+          "options": {
+            "showHeader": true
+          },
+          "pluginVersion": "11.1.0",
+          "targets": [
+            {
+              "datasource": {
+                "type": "prometheus",
+                "uid": "${DS_PROMETHEUS}"
+              },
+              "editorMode": "code",
+              "refId": "A",
+              "format": "table",
+              "instant": true,
+              "range": false,
+              "expr": "topk(10, sum by (cluster, job, instance) (x509_source_errors_total{cluster=~\"$cluster\",job=~\"$job\",instance=~\"$instance\"}))"
+            }
+          ],
+          "title": "Top Exporters by Cumulative Errors",
+          "transformations": [
+            {
+              "id": "filterFieldsByName",
+              "options": {
+                "include": {
+                  "pattern": "^(cluster|job|instance|Value)$"
+                }
+              }
+            },
+            {
+              "id": "organize",
+              "options": {
+                "excludeByName": {},
+                "indexByName": {
+                  "cluster": 0,
+                  "job": 1,
+                  "instance": 2,
+                  "Value": 3
+                },
+                "renameByName": {
+                  "Value": "Errors",
+                  "cluster": "Cluster",
+                  "job": "Job",
+                  "instance": "Instance"
+                }
+              }
+            }
+          ],
+          "type": "table"
+        }
+      ]
     }
   ],
-  "refresh": false,
+  "refresh": "5m",
   "schemaVersion": 39,
   "tags": [],
   "templating": {
@@ -2263,228 +3732,251 @@
         "type": "datasource"
       },
       {
-        "current": {
-          "selected": false,
-          "text": "7",
-          "value": "7"
+        "type": "query",
+        "name": "cluster",
+        "label": "Cluster",
+        "datasource": {
+          "uid": "${DS_PROMETHEUS}",
+          "type": "prometheus"
         },
-        "hide": 0,
-        "includeAll": false,
-        "label": "Critical Threshold (days)",
-        "multi": false,
-        "name": "critical_threshold",
-        "options": [
-          {
-            "selected": false,
-            "text": "1",
-            "value": "1"
-          },
-          {
-            "selected": true,
-            "text": "7",
-            "value": "7"
-          },
-          {
-            "selected": false,
-            "text": "14",
-            "value": "14"
-          },
-          {
-            "selected": false,
-            "text": "15",
-            "value": "15"
-          },
-          {
-            "selected": false,
-            "text": "28",
-            "value": "28"
-          },
-          {
-            "selected": false,
-            "text": "30",
-            "value": "30"
-          },
-          {
-            "selected": false,
-            "text": "60",
-            "value": "60"
-          },
-          {
-            "selected": false,
-            "text": "90",
-            "value": "90"
-          },
-          {
-            "selected": false,
-            "text": "180",
-            "value": "180"
-          },
-          {
-            "selected": false,
-            "text": "365",
-            "value": "365"
-          }
-        ],
-        "query": "1,7,14,15,28,30,60,90,180,365",
-        "queryValue": "",
-        "skipUrlSync": false,
-        "type": "custom"
+        "definition": "label_values(x509_exporter_build_info, cluster)",
+        "query": {
+          "query": "label_values(x509_exporter_build_info, cluster)",
+          "refId": "StandardVariableQuery"
+        },
+        "refresh": 1,
+        "includeAll": true,
+        "allValue": ".*",
+        "multi": true,
+        "sort": 1,
+        "current": {
+          "text": "All",
+          "value": "$__all",
+          "selected": true
+        },
+        "options": [],
+        "hide": 0
       },
       {
-        "current": {
-          "selected": false,
-          "text": "28",
-          "value": "28"
+        "type": "query",
+        "name": "job",
+        "label": "Job",
+        "datasource": {
+          "uid": "${DS_PROMETHEUS}",
+          "type": "prometheus"
         },
-        "hide": 0,
-        "includeAll": false,
-        "label": "Warning Threshold (days)",
-        "multi": false,
-        "name": "warning_threshold",
-        "options": [
-          {
-            "selected": false,
-            "text": "1",
-            "value": "1"
-          },
-          {
-            "selected": false,
-            "text": "7",
-            "value": "7"
-          },
-          {
-            "selected": false,
-            "text": "14",
-            "value": "14"
-          },
-          {
-            "selected": false,
-            "text": "15",
-            "value": "15"
-          },
-          {
-            "selected": true,
-            "text": "28",
-            "value": "28"
-          },
-          {
-            "selected": false,
-            "text": "30",
-            "value": "30"
-          },
-          {
-            "selected": false,
-            "text": "60",
-            "value": "60"
-          },
-          {
-            "selected": false,
-            "text": "90",
-            "value": "90"
-          },
-          {
-            "selected": false,
-            "text": "180",
-            "value": "180"
-          },
-          {
-            "selected": false,
-            "text": "365",
-            "value": "365"
-          }
-        ],
-        "query": "1,7,14,15,28,30,60,90,180,365",
-        "queryValue": "",
-        "skipUrlSync": false,
-        "type": "custom"
+        "definition": "label_values(x509_exporter_build_info, job)",
+        "query": {
+          "query": "label_values(x509_exporter_build_info, job)",
+          "refId": "StandardVariableQuery"
+        },
+        "refresh": 1,
+        "includeAll": true,
+        "allValue": ".*",
+        "multi": true,
+        "sort": 1,
+        "current": {
+          "text": "All",
+          "value": "$__all",
+          "selected": true
+        },
+        "options": [],
+        "hide": 0
       },
       {
-        "current": {
-          "selected": false,
-          "text": "180",
-          "value": "180"
+        "type": "query",
+        "name": "instance",
+        "label": "Instance",
+        "datasource": {
+          "uid": "${DS_PROMETHEUS}",
+          "type": "prometheus"
         },
-        "hide": 0,
-        "includeAll": false,
-        "label": "List expiring in less than (days)",
-        "multi": false,
+        "definition": "label_values(x509_exporter_build_info, instance)",
+        "query": {
+          "query": "label_values(x509_exporter_build_info, instance)",
+          "refId": "StandardVariableQuery"
+        },
+        "refresh": 1,
+        "includeAll": true,
+        "allValue": ".*",
+        "multi": true,
+        "sort": 1,
+        "current": {
+          "text": "All",
+          "value": "$__all",
+          "selected": true
+        },
+        "options": [],
+        "hide": 0
+      },
+      {
         "name": "list_threshold",
+        "label": "Window (days)",
+        "type": "custom",
+        "hide": 0,
+        "includeAll": false,
+        "multi": false,
+        "current": {
+          "text": "28",
+          "value": "28",
+          "selected": true
+        },
         "options": [
           {
-            "selected": false,
             "text": "1",
-            "value": "1"
+            "value": "1",
+            "selected": false
           },
           {
-            "selected": false,
             "text": "7",
-            "value": "7"
+            "value": "7",
+            "selected": false
           },
           {
-            "selected": false,
-            "text": "15",
-            "value": "15"
+            "text": "14",
+            "value": "14",
+            "selected": false
           },
           {
-            "selected": false,
+            "text": "28",
+            "value": "28",
+            "selected": true
+          },
+          {
             "text": "30",
-            "value": "30"
+            "value": "30",
+            "selected": false
           },
           {
-            "selected": false,
             "text": "60",
-            "value": "60"
+            "value": "60",
+            "selected": false
           },
           {
-            "selected": false,
             "text": "90",
-            "value": "90"
+            "value": "90",
+            "selected": false
           },
           {
-            "selected": true,
             "text": "180",
-            "value": "180"
+            "value": "180",
+            "selected": false
           },
           {
-            "selected": false,
             "text": "365",
-            "value": "365"
+            "value": "365",
+            "selected": false
           },
           {
-            "selected": false,
             "text": "730",
-            "value": "730"
+            "value": "730",
+            "selected": false
           },
           {
-            "selected": false,
             "text": "1095",
-            "value": "1095"
+            "value": "1095",
+            "selected": false
           },
           {
-            "selected": false,
             "text": "1460",
-            "value": "1460"
+            "value": "1460",
+            "selected": false
           },
           {
-            "selected": false,
             "text": "1825",
-            "value": "1825"
+            "value": "1825",
+            "selected": false
           },
           {
-            "selected": false,
             "text": "3650",
-            "value": "3650"
+            "value": "3650",
+            "selected": false
           },
           {
-            "selected": false,
             "text": "7300",
-            "value": "7300"
+            "value": "7300",
+            "selected": false
           }
         ],
-        "query": "1,7,15,30,60,90,180,365,730,1095,1460,1825,3650,7300",
-        "queryValue": "",
+        "query": "1, 7, 14, 28, 30, 60, 90, 180, 365, 730, 1095, 1460, 1825, 3650, 7300",
         "skipUrlSync": false,
-        "type": "custom"
+        "description": "Show certificates with less than this many days remaining. Only the expiration table and its two counters use this window."
+      },
+      {
+        "name": "list_start",
+        "label": "List",
+        "type": "custom",
+        "hide": 0,
+        "includeAll": false,
+        "multi": false,
+        "current": {
+          "text": "Include expired",
+          "value": "-Inf",
+          "selected": true
+        },
+        "options": [
+          {
+            "text": "Include expired",
+            "value": "-Inf",
+            "selected": true
+          },
+          {
+            "text": "Upcoming only",
+            "value": "0",
+            "selected": false
+          }
+        ],
+        "query": "Include expired : -Inf, Upcoming only : 0",
+        "skipUrlSync": false,
+        "description": "Include overdue certificates or focus on upcoming renewals. Issuer and validity panels always cover the selected targets."
+      },
+      {
+        "name": "list_limit",
+        "label": "Rows",
+        "type": "custom",
+        "hide": 0,
+        "includeAll": false,
+        "multi": false,
+        "current": {
+          "text": "100",
+          "value": "100",
+          "selected": true
+        },
+        "options": [
+          {
+            "text": "25",
+            "value": "25",
+            "selected": false
+          },
+          {
+            "text": "50",
+            "value": "50",
+            "selected": false
+          },
+          {
+            "text": "100",
+            "value": "100",
+            "selected": true
+          },
+          {
+            "text": "250",
+            "value": "250",
+            "selected": false
+          },
+          {
+            "text": "500",
+            "value": "500",
+            "selected": false
+          },
+          {
+            "text": "1000",
+            "value": "1000",
+            "selected": false
+          }
+        ],
+        "query": "25, 50, 100, 250, 500, 1000",
+        "skipUrlSync": false,
+        "description": "Maximum number of certificates returned by Prometheus, earliest expiry first. Narrow the scope or raise this limit when omitted rows are reported."
       }
     ]
   },
@@ -2496,6 +3988,6 @@
   "timezone": "",
   "title": "Certificates Expiration (X509 Certificate Exporter)",
   "uid": "lHnsYlPGk",
-  "version": 84,
+  "version": 85,
   "weekStart": ""
 }

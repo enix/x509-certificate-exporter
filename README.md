@@ -177,11 +177,23 @@ stack you already have.
    any other rule — Slack, PagerDuty, email, webhooks — and the
    thresholds plus individual alerts are tunable per install.
 
-4. **Visualize.** A ready-to-import [Grafana dashboard][dash] lists every
-   certificate the exporter sees, sorted by time remaining, sliced by
-   namespace, source, and issuer. Deploy it via the chart as a
-   sidecar-discovered ConfigMap (`grafana.createDashboard: true`) or
-   import the JSON by hand.
+4. **Visualize.** Deploy the [Grafana dashboard][dash] with
+   `grafana.createDashboard: true` and a Grafana sidecar, or import the
+   JSON directly. Select a cluster, job or instance to narrow the view.
+   The expiration table combines Secrets, ConfigMaps, CA bundles, files
+   and kubeconfigs, with the earliest expirations first.
+
+   By default, Prometheus returns up to 100 observations that have expired
+   or expire in under 28 days. Adjust **Window (days)**, **List** and
+   **Rows** to change the selection. **Matches** counts the observations
+   before the row limit and **Omitted** shows how many fall beyond it.
+   Column filters apply only to the returned rows.
+
+   Issuer rankings and validity statistics cover all selected targets.
+   Each copy of a certificate counts separately. Enable
+   `exposeNotBeforeMetric: true` in Helm or `metrics.exposeNotBefore: true`
+   in the exporter to see full validity periods. **Validity coverage**
+   shows the fraction of observations with both dates.
 
 The net effect: a certificate renewal is no longer an outage waiting to
 happen. The on-call rotation that already triages your service alerts
@@ -191,4 +203,4 @@ instead of a platform team scrambling the day a `cert-manager` annotation
 turns out to have been misspelled six months ago.
 
 [po]: https://github.com/prometheus-operator/prometheus-operator
-[dash]: https://grafana.com/grafana/dashboards/13922
+[dash]: ./chart/grafana-dashboards/x509-certificate-exporter.json

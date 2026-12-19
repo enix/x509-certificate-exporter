@@ -1,8 +1,21 @@
-# The sidecar receives the dashboard with per-target counts and rankings.
-# Helm escapes ">" as \u003e inside the JSON-encoded ConfigMap value.
+# Helm encodes the JSON as a ConfigMap string, escaping the PromQL quotes and operators.
 x509-certificate-exporter.json:
-count(group by (cluster, job, instance) (x509_exporter_build_info)) or vector(0)
-sum(max by (cluster, job, instance) (x509_source_errors_total) \u003e bool 0) or vector(0)
-topk(10, sum by (cluster, job, instance) (rate(x509_source_errors_total[6h])))
-topk(10, sum by (cluster, job, instance) (x509_source_errors_total))
+lHnsYlPGk
+label_values(x509_exporter_build_info, cluster)
+# Count and rank scrape targets, scoped by the same filters as the inventory.
+count(group by (cluster, job, instance) (x509_exporter_build_info{cluster=~\\\"$cluster\\\",job=~\\\"$job\\\",instance=~\\\"$instance\\\"})) or vector(0)
+sum(max by (cluster, job, instance) (x509_source_errors_total{cluster=~\\\"$cluster\\\",job=~\\\"$job\\\",instance=~\\\"$instance\\\"}) \u003e bool 0) or vector(0)
+topk(10, sum by (cluster, job, instance) (rate(x509_source_errors_total{cluster=~\\\"$cluster\\\",job=~\\\"$job\\\",instance=~\\\"$instance\\\"}[6h])))
+topk(10, sum by (cluster, job, instance) (x509_source_errors_total{cluster=~\\\"$cluster\\\",job=~\\\"$job\\\",instance=~\\\"$instance\\\"}))
 ^(cluster|job|instance|Value)$
+# Filter the list before applying the row limit. Check both validity quantiles.
+bottomk($list_limit, (((x509_cert_not_after{cluster=~\\\"$cluster\\\",job=~\\\"$job\\\",instance=~\\\"$instance\\\"} - time()) \u003e= $list_start) \u003c ($list_threshold * 86400)))
+- $list_limit, 0)
+count by (issuer_CN, issuer_O)
+quantile(0.5, (x509_cert_not_after{
+quantile(0.95, (x509_cert_not_after{
+bottomk(100, (x509_crl_next_update{
+increase(x509_source_errors_total{
+x509_location
+cabundle_resource_name
+configmap_namespace

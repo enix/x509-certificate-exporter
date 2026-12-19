@@ -1,6 +1,8 @@
 {{- with .Values.hostPathsExporter.daemonSets }}
 {{- range $dsName, $dsDef := . }}
 {{- $watchDirPrefixes := include "x509-certificate-exporter.watchDirPrefixes" (dict "defaults" $.Values.hostPathsExporter "ds" $dsDef) | fromJsonArray }}
+{{- $readinessProbe := mergeOverwrite (deepCopy $.Values.hostPathsExporter.readinessProbe) (default dict $dsDef.readinessProbe) }}
+{{- $livenessProbe := mergeOverwrite (deepCopy $.Values.hostPathsExporter.livenessProbe) (default dict $dsDef.livenessProbe) }}
 {{- $extraVolumes := concat (dig "extraVolumes" $.Values.hostPathsExporter.extraVolumes $dsDef) $.Values.extraVolumes }}
 {{- $extraVolumeMounts := concat (dig "extraVolumeMounts" $.Values.hostPathsExporter.extraVolumeMounts $dsDef) $.Values.extraVolumeMounts }}
 {{- $extraEnvs := concat (default (list) $.Values.hostPathsExporter.env) (default (list) $dsDef.env) }}
@@ -133,7 +135,7 @@ spec:
           containerPort: {{ $probePort }}
         {{- end }}
         readinessProbe:
-        {{- with omit $.Values.hostPathsExporter.readinessProbe "httpGet" }}
+        {{- with omit $readinessProbe "httpGet" }}
           {{ tpl (. | toYaml) $ | indent 10 | trim }}
         {{- end }}
           httpGet:
@@ -143,7 +145,7 @@ spec:
             {{ tpl (. | toYaml) $ | indent 12 | trim }}
           {{- end }}
         livenessProbe:
-        {{- with omit $.Values.hostPathsExporter.livenessProbe "httpGet" }}
+        {{- with omit $livenessProbe "httpGet" }}
           {{ tpl (. | toYaml) $ | indent 10 | trim }}
         {{- end }}
           httpGet:
@@ -178,7 +180,7 @@ spec:
           mountPath: /etc/rbac-proxy/tls
           readOnly: true
         readinessProbe:
-        {{- with omit $.Values.hostPathsExporter.readinessProbe "httpGet" }}
+        {{- with omit $readinessProbe "httpGet" }}
           {{ tpl (. | toYaml) $ | indent 10 | trim }}
         {{- end }}
           # The exporter container runs its plain-HTTP probe server on
@@ -189,7 +191,7 @@ spec:
             path: /healthz
             port: {{ int (include "x509-certificate-exporter.probeListenPort" $) }}
         livenessProbe:
-        {{- with omit $.Values.hostPathsExporter.livenessProbe "httpGet" }}
+        {{- with omit $livenessProbe "httpGet" }}
           {{ tpl (. | toYaml) $ | indent 10 | trim }}
         {{- end }}
           httpGet:

@@ -6,3 +6,6 @@ probeListen: ":8080"
 - --upstream=http://127.0.0.1:9091
 # The fixture really renders the hostNetwork DaemonSet.
 hostNetwork: true
+# Per-DaemonSet tuning is applied with proxy mode enabled too.
+periodSeconds: 17
+periodSeconds: 19

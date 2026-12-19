@@ -1,0 +1,6 @@
+# One DaemonSet overrides the probes without altering the next one's defaults.
+initialDelaySeconds: 0
+periodSeconds: 23
+periodSeconds: 29
+periodSeconds: 11
+timeoutSeconds: 7

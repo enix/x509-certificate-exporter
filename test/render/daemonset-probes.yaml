@@ -1,0 +1,16 @@
+secretsExporter:
+  enabled: false
+hostPathsExporter:
+  readinessProbe:
+    periodSeconds: 11
+    timeoutSeconds: 7
+  daemonSets:
+    custom:
+      watchDirectories: [/etc/ssl]
+      readinessProbe:
+        initialDelaySeconds: 0
+        periodSeconds: 23
+      livenessProbe:
+        periodSeconds: 29
+    inherited:
+      watchDirectories: [/etc/ssl]

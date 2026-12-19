@@ -12,3 +12,7 @@ hostPathsExporter:
     nodes:
       watchFiles:
         - /var/lib/kubelet/pki/kubelet-client-current.pem
+      readinessProbe:
+        periodSeconds: 17
+      livenessProbe:
+        periodSeconds: 19

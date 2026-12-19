@@ -71,11 +71,6 @@ type Registry struct {
 	mu      sync.RWMutex
 	bundles map[string]cert.Bundle // key: ref.String()
 
-	knownSources struct {
-		mu  sync.Mutex
-		set map[[2]string]struct{}
-	}
-
 	lastScrapeDurationNs atomic.Int64
 
 	// Internal stats for the UI
@@ -125,7 +120,6 @@ func New(cfg Config, logger *slog.Logger) *Registry {
 		uiQueues:  map[string]int{},
 		uiResyncs: map[string]int64{},
 	}
-	r.knownSources.set = map[[2]string]struct{}{}
 	r.initSelfMetrics()
 	r.descs = newDescTable(cfg)
 	return r
@@ -269,19 +263,29 @@ func (r *Registry) Stats() CacheStats {
 func (r *Registry) Upsert(b cert.Bundle) {
 	key := b.Source.String()
 	r.mu.Lock()
+	// Update the gauge in the same critical section as the map. A
+	// replacement can transfer an existing key between named sources.
+	prev, exists := r.bundles[key]
+	if !exists || prev.Source.SourceName != b.Source.SourceName || prev.Source.Kind != b.Source.Kind {
+		if exists {
+			r.sourceBundles.WithLabelValues(prev.Source.Kind, prev.Source.SourceName).Dec()
+		}
+		r.sourceBundles.WithLabelValues(b.Source.Kind, b.Source.SourceName).Inc()
+	}
 	r.bundles[key] = b
 	r.mu.Unlock()
 	r.recordBundleErrors(b)
-	r.refreshSourceCounts()
 }
 
 // Delete removes the Bundle keyed by ref. No-op if absent.
 func (r *Registry) Delete(ref cert.SourceRef) {
 	key := ref.String()
 	r.mu.Lock()
-	delete(r.bundles, key)
+	if b, ok := r.bundles[key]; ok {
+		delete(r.bundles, key)
+		r.sourceBundles.WithLabelValues(b.Source.Kind, b.Source.SourceName).Dec()
+	}
 	r.mu.Unlock()
-	r.refreshSourceCounts()
 }
 
 // recordBundleErrors increments error counters from a bundle. Routes
@@ -321,32 +325,6 @@ func (r *Registry) recordBundleErrors(b cert.Bundle) {
 				}
 			}
 		}
-	}
-}
-
-// refreshSourceCounts refreshes the per-source bundle gauge. Keys that
-// are no longer present have their gauge set to 0 (or removed) so that
-// stale series do not linger.
-func (r *Registry) refreshSourceCounts() {
-	r.mu.RLock()
-	counts := map[[2]string]int{}
-	for _, b := range r.bundles {
-		k := [2]string{b.Source.Kind, b.Source.SourceName}
-		counts[k]++
-	}
-	r.mu.RUnlock()
-	r.knownSources.mu.Lock()
-	defer r.knownSources.mu.Unlock()
-	for k := range counts {
-		r.knownSources.set[k] = struct{}{}
-	}
-	for k := range r.knownSources.set {
-		v, ok := counts[k]
-		if !ok {
-			r.sourceBundles.WithLabelValues(k[0], k[1]).Set(0)
-			continue
-		}
-		r.sourceBundles.WithLabelValues(k[0], k[1]).Set(float64(v))
 	}
 }
 

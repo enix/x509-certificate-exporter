@@ -10,7 +10,9 @@ import (
 	"io"
 	"log/slog"
 	"math/big"
+	"strconv"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -56,6 +58,28 @@ func TestUpsertDelete(t *testing.T) {
 	r.Delete(b.Source)
 	if got := testutil.ToFloat64(r.sourceBundles.WithLabelValues("file", "files")); got != 0 {
 		t.Fatalf("source bundles = %v want 0 after delete", got)
+	}
+}
+
+func TestBundleGaugeConcurrentUpdates(t *testing.T) {
+	r := New(Config{}, nopLogger())
+	var wg sync.WaitGroup
+	const writers = 32
+	for i := range writers {
+		wg.Go(func() {
+			b := cert.Bundle{Source: cert.SourceRef{Kind: cert.KindFile, SourceName: "files", Location: "/cert-" + strconv.Itoa(i)}}
+			r.Upsert(b)
+			r.Upsert(b)
+			if i%2 == 0 {
+				r.Delete(b.Source)
+				r.Delete(b.Source)
+			}
+		})
+	}
+	wg.Wait()
+	got := testutil.ToFloat64(r.sourceBundles.WithLabelValues(cert.KindFile, "files"))
+	if got != writers/2 || int(got) != r.Stats().TotalBundles {
+		t.Fatalf("gauge=%v, bundles=%d, want %d", got, r.Stats().TotalBundles, writers/2)
 	}
 }
 

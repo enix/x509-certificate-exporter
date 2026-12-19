@@ -1,6 +1,7 @@
 package k8s
 
 import (
+	"context"
 	"regexp"
 	"testing"
 
@@ -90,5 +91,65 @@ func TestReconcileKeysOnUpdateAndRelist(t *testing.T) {
 	list()
 	if len(sink.delete) != 1 || sink.delete[0].Key != "new.crt" {
 		t.Fatalf("missing object: deletes=%v", sink.delete)
+	}
+}
+
+func TestNamespaceSelectionReconcilesBothWatches(t *testing.T) {
+	ns := &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: "team", Labels: map[string]string{"other": ""}}}
+	meta := metav1.ObjectMeta{Name: "bundle", Namespace: ns.Name}
+	data := makeCertPEM(t)
+	client := fake.NewSimpleClientset(ns,
+		&corev1.Secret{ObjectMeta: meta, Data: map[string][]byte{"a.crt": data}},
+		&corev1.ConfigMap{ObjectMeta: meta, Data: map[string]string{"a.crt": string(data)}})
+	rules := []SecretTypeRule{{KeyRe: regexp.MustCompile(`\.crt$`), Parser: pem.New()}}
+	src := New(Options{
+		Name: "both", Client: client, SecretRules: rules, ConfigMapRules: rules,
+		NamespaceFilter: NamespaceFilter{IncludeLabels: []string{"watch"}},
+	}, nopLogger())
+	reg := registry.New(registry.Config{}, nopLogger())
+	ctx, cancel := context.WithCancel(t.Context())
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		_ = src.Run(ctx, reg)
+	}()
+	defer func() { cancel(); <-done }()
+	waitFor(t, func() bool {
+		watches := 0
+		for _, action := range client.Actions() {
+			if action.GetVerb() == "watch" && action.GetResource().Resource != "namespaces" {
+				watches++
+			}
+		}
+		return watches >= 2
+	}, "both watches started")
+	setLabel := func(key string) {
+		t.Helper()
+		updated := ns.DeepCopy()
+		updated.Labels = map[string]string{key: ""}
+		if _, err := client.CoreV1().Namespaces().Update(ctx, updated, metav1.UpdateOptions{}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	setLabel("watch")
+	waitFor(t, func() bool { return reg.Stats().TotalItems == 2 }, "both watches relisted")
+	setLabel("other")
+	waitFor(t, func() bool { return reg.Stats().TotalItems == 0 }, "both objects evicted")
+}
+
+func TestNamespaceExcludedDuringParse(t *testing.T) {
+	ns := &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: "team", Labels: map[string]string{"watch": ""}}}
+	src := New(Options{Name: "k", NamespaceFilter: NamespaceFilter{IncludeLabels: []string{"watch"}}}, nopLogger())
+	sink := &fakeSink{}
+	src.onNamespace(sink, ns, false)
+	if !src.namespaceAllowed(ns.Name) {
+		t.Fatal("expected namespace to be allowed before parsing")
+	}
+	ref := cert.SourceRef{Kind: cert.KindKubeSecret, Location: "team/bundle", Key: "a.crt", SourceName: "k"}
+	bundle := pem.New().Parse(makeCertPEM(t), ref, cert.ParseOptions{})
+	src.onNamespace(sink, ns, true)
+	src.reconcile(sink, objectID{kind: ref.Kind, location: ref.Location}, []cert.Bundle{bundle})
+	if len(sink.upsert) != 0 {
+		t.Fatal("published a certificate after namespace eviction")
 	}
 }

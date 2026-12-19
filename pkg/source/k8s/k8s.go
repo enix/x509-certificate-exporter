@@ -216,10 +216,9 @@ type Source struct {
 	mu      sync.Mutex
 	tracked map[objectID]map[string]string // data key -> format, never the object payload
 
-	// nsLabels caches the latest seen labels per namespace name, keyed by
-	// namespace name. Populated only when NamespaceFilter.needsLabels().
-	nsLabelsMu sync.RWMutex
-	nsLabels   map[string]map[string]string
+	// Only the label selection result matters. Unknown namespaces stay
+	// excluded until the informer has evaluated their labels.
+	allowedNamespaces map[string]bool // guarded by mu, like tracked
 
 	// counters incremented per object processed during list/watch.
 	// Reset at the start of each list cycle so the value reflects the
@@ -227,11 +226,10 @@ type Source struct {
 	secretsSeen atomic.Int64
 	cmsSeen     atomic.Int64
 
-	// nsLabelsChanged is non-blockingly poked by onNamespace after a
-	// label transition so the secrets goroutine can short-circuit its
-	// 30-min resync timer and re-list immediately. Buffer of 1 coalesces
-	// rapid bursts.
-	nsLabelsChanged chan struct{}
+	// Independent one-slot signals coalesce bursts without allowing one
+	// resource loop to consume the other loop's wake-up.
+	relistSecrets    chan struct{}
+	relistConfigMaps chan struct{}
 }
 
 func New(opts Options, logger *slog.Logger) *Source {
@@ -248,11 +246,12 @@ func New(opts Options, logger *slog.Logger) *Source {
 		opts.ListPageSize = MaxListPageSize
 	}
 	return &Source{
-		opts:            opts,
-		log:             logger.With("source_name", opts.Name),
-		tracked:         make(map[objectID]map[string]string),
-		nsLabels:        map[string]map[string]string{},
-		nsLabelsChanged: make(chan struct{}, 1),
+		opts:              opts,
+		log:               logger.With("source_name", opts.Name),
+		tracked:           make(map[objectID]map[string]string),
+		allowedNamespaces: make(map[string]bool),
+		relistSecrets:     make(chan struct{}, 1),
+		relistConfigMaps:  make(chan struct{}, 1),
 	}
 }
 
@@ -313,7 +312,7 @@ func (s *Source) Run(ctx context.Context, sink cert.Sink) error {
 			DeleteFunc: func(obj any) { s.onNamespace(sink, obj, true) },
 		})
 		nsFactory.Start(ctx.Done())
-		// Namespace labels must be known before we process any secret, so
+		// Namespace selection should be known before processing secrets, so
 		// we sync the namespace cache first before starting the secret list.
 		nsSyncStart := time.Now()
 		s.log.Debug("waiting for namespace informer sync")
@@ -323,6 +322,14 @@ func (s *Source) Run(ctx context.Context, sink cert.Sink) error {
 			s.recordTransportErr("namespaces", cert.ReasonNamespaceSyncFail)
 			s.signalReady(false)
 			return ctx.Err()
+		}
+		// The initial LISTs below already include newly allowed namespaces.
+		// Drain only the pending signal for each loop before either starts.
+		for _, ch := range []chan struct{}{s.relistSecrets, s.relistConfigMaps} {
+			select {
+			case <-ch:
+			default:
+			}
 		}
 		s.log.Debug("namespace informer synced", "elapsed", time.Since(nsSyncStart))
 	}
@@ -602,7 +609,7 @@ func (s *Source) watchSecretLoop(ctx context.Context, sink cert.Sink, rv string,
 		case <-resyncC:
 			s.log.Debug("resync timer fired")
 			return true, false
-		case <-s.nsLabelsChanged:
+		case <-s.relistSecrets:
 			s.log.Debug("namespace labels changed, triggering immediate resync")
 			return true, false
 		case event, ok := <-watcher.ResultChan():
@@ -800,7 +807,7 @@ func (s *Source) watchConfigMapLoop(ctx context.Context, sink cert.Sink, rv stri
 		case <-resyncC:
 			s.log.Debug("resync timer fired (configmaps)")
 			return true, false
-		case <-s.nsLabelsChanged:
+		case <-s.relistConfigMaps:
 			s.log.Debug("namespace labels changed, triggering immediate resync (configmaps)")
 			return true, false
 		case event, ok := <-watcher.ResultChan():
@@ -1059,6 +1066,13 @@ func (s *Source) reconcile(sink cert.Sink, id objectID, bundles []cert.Bundle) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
+	// A namespace may have been excluded while we parsed the object.
+	if s.opts.NamespaceFilter.needsLabels() {
+		ns, _, _ := strings.Cut(id.location, "/")
+		if !s.allowedNamespaces[ns] {
+			return
+		}
+	}
 	if len(bundles) == 0 {
 		s.replaceKeysLocked(sink, id, nil)
 		return
@@ -1143,15 +1157,12 @@ func (s *Source) namespaceAllowed(ns string) bool {
 	if !f.needsLabels() {
 		return true
 	}
-	s.nsLabelsMu.RLock()
-	labels, known := s.nsLabels[ns]
-	s.nsLabelsMu.RUnlock()
-	// If the namespace cache hasn't seen this namespace yet, conservatively
-	// reject — the post-sync re-emit pass will reconsider once labels are
-	// known.
-	if !known {
-		return false
-	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.allowedNamespaces[ns]
+}
+
+func (f NamespaceFilter) acceptsLabels(labels map[string]string) bool {
 	for _, rule := range f.ExcludeLabels {
 		if labelRuleMatches(rule, labels) {
 			return false
@@ -1177,64 +1188,36 @@ func labelRuleMatches(rule string, labels map[string]string) bool {
 	return ok
 }
 
-// onNamespace tracks the namespace's labels and re-evaluates every tracked
-// secret/configmap in that namespace whenever the labels change. We drop
-// every ref in the affected namespace, then poke `nsLabelsChanged` so the
-// secret/configmap goroutines short-circuit their resync timer and re-list
-// immediately — newly-allowed objects come back without waiting for the
-// 30-min cycle, newly-rejected ones are simply not re-emitted.
+// A namespace leaving the selection loses its keys immediately. Only
+// newly allowed namespaces need a relist. Unrelated label edits must
+// not interrupt monitoring or cause a cluster-wide scan.
 func (s *Source) onNamespace(sink cert.Sink, obj any, deleted bool) {
 	ns := extractNamespace(obj)
 	if ns == nil {
 		return
 	}
-
-	s.nsLabelsMu.Lock()
-	prev := s.nsLabels[ns.Name]
-	if deleted {
-		delete(s.nsLabels, ns.Name)
-	} else {
-		s.nsLabels[ns.Name] = ns.Labels
-	}
-	changed := deleted || !labelMapsEqual(prev, ns.Labels)
-	s.nsLabelsMu.Unlock()
-
-	if !changed {
+	allowed := !deleted && s.opts.NamespaceFilter.acceptsLabels(ns.Labels)
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if allowed == s.allowedNamespaces[ns.Name] {
 		return
 	}
-	// A label-rule flip means objects we previously accepted may now be
-	// rejected (or vice-versa). The simplest correct response is to drop
-	// every tracked ref in this namespace and rely on the next periodic
-	// resync (or any explicit re-emit performed by the caller) to bring
-	// the still-allowed ones back. For the e2e case the post-sync
-	// re-emit pass after WaitForCacheSync covers the initial population.
-	s.mu.Lock()
-	for id := range s.tracked {
-		if strings.HasPrefix(id.location, ns.Name+"/") {
-			s.replaceKeysLocked(sink, id, nil)
+	if !allowed {
+		delete(s.allowedNamespaces, ns.Name)
+		for id := range s.tracked {
+			if strings.HasPrefix(id.location, ns.Name+"/") {
+				s.replaceKeysLocked(sink, id, nil)
+			}
+		}
+		return
+	}
+	s.allowedNamespaces[ns.Name] = true
+	for _, ch := range []chan struct{}{s.relistSecrets, s.relistConfigMaps} {
+		select {
+		case ch <- struct{}{}:
+		default:
 		}
 	}
-	s.mu.Unlock()
-	// Wake up the secrets list+watch loop so newly-allowed secrets in this
-	// namespace come back without waiting for the 30-min resync timer.
-	// Non-blocking: the channel has buffer 1, so concurrent label changes
-	// coalesce into a single resync.
-	select {
-	case s.nsLabelsChanged <- struct{}{}:
-	default:
-	}
-}
-
-func labelMapsEqual(a, b map[string]string) bool {
-	if len(a) != len(b) {
-		return false
-	}
-	for k, v := range a {
-		if b[k] != v {
-			return false
-		}
-	}
-	return true
 }
 
 // extractSecret handles both *Secret and DeletedFinalStateUnknown.

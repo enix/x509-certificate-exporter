@@ -78,13 +78,19 @@ func loadConfig(cli CLI) (config.Config, error) {
 		}
 		cfg = config.Default()
 	}
-	return config.ApplyCLI(cfg, config.CLIOverrides{
+	cfg = config.ApplyCLI(cfg, config.CLIOverrides{
 		WatchFiles: cli.WatchFiles, WatchDirs: cli.WatchDirs,
 		WatchKubeconf: cli.WatchKubeconfs, WatchKubeSecrets: cli.WatchKubeSecrets,
 		Listen: cli.Listen, WebConfigFile: cli.WebConfigFile,
 		ProbeListen: cli.ProbeListen,
 		Debug:       cli.Debug, Profile: cli.Profile,
-	}), nil
+	})
+	// Legacy flags can add sources whose generated names conflict with
+	// each other or with a name already present in the YAML file.
+	if err := config.Validate(cfg); err != nil {
+		return config.Config{}, err
+	}
+	return cfg, nil
 }
 
 func run() error {
@@ -147,6 +153,7 @@ func run() error {
 	}
 	exposedSecretLabels, exposedCMLabels, exposedCABundleLabels := exposedLabelsFromConfig(cfg)
 	reg := registry.New(registry.Config{
+		ExposeSourceName:       hasRepeatedSourceKind(cfg.Sources),
 		ExposeRelative:         cfg.Metrics.ExposeRelative,
 		ExposePerCertError:     cfg.Metrics.ExposePerCertError,
 		ExposeNotBefore:        cfg.Metrics.ExposeNotBefore,
@@ -344,6 +351,19 @@ func preInitSourceMetrics(reg *registry.Registry, s config.Source) {
 	case config.KindCABundle:
 		reg.PreInitBundleSource(cert.KindKubeCABundle, s.Name)
 	}
+}
+
+// Decide the shared label schema once, after CLI overrides. An empty or
+// temporarily unavailable source must not change the remaining series.
+func hasRepeatedSourceKind(sources []config.Source) bool {
+	seen := make(map[string]bool)
+	for _, s := range sources {
+		if seen[s.Kind] {
+			return true
+		}
+		seen[s.Kind] = true
+	}
+	return false
 }
 
 // pkcs12InUse reports whether any source declares a `pkcs12` format,

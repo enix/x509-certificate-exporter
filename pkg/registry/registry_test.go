@@ -10,6 +10,7 @@ import (
 	"io"
 	"log/slog"
 	"math/big"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -58,6 +59,57 @@ func TestUpsertDelete(t *testing.T) {
 	r.Delete(b.Source)
 	if got := testutil.ToFloat64(r.sourceBundles.WithLabelValues("file", "files")); got != 0 {
 		t.Fatalf("source bundles = %v want 0 after delete", got)
+	}
+}
+
+func TestBundleOwnership(t *testing.T) {
+	r := New(Config{}, nopLogger())
+	east := cert.SourceRef{Kind: cert.KindKubeSecret, Location: "ns/ingress", Key: "tls.crt", SourceName: "east"}
+	west := east
+	west.SourceName = "west"
+	r.Upsert(cert.Bundle{Source: east})
+	r.Upsert(cert.Bundle{Source: west})
+	check := func(name string, want float64) {
+		t.Helper()
+		if got := testutil.ToFloat64(r.sourceBundles.WithLabelValues(east.Kind, name)); got != want {
+			t.Errorf("%s bundle count = %v, want %v", name, got, want)
+		}
+	}
+	check("east", 1)
+	check("west", 1)
+	r.Delete(east)
+	r.Delete(east)
+	check("east", 0)
+	check("west", 1)
+	if got := r.snapshot(); len(got) != 1 || got[0].Source.SourceName != "west" {
+		t.Fatalf("want only the west bundle, got %+v", got)
+	}
+}
+
+func TestBundleKeyPreservesComponents(t *testing.T) {
+	r := New(Config{}, nopLogger())
+	a := cert.SourceRef{Kind: cert.KindKubeconfig, SourceName: "configs", Location: "/a#user/b", Key: "user/c"}
+	b := cert.SourceRef{Kind: cert.KindKubeconfig, SourceName: "configs", Location: "/a", Key: "user/b#user/c"}
+	r.Upsert(cert.Bundle{Source: a})
+	r.Upsert(cert.Bundle{Source: b})
+	r.Delete(a)
+	if got := r.snapshot(); len(got) != 1 || got[0].Source.Key != b.Key {
+		t.Fatalf("deleting %q affected a different kubeconfig entry: %+v", a.Location, got)
+	}
+}
+
+func TestBundleFormatChangeReplacesPreviousObservation(t *testing.T) {
+	r := New(Config{}, nopLogger())
+	ref := cert.SourceRef{Kind: cert.KindFile, SourceName: "files", Location: "/cert", Format: cert.FormatPEM}
+	r.Upsert(cert.Bundle{Source: ref})
+	ref.Format = cert.FormatDER
+	r.Upsert(cert.Bundle{Source: ref})
+	if got := r.Stats(); got.TotalBundles != 1 || got.ByFormat[cert.FormatDER] != 1 {
+		t.Fatalf("format change should replace the existing bundle, got %+v", got)
+	}
+	r.Delete(ref)
+	if got := r.Stats().TotalBundles; got != 0 {
+		t.Fatalf("%d bundles left after removal", got)
 	}
 }
 
@@ -241,6 +293,64 @@ func TestCRLMetricsAbsentWhenNoCRLItems(t *testing.T) {
 		if strings.HasPrefix(*mf.Name, "x509_crl_") && len(mf.Metric) > 0 {
 			t.Errorf("expected no x509_crl_* series, found %s with %d entries", *mf.Name, len(mf.Metric))
 		}
+	}
+}
+
+func TestSourceNameSeparatesIdenticalObservations(t *testing.T) {
+	b := cert.Bundle{
+		Source:          cert.SourceRef{Kind: cert.KindKubeSecret, Location: "ns/ingress", Key: "tls.crt", SourceName: "east"},
+		Items:           []cert.Item{{Cert: mkCert(t, "shared", 1)}},
+		RevocationItems: []cert.RevocationItem{{Index: 1, CRL: mkCRL(t, "ca", 7, time.Now().Add(time.Hour))}},
+		Errors:          []cert.ItemError{{Index: 2, Reason: cert.ReasonBadPEM}},
+	}
+	for name, policy := range map[string]CollisionPolicy{"auto": CollisionAuto, "always": CollisionAlways, "never": CollisionNever} {
+		t.Run(name, func(t *testing.T) {
+			r := New(Config{ExposeSourceName: true, ExposePerCertError: true, Collision: policy}, nopLogger())
+			g := prometheus.NewPedanticRegistry()
+			g.MustRegister(r)
+			check := func(want ...string) {
+				t.Helper()
+				families, err := g.Gather()
+				if err != nil {
+					t.Fatal(err)
+				}
+				got := map[string][]string{}
+				for _, f := range families {
+					switch f.GetName() {
+					case "x509_cert_not_after", "x509_crl_next_update", "x509_cert_error":
+					default:
+						continue
+					}
+					for _, m := range f.Metric {
+						if f.GetName() == "x509_cert_error" && m.Gauge.GetValue() == 0 {
+							continue // Only count the failed item.
+						}
+						for _, l := range m.Label {
+							if l.GetName() == "source_name" {
+								got[f.GetName()] = append(got[f.GetName()], l.GetValue())
+							}
+						}
+					}
+				}
+				for _, family := range []string{"x509_cert_not_after", "x509_crl_next_update", "x509_cert_error"} {
+					slices.Sort(got[family])
+					if !slices.Equal(got[family], want) {
+						t.Errorf("%s sources = %v, want %v", family, got[family], want)
+					}
+				}
+			}
+			r.Upsert(b)
+			check("east")
+			west := b
+			west.Source.SourceName = "west"
+			r.Upsert(west)
+			check("east", "west")
+			r.Delete(b.Source)
+			check("west")
+			if got := testutil.ToFloat64(r.collisionTotal.WithLabelValues(b.Source.Kind)); got != 0 {
+				t.Errorf("collisions across source names = %v, want 0", got)
+			}
+		})
 	}
 }
 
@@ -868,6 +978,9 @@ func TestKubeSecretLabels(t *testing.T) {
 		}
 		for _, m := range mf.Metric {
 			for _, l := range m.Label {
+				if l.GetName() == "source_name" {
+					t.Fatal("unexpected source_name in the default label schema")
+				}
 				if *l.Name == "secret_label_app" && *l.Value == "demo" {
 					saw = true
 				}

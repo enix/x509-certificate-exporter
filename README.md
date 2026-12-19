@@ -65,8 +65,10 @@ cluster it observes, but equally happy as a standalone binary.
 - **Kubeconfigs** with embedded base64 certificates or PEM file references —
   every `cluster` and `user` block exposed as its own series.
 - **Any number of clusters from a single instance** — each Kubernetes
-  source can point at its own kubeconfig, so one exporter fans in the
-  certificates of several clusters.
+  source can point at its own kubeconfig. Give each source a unique
+  name. With multiple Kubernetes sources, select one cluster's
+  certificates with `x509_cert_not_after{source_name="production"}`
+  when its source is named `production`. See [metric labels](docs/metrics.md#common-labels-per-certificate-metrics).
 - **Files on disk** — glob patterns (`*`, `**`, `?`), atomic symlink swaps
   detected on the next poll (certbot renewals, kubelet `..data` swaps on
   ConfigMap, Secret and projected volumes), and dual deployment: inside

@@ -54,9 +54,8 @@ const (
 	FormatJKS = "jks"
 )
 
-// SourceRef identifies where a Bundle was found. It is the unit of identity
-// for upsert/delete operations on the registry: a Bundle keyed by its
-// SourceRef replaces any previous Bundle with the same ref.
+// SourceRef identifies where a Bundle was found. The registry uses
+// SourceName, Kind, Location and Key for both upserts and deletes.
 type SourceRef struct {
 	Kind       string            // one of the Kind* constants above
 	Location   string            // file path, "namespace/name" for k8s, kubeconfig path
@@ -66,7 +65,8 @@ type SourceRef struct {
 	Attributes map[string]string // free-form per-kind attributes (k8s labels, etc.)
 }
 
-// String produces a stable identifier suitable for logs and as a map key.
+// String describes the location for logs. It omits the source name and
+// does not escape separators, so it cannot uniquely identify a bundle.
 func (r SourceRef) String() string {
 	if r.Key == "" {
 		return r.Kind + ":" + r.Location

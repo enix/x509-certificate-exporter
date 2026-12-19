@@ -154,8 +154,8 @@ type schema struct {
 	exposedSecretLabels  []string
 	exposedCfgmapLabels  []string
 	exposedCABundleLabels []string
-	includeDiscriminator bool
 	// indexes used during values-getter
+	idxSourceName                                                         int
 	idxFilename, idxFilepath                                              int
 	idxEmbeddedKind, idxEmbeddedKey                                       int
 	idxSecretNS, idxSecretName, idxSecretKey                              int
@@ -169,18 +169,21 @@ type schema struct {
 }
 
 // newSchema builds the unified label schema with a deterministic order.
-func newSchema(opts LabelOptions, exposedSecretLabels, exposedCfgmapLabels, exposedCABundleLabels []string, includeDisc bool) *schema {
+func newSchema(cfg Config) *schema {
 	s := &schema{
-		issFields:             dnFields(opts.IssuerFields),
-		subFields:             dnFields(opts.SubjectFields),
-		exposedSecretLabels:   exposedSecretLabels,
-		exposedCfgmapLabels:   exposedCfgmapLabels,
-		exposedCABundleLabels: exposedCABundleLabels,
-		includeDiscriminator:  includeDisc,
+		issFields:             dnFields(cfg.IssuerFields),
+		subFields:             dnFields(cfg.SubjectFields),
+		exposedSecretLabels:   cfg.ExposedSecretLabels,
+		exposedCfgmapLabels:   cfg.ExposedConfigMapLabels,
+		exposedCABundleLabels: cfg.ExposedCABundleLabels,
+		idxSourceName:         -1,
 	}
 	add := func(n string) int {
 		s.names = append(s.names, n)
 		return len(s.names) - 1
+	}
+	if cfg.ExposeSourceName {
+		s.idxSourceName = add("source_name")
 	}
 	s.idxFilename = add("filename")
 	s.idxFilepath = add("filepath")
@@ -211,18 +214,18 @@ func newSchema(opts LabelOptions, exposedSecretLabels, exposedCfgmapLabels, expo
 		add("subject_" + f)
 	}
 	s.idxSecretLabelStart = len(s.names)
-	for _, l := range exposedSecretLabels {
+	for _, l := range s.exposedSecretLabels {
 		add("secret_label_" + sanitiseLabel(l))
 	}
 	s.idxCMLabelStart = len(s.names)
-	for _, l := range exposedCfgmapLabels {
+	for _, l := range s.exposedCfgmapLabels {
 		add("configmap_label_" + sanitiseLabel(l))
 	}
 	s.idxCABundleLabelStart = len(s.names)
-	for _, l := range exposedCABundleLabels {
+	for _, l := range s.exposedCABundleLabels {
 		add("cabundle_label_" + sanitiseLabel(l))
 	}
-	if includeDisc {
+	if cfg.Collision != CollisionNever {
 		s.idxDiscriminator = add("discriminator")
 	} else {
 		s.idxDiscriminator = -1
@@ -242,6 +245,9 @@ func newSchema(opts LabelOptions, exposedSecretLabels, exposedCfgmapLabels, expo
 // KindKubeCABundle here makes such a CRL surface with consistent
 // labels rather than as a series with all source-kind columns empty.
 func (s *schema) fillLocationLabels(v []string, b cert.Bundle, opts LabelOptions) {
+	if s.idxSourceName >= 0 {
+		v[s.idxSourceName] = b.Source.SourceName
+	}
 	switch b.Source.Kind {
 	case cert.KindFile:
 		v[s.idxFilename] = filepath.Base(b.Source.Location)

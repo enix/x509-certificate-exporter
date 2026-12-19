@@ -30,13 +30,7 @@ type descTable struct {
 }
 
 func newDescTable(cfg Config) descTable {
-	includeDisc := cfg.Collision != CollisionNever
-	opts := LabelOptions{
-		SubjectFields:      cfg.SubjectFields,
-		IssuerFields:       cfg.IssuerFields,
-		TrimPathComponents: cfg.TrimPathComponents,
-	}
-	s := newSchema(opts, cfg.ExposedSecretLabels, cfg.ExposedConfigMapLabels, cfg.ExposedCABundleLabels, includeDisc)
+	s := newSchema(cfg)
 	t := descTable{cfg: cfg, schema: s}
 	t.notAfter = prometheus.NewDesc("x509_cert_not_after", "Unix timestamp of the certificate's NotAfter.", s.names, nil)
 	if cfg.ExposeNotBefore {

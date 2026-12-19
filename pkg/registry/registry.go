@@ -32,6 +32,9 @@ const (
 
 // Config drives the registry's metric shape and behaviour.
 type Config struct {
+	// ExposeSourceName adds source_name to the shared certificate and CRL
+	// schema. Enable it when several sources can publish the same kind.
+	ExposeSourceName       bool
 	ExposeRelative         bool
 	ExposePerCertError     bool
 	ExposeNotBefore        bool
@@ -63,13 +66,23 @@ type Config struct {
 	EnableStats            bool
 }
 
+// Each source owns its observations. Format and attributes can change on
+// rotation without creating a second bundle at the same location and key.
+type bundleKey struct {
+	sourceName, kind, location, key string
+}
+
+func keyFor(ref cert.SourceRef) bundleKey {
+	return bundleKey{ref.SourceName, ref.Kind, ref.Location, ref.Key}
+}
+
 // Registry implements cert.Sink and prometheus.Collector.
 type Registry struct {
 	cfg    Config
 	logger *slog.Logger
 
 	mu      sync.RWMutex
-	bundles map[string]cert.Bundle // key: ref.String()
+	bundles map[bundleKey]cert.Bundle
 
 	lastScrapeDurationNs atomic.Int64
 
@@ -115,7 +128,7 @@ func New(cfg Config, logger *slog.Logger) *Registry {
 	r := &Registry{
 		cfg:       cfg,
 		logger:    logger,
-		bundles:   map[string]cert.Bundle{},
+		bundles:   map[bundleKey]cert.Bundle{},
 		uiErrors:  map[string]int64{},
 		uiQueues:  map[string]int{},
 		uiResyncs: map[string]int64{},
@@ -261,15 +274,9 @@ func (r *Registry) Stats() CacheStats {
 
 // Upsert stores or replaces a Bundle.
 func (r *Registry) Upsert(b cert.Bundle) {
-	key := b.Source.String()
+	key := keyFor(b.Source)
 	r.mu.Lock()
-	// Update the gauge in the same critical section as the map. A
-	// replacement can transfer an existing key between named sources.
-	prev, exists := r.bundles[key]
-	if !exists || prev.Source.SourceName != b.Source.SourceName || prev.Source.Kind != b.Source.Kind {
-		if exists {
-			r.sourceBundles.WithLabelValues(prev.Source.Kind, prev.Source.SourceName).Dec()
-		}
+	if _, exists := r.bundles[key]; !exists {
 		r.sourceBundles.WithLabelValues(b.Source.Kind, b.Source.SourceName).Inc()
 	}
 	r.bundles[key] = b
@@ -279,7 +286,7 @@ func (r *Registry) Upsert(b cert.Bundle) {
 
 // Delete removes the Bundle keyed by ref. No-op if absent.
 func (r *Registry) Delete(ref cert.SourceRef) {
-	key := ref.String()
+	key := keyFor(ref)
 	r.mu.Lock()
 	if b, ok := r.bundles[key]; ok {
 		delete(r.bundles, key)

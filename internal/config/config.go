@@ -366,10 +366,15 @@ func Validate(c Config) error {
 	default:
 		return fmt.Errorf("metrics.collisionDiscriminator: must be one of auto|always|never (got %q)", c.Metrics.CollisionDiscriminator)
 	}
+	names := make(map[string]int, len(c.Sources))
 	for i, s := range c.Sources {
 		if err := validateSource(i, s); err != nil {
 			return err
 		}
+		if first, found := names[s.Name]; found {
+			return fmt.Errorf("sources[%d].name: %q duplicates sources[%d].name (source names must be unique across all kinds)", i, s.Name, first)
+		}
+		names[s.Name] = i
 	}
 	return nil
 }

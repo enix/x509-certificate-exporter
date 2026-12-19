@@ -36,6 +36,27 @@ func TestFilePollIntervalOnlyAppliesToPolledSources(t *testing.T) {
 	}
 }
 
+func TestSourceNamesMustBeUnique(t *testing.T) {
+	for _, kind := range []string{KindFile, KindKubeconfig} {
+		t.Run(kind, func(t *testing.T) {
+			cfg := Default()
+			cfg.Sources = []Source{
+				{Kind: KindFile, Name: "shared", Paths: []string{"/a"}},
+				{Kind: kind, Name: "shared", Paths: []string{"/b"}},
+			}
+			err := Validate(cfg)
+			if err == nil || !strings.Contains(err.Error(), "shared") ||
+				!strings.Contains(err.Error(), "sources[0].name") || !strings.Contains(err.Error(), "sources[1].name") {
+				t.Fatalf("want both source indexes and duplicate name, got %v", err)
+			}
+			cfg.Sources[1].Name = "other"
+			if err := Validate(cfg); err != nil {
+				t.Fatal(err)
+			}
+		})
+	}
+}
+
 func TestLoadFile(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "c.yaml")

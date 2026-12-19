@@ -6,6 +6,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/enix/x509-certificate-exporter/v4/internal/config"
 )
 
 func TestMissingExplicitConfigWithCLIWatch(t *testing.T) {
@@ -13,6 +15,46 @@ func TestMissingExplicitConfigWithCLIWatch(t *testing.T) {
 	_, err := loadConfig(CLI{Config: path, WatchFiles: []string{"cert.pem"}})
 	if !errors.Is(err, os.ErrNotExist) || !strings.Contains(err.Error(), path) {
 		t.Fatalf("want missing config error identifying %q, got %v", path, err)
+	}
+}
+
+func TestSourceNameLabelSelection(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		kinds []string
+		want  bool
+	}{
+		{"single cluster", []string{config.KindKubernetes}, false},
+		{"chart deployment", []string{config.KindKubernetes, config.KindCABundle}, false},
+		{"chart daemonset", []string{config.KindFile, config.KindKubeconfig}, false},
+		{"two clusters", []string{config.KindKubernetes, config.KindCABundle, config.KindKubernetes}, true},
+		{"two file sources", []string{config.KindFile, config.KindFile}, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var sources []config.Source
+			for _, kind := range tc.kinds {
+				sources = append(sources, config.Source{Kind: kind})
+			}
+			if got := hasRepeatedSourceKind(sources); got != tc.want {
+				t.Errorf("hasRepeatedSourceKind = %t, want %t", got, tc.want)
+			}
+		})
+	}
+}
+
+func TestSourceNameConflictsAfterCLIOverrides(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "config.yaml")
+	data := "sources:\n  - kind: kubeconfig\n    name: cli-files\n    paths: [/config]\n"
+	if err := os.WriteFile(path, []byte(data), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	_, err := loadConfig(CLI{Config: path, WatchFiles: []string{"cert.pem"}})
+	if err == nil || !strings.Contains(err.Error(), "cli-files") {
+		t.Fatalf("want conflicting YAML and CLI names, got %v", err)
+	}
+	_, err = loadConfig(CLI{Config: path, WatchDirs: []string{"/a/b", "/a-b"}})
+	if err == nil || !strings.Contains(err.Error(), "cli-dir-a-b") {
+		t.Fatalf("want conflicting generated directory names, got %v", err)
 	}
 }
 

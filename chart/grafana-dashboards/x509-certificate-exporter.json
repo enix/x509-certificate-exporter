@@ -460,10 +460,11 @@
         "x": 21,
         "y": 1
       },
+      "description": "Reporting targets identified by cluster (when present), job and instance. Each target counts once across all its sources.",
       "id": 17,
       "options": {
         "colorMode": "value",
-        "graphMode": "area",
+        "graphMode": "none",
         "justifyMode": "auto",
         "orientation": "auto",
         "percentChangeColorMode": "standard",
@@ -483,11 +484,11 @@
           "datasource": {
             "uid": "${DS_PROMETHEUS}"
           },
-          "expr": "count(x509_source_errors_total)",
-          "instant": false,
+          "expr": "count(group by (cluster, job, instance) (x509_exporter_build_info)) or vector(0)",
+          "instant": true,
           "interval": "",
           "legendFormat": "",
-          "queryType": "randomWalk",
+          "range": false,
           "refId": "A"
         }
       ],
@@ -1681,6 +1682,7 @@
         "y": 59
       },
       "hiddenSeries": false,
+      "description": "Reporting targets identified by cluster (when present), job and instance. Each target counts once across all its sources.",
       "id": 38,
       "legend": {
         "alignAsTable": true,
@@ -1713,7 +1715,7 @@
           "datasource": {
             "uid": "${DS_PROMETHEUS}"
           },
-          "expr": "count(x509_source_errors_total)",
+          "expr": "count(group by (cluster, job, instance) (x509_exporter_build_info)) or vector(0)",
           "interval": "",
           "legendFormat": "exporters",
           "queryType": "randomWalk",
@@ -1778,6 +1780,7 @@
         "y": 59
       },
       "hiddenSeries": false,
+      "description": "Reporting targets with at least one source error since the exporter started. Multiple sources or error reasons on the same target count once.",
       "id": 39,
       "legend": {
         "alignAsTable": true,
@@ -1810,7 +1813,7 @@
           "datasource": {
             "uid": "${DS_PROMETHEUS}"
           },
-          "expr": "sum (x509_source_errors_total > bool 0)",
+          "expr": "sum(max by (cluster, job, instance) (x509_source_errors_total) > bool 0) or vector(0)",
           "interval": "",
           "legendFormat": "exporters with errors",
           "queryType": "randomWalk",
@@ -2074,7 +2077,7 @@
           {
             "matcher": {
               "id": "byName",
-              "options": "Rate"
+              "options": "Errors/s"
             },
             "properties": [
               {
@@ -2095,6 +2098,7 @@
         "x": 0,
         "y": 75
       },
+      "description": "Average errors per second over the last six hours. Rates are calculated for each counter before summing by target.",
       "id": 43,
       "options": {
         "showHeader": true
@@ -2105,7 +2109,7 @@
           "datasource": {
             "uid": "${DS_PROMETHEUS}"
           },
-          "expr": "topk(10, rate(x509_source_errors_total[6h]))",
+          "expr": "topk(10, sum by (cluster, job, instance) (rate(x509_source_errors_total[6h])))",
           "format": "table",
           "instant": true,
           "interval": "",
@@ -2114,13 +2118,13 @@
           "refId": "A"
         }
       ],
-      "title": "Top Exporters by Error Rate",
+      "title": "Top Exporters by Error Rate (6h)",
       "transformations": [
         {
           "id": "filterFieldsByName",
           "options": {
             "include": {
-              "pattern": "^(instance|Value)$"
+              "pattern": "^(cluster|job|instance|Value)$"
             }
           }
         },
@@ -2128,9 +2132,11 @@
           "id": "organize",
           "options": {
             "excludeByName": {},
-            "indexByName": {},
+            "indexByName": { "cluster": 0, "job": 1, "instance": 2, "Value": 3 },
             "renameByName": {
-              "Value": "Rate",
+              "Value": "Errors/s",
+              "cluster": "Cluster",
+              "job": "Job",
               "instance": "Instance"
             }
           }
@@ -2189,6 +2195,7 @@
         "x": 12,
         "y": 75
       },
+      "description": "Source errors since the exporter started, summed across all sources and error reasons on each target.",
       "id": 44,
       "options": {
         "showHeader": true
@@ -2199,7 +2206,7 @@
           "datasource": {
             "uid": "${DS_PROMETHEUS}"
           },
-          "expr": "topk(10, x509_source_errors_total)",
+          "expr": "topk(10, sum by (cluster, job, instance) (x509_source_errors_total))",
           "format": "table",
           "instant": true,
           "interval": "",
@@ -2214,7 +2221,7 @@
           "id": "filterFieldsByName",
           "options": {
             "include": {
-              "pattern": "^(instance|Value)$"
+              "pattern": "^(cluster|job|instance|Value)$"
             }
           }
         },
@@ -2222,9 +2229,11 @@
           "id": "organize",
           "options": {
             "excludeByName": {},
-            "indexByName": {},
+            "indexByName": { "cluster": 0, "job": 1, "instance": 2, "Value": 3 },
             "renameByName": {
               "Value": "Errors",
+              "cluster": "Cluster",
+              "job": "Job",
               "instance": "Instance"
             }
           }

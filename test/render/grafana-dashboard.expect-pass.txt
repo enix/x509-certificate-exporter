@@ -1,0 +1,8 @@
+# The sidecar receives the dashboard with per-target counts and rankings.
+# Helm escapes ">" as \u003e inside the JSON-encoded ConfigMap value.
+x509-certificate-exporter.json:
+count(group by (cluster, job, instance) (x509_exporter_build_info)) or vector(0)
+sum(max by (cluster, job, instance) (x509_source_errors_total) \u003e bool 0) or vector(0)
+topk(10, sum by (cluster, job, instance) (rate(x509_source_errors_total[6h])))
+topk(10, sum by (cluster, job, instance) (x509_source_errors_total))
+^(cluster|job|instance|Value)$

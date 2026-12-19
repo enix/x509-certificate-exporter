@@ -114,9 +114,21 @@ discriminator, including the CRL freshness and update timestamps.
 
 The discriminator is a SHA-256 prefix derived from the untrimmed source
 location and key, the item index and the certificate or CRL bytes. Failed
-items use the error reason in place of the bytes. The two certificate
-collision counters track certificates only. Each parse failure still
-contributes to `x509_source_errors_total`, even in `never` mode.
+items use the error reason in place of the bytes.
+
+`metrics.collisionDiscriminatorLength` sets the minimum prefix length in
+hexadecimal characters. Values outside 1–64 fall back to the default of 8.
+Within a group of otherwise identical labels, only ambiguous prefixes
+grow, just enough to distinguish them.
+For example, with a minimum of 4, two entries starting with `ab12` may
+use `ab12c` and `ab12f`, while `ef45` stays unchanged. If full values
+are identical, each receives a numeric suffix (`-1`, `-2`, …).
+Prefixes can shorten again when an item disappears. This changes the
+identity of the affected time series.
+
+The two certificate collision counters track certificates only. Each
+parse failure still contributes to `x509_source_errors_total`, even in
+`never` mode.
 
 ---
 

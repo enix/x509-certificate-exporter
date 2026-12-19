@@ -256,9 +256,11 @@ func (r *Registry) resolve(group []metricRow) []metricRow {
 		return group[:1]
 	}
 	if len(group) > 1 || r.cfg.Collision == CollisionAlways {
+		slot := r.descs.schema.idxDiscriminator
 		for _, row := range group {
-			row.values[r.descs.schema.idxDiscriminator] = row.discriminator(r.cfg.DiscriminatorLength)
+			row.values[slot] = row.fullDiscriminator()
 		}
+		shortenDiscriminators(group, slot, r.cfg.DiscriminatorLength)
 	}
 	return group
 }

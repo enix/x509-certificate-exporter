@@ -1,10 +1,13 @@
 package registry
 
 import (
+	"cmp"
 	"crypto/sha256"
 	"crypto/x509/pkix"
 	"encoding/hex"
 	"path/filepath"
+	"slices"
+	"strconv"
 	"strings"
 	"unicode"
 
@@ -105,7 +108,7 @@ func sanitiseLabel(s string) string {
 
 // Keep the existing certificate discriminator format. Use the original
 // location before path trimming, and the parser's index within the bundle.
-func (row metricRow) discriminator(n int) string {
+func (row metricRow) fullDiscriminator() string {
 	h := sha256.New()
 	switch {
 	case row.certificate != nil:
@@ -126,11 +129,54 @@ func (row metricRow) discriminator(n int) string {
 	ib[2] = byte(row.index >> 8)
 	ib[3] = byte(row.index)
 	h.Write(ib[:])
-	sum := h.Sum(nil)
-	if n <= 0 || n > len(sum)*2 {
-		n = 8
+	return hex.EncodeToString(h.Sum(nil))
+}
+
+// Each group already shares every other label. In sorted order, only
+// the immediate neighbours can require a longer prefix for a given row.
+func shortenDiscriminators(group []metricRow, slot, minimum int) {
+	if len(group) == 1 {
+		values := group[0].values
+		values[slot] = values[slot][:minimum]
+		return
 	}
-	return hex.EncodeToString(sum)[:n]
+	slices.SortFunc(group, func(a, b metricRow) int {
+		if order := cmp.Compare(a.values[slot], b.values[slot]); order != 0 {
+			return order
+		}
+		// Make suffixes independent of the order of the registry snapshot.
+		return cmp.Or(
+			cmp.Compare(a.source.SourceName, b.source.SourceName),
+			cmp.Compare(a.source.Kind, b.source.Kind),
+			cmp.Compare(a.source.Location, b.source.Location),
+			cmp.Compare(a.source.Key, b.source.Key),
+			cmp.Compare(a.index, b.index),
+			cmp.Compare(a.reason, b.reason),
+		)
+	})
+	previous := ""
+	ordinal := 0
+	for i, row := range group {
+		full := row.values[slot]
+		next := ""
+		if i+1 < len(group) {
+			next = group[i+1].values[slot]
+		}
+		if full != previous {
+			ordinal = 0
+		}
+		if full == previous || full == next {
+			ordinal++
+			row.values[slot] = full + "-" + strconv.Itoa(ordinal)
+		} else {
+			n := minimum
+			for n < len(full) && (strings.HasPrefix(previous, full[:n]) || strings.HasPrefix(next, full[:n])) {
+				n++
+			}
+			row.values[slot] = full[:n]
+		}
+		previous = full
+	}
 }
 
 func splitNS(loc string) (string, string) {

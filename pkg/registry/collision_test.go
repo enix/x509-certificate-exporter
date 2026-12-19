@@ -2,6 +2,8 @@ package registry
 
 import (
 	"maps"
+	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -23,7 +25,7 @@ func gatherDiscriminators(t *testing.T, g prometheus.Gatherer, policy CollisionP
 	for _, family := range families {
 		name := family.GetName()
 		switch name {
-		case "x509_crl_next_update", "x509_crl_this_update", "x509_crl_number",
+		case "x509_cert_not_after", "x509_crl_next_update", "x509_crl_this_update", "x509_crl_number",
 			"x509_crl_stale", "x509_crl_stale_in_seconds", "x509_crl_fresh_since_seconds",
 			"x509_cert_error":
 		default:
@@ -44,6 +46,121 @@ func gatherDiscriminators(t *testing.T, g prometheus.Gatherer, policy CollisionP
 		}
 	}
 	return out
+}
+
+func TestShortestUniqueDiscriminators(t *testing.T) {
+	full := map[string]string{
+		"east": "ab12c0", "west": "ab12c1", "south": "ab12f0", "north": "ef4501",
+		"first": "acd111", "second": "acd111", "third": "acd112",
+	}
+	resolve := func(names ...string) map[string]string {
+		var rows []metricRow
+		for _, name := range names {
+			rows = append(rows, metricRow{
+				source: &cert.SourceRef{SourceName: name},
+				values: []string{full[name]},
+			})
+		}
+		shortenDiscriminators(rows, 0, 4)
+		got := make(map[string]string)
+		for _, row := range rows {
+			got[row.source.SourceName] = row.values[0]
+		}
+		return got
+	}
+	want := map[string]string{
+		"east": "ab12c0", "west": "ab12c1", "south": "ab12f", "north": "ef45",
+		"first": "acd111-1", "second": "acd111-2", "third": "acd112",
+	}
+	order := []string{"east", "south", "second", "north", "first", "third", "west"}
+	for range 2 {
+		if got := resolve(order...); !maps.Equal(got, want) {
+			t.Errorf("order %v: got %v, want %v", order, got, want)
+		}
+		slices.Reverse(order)
+	}
+	if got := resolve("east", "north"); got["east"] != "ab12" || got["north"] != "ef45" {
+		t.Errorf("prefixes should return to the minimum after removal: %v", got)
+	}
+}
+
+func TestDiscriminatorLengthBounds(t *testing.T) {
+	c := mkCert(t, "same", 1)
+	b := cert.Bundle{
+		Source: cert.SourceRef{Kind: cert.KindFile, Location: "/bundle.pem", SourceName: "files"},
+		Items:  []cert.Item{{Cert: c}},
+	}
+	full := metricRow{source: &b.Source, certificate: c}.fullDiscriminator()
+	for length, want := range map[int]int{-1: 8, 0: 8, 1: 1, 64: 64, 65: 8} {
+		r := New(Config{Collision: CollisionAlways, DiscriminatorLength: length}, nopLogger())
+		g := prometheus.NewPedanticRegistry()
+		g.MustRegister(r)
+		r.Upsert(b)
+		rows := gatherDiscriminators(t, g, CollisionAlways)["x509_cert_not_after"]
+		if _, ok := rows[full[:want]]; !ok || len(rows) != 1 {
+			t.Errorf("length %d: got %v, want %q", length, rows, full[:want])
+		}
+	}
+}
+
+func TestShortDiscriminatorsPreserveAllSeries(t *testing.T) {
+	const count = 17 // More rows than one hexadecimal digit can distinguish.
+	c := mkCert(t, "same", 1)
+	crl := mkCRL(t, "ca", 7, time.Now().Add(time.Hour))
+	for name, policy := range map[string]CollisionPolicy{"auto": CollisionAuto, "always": CollisionAlways} {
+		t.Run(name, func(t *testing.T) {
+			r := New(Config{Collision: policy, DiscriminatorLength: 1, ExposePerCertError: true}, nopLogger())
+			g := prometheus.NewPedanticRegistry()
+			g.MustRegister(r)
+			b := cert.Bundle{Source: cert.SourceRef{Kind: cert.KindFile, Location: "/bundle.pem", SourceName: "files"}}
+			for i := range count {
+				b.Items = append(b.Items, cert.Item{Index: i, Cert: c})
+				b.RevocationItems = append(b.RevocationItems, cert.RevocationItem{Index: i, CRL: crl})
+			}
+			r.Upsert(b)
+			first := gatherDiscriminators(t, g, policy)
+			b.Items = slices.Clone(b.Items)
+			b.RevocationItems = slices.Clone(b.RevocationItems)
+			slices.Reverse(b.Items)
+			slices.Reverse(b.RevocationItems)
+			r.Upsert(b)
+			second := gatherDiscriminators(t, g, policy)
+			for _, family := range []string{"x509_cert_not_after", "x509_cert_error", "x509_crl_next_update"} {
+				if len(first[family]) != count || !maps.Equal(first[family], second[family]) {
+					t.Errorf("%s missing or unstable discriminators: %v, %v", family, first[family], second[family])
+				}
+			}
+			for disc := range first["x509_cert_not_after"] {
+				if value, ok := first["x509_cert_error"][disc]; !ok || value != 0 {
+					t.Errorf("certificate %q is missing its matching zero error gauge", disc)
+				}
+			}
+			if got := testutil.ToFloat64(r.collisionDropped.WithLabelValues(cert.KindFile)); got != 0 {
+				t.Fatalf("unexpected certificate drops: %v", got)
+			}
+		})
+	}
+}
+
+func TestIdenticalErrorRowsGetNumericSuffixes(t *testing.T) {
+	r := New(Config{ExposePerCertError: true}, nopLogger())
+	g := prometheus.NewPedanticRegistry()
+	g.MustRegister(r)
+	item := cert.ItemError{Index: 0, Reason: cert.ReasonBadPEM}
+	r.Upsert(cert.Bundle{
+		Source: cert.SourceRef{Kind: cert.KindFile, Location: "/bundle.pem", SourceName: "files"},
+		Errors: []cert.ItemError{item, item, item},
+	})
+	rows := gatherDiscriminators(t, g, CollisionAuto)["x509_cert_error"]
+	if len(rows) != 3 {
+		t.Fatalf("expected three separate error rows, got %v", rows)
+	}
+	for disc := range rows {
+		full, _, _ := strings.Cut(disc, "-")
+		if len(full) != 64 || rows[full+"-1"] != 1 || rows[full+"-2"] != 1 || rows[full+"-3"] != 1 {
+			t.Fatalf("expected numeric suffixes on identical full values, got %v", rows)
+		}
+	}
 }
 
 func TestCRLAndErrorDiscriminators(t *testing.T) {
@@ -83,7 +200,7 @@ func TestCRLAndErrorDiscriminators(t *testing.T) {
 					t.Fatalf("%s has %d rows, want %d", family, len(rows), want)
 				}
 				for disc, value := range rows {
-					if policy != CollisionNever && len(disc) != 12 {
+					if policy != CollisionNever && len(disc) < 12 {
 						t.Errorf("%s unexpected discriminator %q", family, disc)
 					}
 					if family == "x509_cert_error" {

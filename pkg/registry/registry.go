@@ -10,6 +10,7 @@
 package registry
 
 import (
+	"crypto/sha256"
 	"log/slog"
 	"sync"
 	"sync/atomic"
@@ -59,7 +60,7 @@ type Config struct {
 	IssuerFields           []string
 	TrimPathComponents     int
 	Collision              CollisionPolicy
-	DiscriminatorLength    int
+	DiscriminatorLength    int // minimum hexadecimal prefix length (default 8)
 	ExposedSecretLabels    []string
 	ExposedConfigMapLabels []string
 	ExposedCABundleLabels  []string
@@ -122,7 +123,7 @@ func New(cfg Config, logger *slog.Logger) *Registry {
 	if logger == nil {
 		logger = slog.Default()
 	}
-	if cfg.DiscriminatorLength <= 0 {
+	if cfg.DiscriminatorLength <= 0 || cfg.DiscriminatorLength > sha256.Size*2 {
 		cfg.DiscriminatorLength = 8
 	}
 	r := &Registry{

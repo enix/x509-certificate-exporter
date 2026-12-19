@@ -229,3 +229,28 @@ func TestNameAndFirstSyncSignal(t *testing.T) {
 		t.Fatal("FirstSyncDone never closed")
 	}
 }
+
+func TestDeletePreservesKubeconfigIdentity(t *testing.T) {
+	for _, name := range []string{"équipe", "east|west"} {
+		t.Run(name, func(t *testing.T) {
+			p := filepath.Join(t.TempDir(), "config.yaml")
+			doc := "clusters:\n- name: " + name + "\n  cluster:\n    certificate-authority-data: " +
+				base64.StdEncoding.EncodeToString(makeCert(t, "ca")) + "\n"
+			if err := os.WriteFile(p, []byte(doc), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			src := New(Options{Name: "kc", Paths: []string{p}}, nopLogger())
+			sink := &fakeSink{}
+			src.runOnce(t.Context(), sink, true)
+			if err := os.WriteFile(p, []byte("clusters: []\n"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			src.runOnce(t.Context(), sink, false)
+			if len(sink.upsert) != 1 || len(sink.delete) != 1 ||
+				sink.delete[0].Location != p || sink.delete[0].Key != "cluster/"+name ||
+				sink.delete[0].String() != sink.upsert[0].Source.String() {
+				t.Fatalf("mismatched removal: upserts=%v deletes=%v", sink.upsert, sink.delete)
+			}
+		})
+	}
+}

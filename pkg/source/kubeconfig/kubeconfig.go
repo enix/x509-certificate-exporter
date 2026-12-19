@@ -10,7 +10,6 @@ package kubeconfig
 import (
 	"context"
 	"encoding/base64"
-	"fmt"
 	"io"
 	"log/slog"
 	"os"
@@ -37,6 +36,21 @@ type Options struct {
 	OnReady         func(success bool)
 }
 
+// Paths and kubeconfig names may contain arbitrary delimiters and UTF-8.
+// Keep their components intact for both publication and withdrawal.
+type entryID struct {
+	path, kind, name string
+}
+
+func (id entryID) ref(sourceName string) cert.SourceRef {
+	ref := cert.SourceRef{Kind: cert.KindKubeconfig, Location: id.path, Format: cert.FormatPEM, SourceName: sourceName}
+	if id.kind != "" {
+		ref.Key = id.kind + "/" + id.name
+		ref.Attributes = map[string]string{"embedded_kind": id.kind, "embedded_key": id.name}
+	}
+	return ref
+}
+
 // Source implements cert.Source.
 type Source struct {
 	opts   Options
@@ -44,7 +58,7 @@ type Source struct {
 	parser cert.FormatParser
 
 	mu    sync.Mutex
-	known map[string]struct{} // refs we last produced; for delete on disappearance
+	known map[entryID]struct{} // refs we last produced; for delete on disappearance
 }
 
 func New(opts Options, logger *slog.Logger) *Source {
@@ -58,7 +72,7 @@ func New(opts Options, logger *slog.Logger) *Source {
 		opts:   opts,
 		log:    logger.With("source_kind", cert.KindKubeconfig, "source_name", opts.Name),
 		parser: pem.New(),
-		known:  map[string]struct{}{},
+		known:  map[entryID]struct{}{},
 	}
 }
 
@@ -78,7 +92,7 @@ func (s *Source) Run(ctx context.Context, sink cert.Sink) error {
 }
 
 func (s *Source) runOnce(ctx context.Context, sink cert.Sink, isFirst bool) {
-	seen := map[string]struct{}{}
+	seen := map[entryID]struct{}{}
 	allOK := true
 	for _, p := range s.opts.Paths {
 		if err := ctx.Err(); err != nil {
@@ -88,21 +102,13 @@ func (s *Source) runOnce(ctx context.Context, sink cert.Sink, isFirst bool) {
 	}
 	// Delete anything that disappeared since last cycle.
 	s.mu.Lock()
-	stale := make([]string, 0)
-	for k := range s.known {
-		if _, ok := seen[k]; !ok {
-			stale = append(stale, k)
-		}
-	}
-	s.known = map[string]struct{}{}
-	for k := range seen {
-		s.known[k] = struct{}{}
-	}
+	previous := s.known
+	s.known = seen
 	s.mu.Unlock()
-	for _, k := range stale {
-		// k = "<path>#<embedded_kind>/<embedded_key>(<idx>)"
-		ref := decodeKey(k, s.opts.Name)
-		sink.Delete(ref)
+	for id := range previous {
+		if _, ok := seen[id]; !ok {
+			sink.Delete(id.ref(s.opts.Name))
+		}
 	}
 	if isFirst {
 		if s.opts.OnReady != nil {
@@ -140,7 +146,7 @@ type user struct {
 	CertPath string `yaml:"client-certificate"`
 }
 
-func (s *Source) scan(path string, sink cert.Sink, seen map[string]struct{}, allOK *bool) {
+func (s *Source) scan(path string, sink cert.Sink, seen map[entryID]struct{}, allOK *bool) {
 	t0 := time.Now()
 	defer func() {
 		s.log.Debug("kubeconfig scanned",
@@ -150,130 +156,60 @@ func (s *Source) scan(path string, sink cert.Sink, seen map[string]struct{}, all
 	if err != nil {
 		*allOK = false
 		s.log.Warn("read kubeconfig", "path", path, "error", err)
-		ref := cert.SourceRef{Kind: cert.KindKubeconfig, Location: path, SourceName: s.opts.Name, Format: cert.FormatPEM}
+		id := entryID{path: path}
 		sink.Upsert(cert.Bundle{
-			Source: ref,
+			Source: id.ref(s.opts.Name),
 			Errors: []cert.ItemError{{Index: -1, Reason: cert.ReasonReadFailed, Err: err}},
 		})
-		key := encodeKey(path, "", "", -1)
-		seen[key] = struct{}{}
+		seen[id] = struct{}{}
 		return
 	}
 	var doc kubeconfigDoc
 	if err := yaml.Unmarshal(data, &doc); err != nil {
 		*allOK = false
-		ref := cert.SourceRef{Kind: cert.KindKubeconfig, Location: path, SourceName: s.opts.Name, Format: cert.FormatPEM}
+		id := entryID{path: path}
 		sink.Upsert(cert.Bundle{
-			Source: ref,
+			Source: id.ref(s.opts.Name),
 			Errors: []cert.ItemError{{Index: -1, Reason: cert.ReasonDecodeFailed, Err: err}},
 		})
-		key := encodeKey(path, "", "", -1)
-		seen[key] = struct{}{}
+		seen[id] = struct{}{}
 		return
 	}
 	for _, c := range doc.Clusters {
-		s.emit(path, "cluster", c.Name, c.Cluster.CAData, c.Cluster.CAPath, sink, seen)
+		s.emit(entryID{path, "cluster", c.Name}, c.Cluster.CAData, c.Cluster.CAPath, sink, seen)
 	}
 	for _, u := range doc.Users {
-		s.emit(path, "user", u.Name, u.User.CertData, u.User.CertPath, sink, seen)
+		s.emit(entryID{path, "user", u.Name}, u.User.CertData, u.User.CertPath, sink, seen)
 	}
 }
 
-func (s *Source) emit(path, kind, key, b64Data, refPath string, sink cert.Sink, seen map[string]struct{}) {
+func (s *Source) emit(id entryID, b64Data, refPath string, sink cert.Sink, seen map[entryID]struct{}) {
 	var data []byte
+	var err error
+	var reason string
 	switch {
 	case b64Data != "":
-		dec, err := base64.StdEncoding.DecodeString(b64Data)
-		if err != nil {
-			b := cert.Bundle{
-				Source: cert.SourceRef{
-					Kind: cert.KindKubeconfig, Location: path,
-					Key:    fmt.Sprintf("%s/%s", kind, key),
-					Format: cert.FormatPEM, SourceName: s.opts.Name,
-					Attributes: map[string]string{"embedded_kind": kind, "embedded_key": key},
-				},
-				Errors: []cert.ItemError{{Index: -1, Reason: cert.ReasonDecodeFailed, Err: err}},
-			}
-			sink.Upsert(b)
-			seen[encodeKey(path, kind, key, 0)] = struct{}{}
-			return
-		}
-		data = dec
+		data, err = base64.StdEncoding.DecodeString(b64Data)
+		reason = cert.ReasonDecodeFailed
 	case refPath != "":
-		// Resolve relative to the kubeconfig's directory if not absolute.
-		actual := refPath
-		if !filepath.IsAbs(actual) {
-			actual = filepath.Join(filepath.Dir(path), actual)
+		if !filepath.IsAbs(refPath) {
+			refPath = filepath.Join(filepath.Dir(id.path), refPath)
 		}
-		raw, err := readFile(actual)
-		if err != nil {
-			b := cert.Bundle{
-				Source: cert.SourceRef{
-					Kind: cert.KindKubeconfig, Location: path,
-					Key:    fmt.Sprintf("%s/%s", kind, key),
-					Format: cert.FormatPEM, SourceName: s.opts.Name,
-					Attributes: map[string]string{"embedded_kind": kind, "embedded_key": key},
-				},
-				Errors: []cert.ItemError{{Index: -1, Reason: cert.ReasonReadFailed, Err: err}},
-			}
-			sink.Upsert(b)
-			seen[encodeKey(path, kind, key, 0)] = struct{}{}
-			return
-		}
-		data = raw
+		data, err = readFile(refPath)
+		reason = cert.ReasonReadFailed
 	default:
-		// Nothing to read.
 		return
 	}
-	parsed := s.parser.Parse(data, cert.SourceRef{
-		Kind: cert.KindKubeconfig, Location: path,
-		Key:    fmt.Sprintf("%s/%s", kind, key),
-		Format: cert.FormatPEM, SourceName: s.opts.Name,
-		Attributes: map[string]string{"embedded_kind": kind, "embedded_key": key},
-	}, cert.ParseOptions{})
-	sink.Upsert(parsed)
-	seen[encodeKey(path, kind, key, 0)] = struct{}{}
-}
-
-func encodeKey(path, kind, key string, idx int) string {
-	return fmt.Sprintf("%s|%s|%s|%d", path, kind, key, idx)
-}
-
-func decodeKey(k, sourceName string) cert.SourceRef {
-	// Best-effort reconstruction: we only need enough to call Delete.
-	// The fields path|kind|key|idx are joined by '|'.
-	var path, kind, key string
-	var i int
-	parts := []string{}
-	cur := ""
-	for j := 0; j < len(k); j++ {
-		if k[j] == '|' {
-			parts = append(parts, cur)
-			cur = ""
-			continue
-		}
-		cur += string(k[j])
+	seen[id] = struct{}{}
+	ref := id.ref(s.opts.Name)
+	if err != nil {
+		sink.Upsert(cert.Bundle{
+			Source: ref,
+			Errors: []cert.ItemError{{Index: -1, Reason: reason, Err: err}},
+		})
+		return
 	}
-	parts = append(parts, cur)
-	if len(parts) >= 1 {
-		path = parts[0]
-	}
-	if len(parts) >= 2 {
-		kind = parts[1]
-	}
-	if len(parts) >= 3 {
-		key = parts[2]
-	}
-	_ = i
-	r := cert.SourceRef{
-		Kind: cert.KindKubeconfig, Location: path,
-		Format: cert.FormatPEM, SourceName: sourceName,
-	}
-	if kind != "" || key != "" {
-		r.Key = fmt.Sprintf("%s/%s", kind, key)
-		r.Attributes = map[string]string{"embedded_kind": kind, "embedded_key": key}
-	}
-	return r
+	sink.Upsert(s.parser.Parse(data, ref, cert.ParseOptions{}))
 }
 
 func readFile(p string) ([]byte, error) {

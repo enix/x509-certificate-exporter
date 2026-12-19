@@ -7,10 +7,15 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/prometheus/client_golang/prometheus"
+
+	"github.com/enix/x509-certificate-exporter/v4/pkg/cert"
+	"github.com/enix/x509-certificate-exporter/v4/pkg/cert/pem"
+	"github.com/enix/x509-certificate-exporter/v4/pkg/registry"
 )
 
 func nopLogger() *slog.Logger { return slog.New(slog.NewTextHandler(io.Discard, nil)) }
@@ -49,6 +54,33 @@ func TestEndpoints(t *testing.T) {
 	}
 	if got := get("/nope"); got != 404 {
 		t.Fatalf("not-found: %d", got)
+	}
+}
+
+func TestMetricsRetainsAllInvalidPEMItems(t *testing.T) {
+	// Each block decodes as PEM but contains invalid DER. The first
+	// certificate and the first CRL both have index zero.
+	data := []byte(`-----BEGIN CERTIFICATE-----
+AQID
+-----END CERTIFICATE-----
+-----BEGIN X509 CRL-----
+AQID
+-----END X509 CRL-----
+-----BEGIN CERTIFICATE-----
+AQID
+-----END CERTIFICATE-----
+`)
+	ref := cert.SourceRef{Kind: cert.KindFile, Location: "/bundle.pem", SourceName: "files"}
+	r := registry.New(registry.Config{ExposePerCertError: true}, nopLogger())
+	r.Upsert(pem.New().Parse(data, ref, cert.ParseOptions{}))
+	g := prometheus.NewRegistry()
+	g.MustRegister(r)
+	srv := Build(Options{Registry: g, Logger: nopLogger()})
+	resp := httptest.NewRecorder()
+	srv.Handler.ServeHTTP(resp, httptest.NewRequest(http.MethodGet, "/metrics", nil))
+	// ContinueOnError can return HTTP 200 after dropping duplicate series.
+	if resp.Code != http.StatusOK || strings.Count(resp.Body.String(), "\nx509_cert_error{") != 3 {
+		t.Fatalf("want HTTP 200 with three errors, got %d\n%s", resp.Code, resp.Body)
 	}
 }
 

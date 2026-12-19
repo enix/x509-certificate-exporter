@@ -1,6 +1,7 @@
 package registry
 
 import (
+	"crypto/x509"
 	"math/big"
 	"strings"
 	"time"
@@ -163,94 +164,131 @@ func (r *Registry) Collect(ch chan<- prometheus.Metric) {
 	}
 	ch <- r.buildInfo
 
-	bundles := r.snapshot()
-	r.emitCertMetrics(ch, bundles)
-	r.emitCRLMetrics(ch, bundles)
+	r.emitBundleMetrics(ch, r.snapshot())
 }
 
-type keyedItem struct {
-	bundle cert.Bundle
-	item   cert.Item
-	values []string // values WITHOUT discriminator (length = len(schema.names) or len-1 if disc included)
+// A row represents all the gauges for one item. Resolve its labels once so
+// that e.g. a CRL's next_update and stale gauges always match in PromQL.
+type metricRow struct {
+	source      *cert.SourceRef
+	values      []string
+	index       int
+	certificate *x509.Certificate
+	crl         *x509.RevocationList
+	reason      string
 }
 
-func (r *Registry) emitCertMetrics(ch chan<- prometheus.Metric, bundles []cert.Bundle) {
-	groups := map[string]map[string][]keyedItem{} // kind -> labelKey -> items
+type rowGroups map[string][]metricRow
 
+func (groups rowGroups) add(row metricRow) {
+	// All values are final except the still-empty discriminator. A byte
+	// outside valid UTF-8 separates labels even when a value contains NUL.
+	key := strings.Join(row.values, "\xff")
+	groups[key] = append(groups[key], row)
+}
+
+func (r *Registry) emitBundleMetrics(ch chan<- prometheus.Metric, bundles []cert.Bundle) {
 	opts := LabelOptions{
 		SubjectFields:      r.cfg.SubjectFields,
 		IssuerFields:       r.cfg.IssuerFields,
 		TrimPathComponents: r.cfg.TrimPathComponents,
 	}
-	for _, b := range bundles {
+	s := r.descs.schema
+	certs, crls, failures := rowGroups{}, rowGroups{}, rowGroups{}
+	for i := range bundles {
+		b := &bundles[i]
 		for _, it := range b.Items {
-			vals := r.descs.schema.values(b, it, opts)
-			// Group by labels excluding discriminator slot (if present).
-			groupVals := vals
-			if r.descs.schema.idxDiscriminator >= 0 {
-				groupVals = append([]string{}, vals[:r.descs.schema.idxDiscriminator]...)
+			if it.Cert != nil {
+				certs.add(metricRow{source: &b.Source, values: s.values(*b, it, opts), index: it.Index, certificate: it.Cert})
 			}
-			labelKey := strings.Join(groupVals, "\x00")
-			if groups[b.Source.Kind] == nil {
-				groups[b.Source.Kind] = map[string][]keyedItem{}
-			}
-			groups[b.Source.Kind][labelKey] = append(groups[b.Source.Kind][labelKey], keyedItem{
-				bundle: b, item: it, values: vals,
-			})
 		}
-		if r.cfg.ExposePerCertError {
-			r.emitItemErrors(ch, b, opts)
+		for _, it := range b.RevocationItems {
+			if it.CRL != nil {
+				crls.add(metricRow{source: &b.Source, values: s.crlValues(*b, it, opts), index: it.Index, crl: it.CRL})
+			}
+		}
+		if r.descs.certError != nil {
+			for _, e := range b.Errors {
+				if e.Index < 0 {
+					continue // Bundle-level errors only contribute to source metrics.
+				}
+				vals := s.values(*b, cert.Item{Index: e.Index}, opts)
+				failures.add(metricRow{source: &b.Source, values: vals, index: e.Index, reason: e.Reason})
+			}
 		}
 	}
 
-	for kind, byKey := range groups {
-		for _, items := range byKey {
-			collided := len(items) > 1
-			useDisc := r.descs.schema.idxDiscriminator >= 0 &&
-				(r.cfg.Collision == CollisionAlways || (collided && r.cfg.Collision == CollisionAuto))
-			if collided && r.cfg.Collision == CollisionNever {
-				best := items[0]
-				for _, it := range items[1:] {
-					if it.item.Cert != nil && it.item.Cert.NotAfter.Before(best.item.Cert.NotAfter) {
-						best = it
-					}
-				}
-				dropped := float64(len(items) - 1)
-				r.collisionTotal.WithLabelValues(kind).Add(dropped)
-				r.collisionDropped.WithLabelValues(kind).Add(dropped)
-				r.emitItem(ch, best, false)
-				continue
+	now := time.Now()
+	for _, group := range certs {
+		// The CertificateCollision alert is specifically about lost certs.
+		if len(group) > 1 {
+			kind := group[0].source.Kind
+			extra := float64(len(group) - 1)
+			r.collisionTotal.WithLabelValues(kind).Add(extra)
+			if r.cfg.Collision == CollisionNever {
+				r.collisionDropped.WithLabelValues(kind).Add(extra)
 			}
-			if collided {
-				r.collisionTotal.WithLabelValues(kind).Add(float64(len(items) - 1))
-			}
-			for _, it := range items {
-				r.emitItem(ch, it, useDisc)
-			}
+		}
+		for _, row := range r.resolve(group) {
+			r.emitCertificate(ch, row, now)
+		}
+	}
+	for _, group := range crls {
+		for _, row := range r.resolve(group) {
+			r.emitCRL(ch, row, now)
+		}
+	}
+	for _, group := range failures {
+		for _, row := range r.resolve(group) {
+			ch <- prometheus.MustNewConstMetric(r.descs.certError, prometheus.GaugeValue, 1, row.values...)
 		}
 	}
 }
 
-func (r *Registry) emitItem(ch chan<- prometheus.Metric, ki keyedItem, withDisc bool) {
-	c := ki.item.Cert
-	if c == nil {
-		return
+func (r *Registry) resolve(group []metricRow) []metricRow {
+	if r.cfg.Collision == CollisionNever {
+		// Keep the most urgent deadline. Error rows all report the same 1.
+		for i := 1; i < len(group); i++ {
+			if group[i].earlierThan(group[0]) {
+				group[0] = group[i]
+			}
+		}
+		return group[:1]
 	}
-	vals := append([]string{}, ki.values...)
-	if r.descs.schema.idxDiscriminator >= 0 {
-		if withDisc {
-			vals[r.descs.schema.idxDiscriminator] = fingerprint(ki.bundle, ki.item, r.cfg.DiscriminatorLength)
-		} else {
-			vals[r.descs.schema.idxDiscriminator] = ""
+	if len(group) > 1 || r.cfg.Collision == CollisionAlways {
+		for _, row := range group {
+			row.values[r.descs.schema.idxDiscriminator] = row.discriminator(r.cfg.DiscriminatorLength)
 		}
 	}
+	return group
+}
+
+func (row metricRow) earlierThan(other metricRow) bool {
+	switch {
+	case row.certificate != nil:
+		a, b := row.certificate, other.certificate
+		if a.NotAfter.Equal(b.NotAfter) {
+			return a.NotBefore.Before(b.NotBefore)
+		}
+		return a.NotAfter.Before(b.NotAfter)
+	case row.crl != nil:
+		a, b := row.crl, other.crl
+		if a.NextUpdate.Equal(b.NextUpdate) {
+			return a.ThisUpdate.Before(b.ThisUpdate)
+		}
+		return a.NextUpdate.Before(b.NextUpdate)
+	default:
+		return false
+	}
+}
+
+func (r *Registry) emitCertificate(ch chan<- prometheus.Metric, row metricRow, now time.Time) {
+	c := row.certificate
 	emit := func(d *prometheus.Desc, v float64) {
-		if d == nil {
-			return
+		if d != nil {
+			ch <- prometheus.MustNewConstMetric(d, prometheus.GaugeValue, v, row.values...)
 		}
-		ch <- prometheus.MustNewConstMetric(d, prometheus.GaugeValue, v, vals...)
 	}
-	now := time.Now()
 	emit(r.descs.notBefore, float64(c.NotBefore.Unix()))
 	emit(r.descs.notAfter, float64(c.NotAfter.Unix()))
 	expired := 0.0
@@ -263,60 +301,26 @@ func (r *Registry) emitItem(ch chan<- prometheus.Metric, ki keyedItem, withDisc 
 	emit(r.descs.certError, 0)
 }
 
-// emitCRLMetrics walks every Bundle's RevocationItems and emits the
-// x509_crl_* family. Unlike emitCertMetrics, CRLs skip collision
-// resolution: a CRL is identified by (sourceRef + index), which already
-// disambiguates files holding multiple CRLs.
-func (r *Registry) emitCRLMetrics(ch chan<- prometheus.Metric, bundles []cert.Bundle) {
-	opts := LabelOptions{
-		SubjectFields:      r.cfg.SubjectFields,
-		IssuerFields:       r.cfg.IssuerFields,
-		TrimPathComponents: r.cfg.TrimPathComponents,
-	}
-	now := time.Now()
-	emit := func(vals []string, d *prometheus.Desc, v float64) {
-		if d == nil {
-			return
-		}
-		ch <- prometheus.MustNewConstMetric(d, prometheus.GaugeValue, v, vals...)
-	}
-	for _, b := range bundles {
-		for _, ri := range b.RevocationItems {
-			if ri.CRL == nil {
-				continue
-			}
-			vals := r.descs.schema.crlValues(b, ri, opts)
-			emit(vals, r.descs.crlNextUpdate, float64(ri.CRL.NextUpdate.Unix()))
-			emit(vals, r.descs.crlThisUpdate, float64(ri.CRL.ThisUpdate.Unix()))
-			var num float64
-			if ri.CRL.Number != nil {
-				// CRL numbers fit in float64 for any realistic value (issuers
-				// typically use small counters); large numbers lose precision
-				// past 2^53 but the label `crl_number` preserves the exact
-				// value as a string.
-				num, _ = new(big.Float).SetInt(ri.CRL.Number).Float64()
-			}
-			emit(vals, r.descs.crlNumber, num)
-			stale := 0.0
-			if now.After(ri.CRL.NextUpdate) {
-				stale = 1
-			}
-			emit(vals, r.descs.crlStale, stale)
-			emit(vals, r.descs.crlStaleIn, ri.CRL.NextUpdate.Sub(now).Seconds())
-			emit(vals, r.descs.crlFreshSince, now.Sub(ri.CRL.ThisUpdate).Seconds())
+func (r *Registry) emitCRL(ch chan<- prometheus.Metric, row metricRow, now time.Time) {
+	crl := row.crl
+	emit := func(d *prometheus.Desc, v float64) {
+		if d != nil {
+			ch <- prometheus.MustNewConstMetric(d, prometheus.GaugeValue, v, row.values...)
 		}
 	}
-}
-
-func (r *Registry) emitItemErrors(ch chan<- prometheus.Metric, b cert.Bundle, opts LabelOptions) {
-	if r.descs.certError == nil {
-		return
+	emit(r.descs.crlNextUpdate, float64(crl.NextUpdate.Unix()))
+	emit(r.descs.crlThisUpdate, float64(crl.ThisUpdate.Unix()))
+	var num float64
+	if crl.Number != nil {
+		// The crl_number label preserves exact values beyond float64 precision.
+		num, _ = new(big.Float).SetInt(crl.Number).Float64()
 	}
-	for _, e := range b.Errors {
-		if e.Index < 0 {
-			continue
-		}
-		vals := r.descs.schema.values(b, cert.Item{Index: e.Index}, opts)
-		ch <- prometheus.MustNewConstMetric(r.descs.certError, prometheus.GaugeValue, 1, vals...)
+	emit(r.descs.crlNumber, num)
+	stale := 0.0
+	if now.After(crl.NextUpdate) {
+		stale = 1
 	}
+	emit(r.descs.crlStale, stale)
+	emit(r.descs.crlStaleIn, crl.NextUpdate.Sub(now).Seconds())
+	emit(r.descs.crlFreshSince, now.Sub(crl.ThisUpdate).Seconds())
 }

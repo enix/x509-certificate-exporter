@@ -103,25 +103,28 @@ func sanitiseLabel(s string) string {
 	return out
 }
 
-// fingerprint computes the discriminator label value: a short hex prefix
-// of SHA-256(cert.Raw || sourceRef || index). Including the source ref and
-// item index in the hash input guarantees that two byte-identical certs
-// from the same bundle (a degenerate but real case — e.g., a CA appearing
-// twice in a chain) still get distinct discriminator values.
-func fingerprint(b cert.Bundle, it cert.Item, n int) string {
-	if it.Cert == nil {
-		return ""
-	}
+// Keep the existing certificate discriminator format. Use the original
+// location before path trimming, and the parser's index within the bundle.
+func (row metricRow) discriminator(n int) string {
 	h := sha256.New()
-	h.Write(it.Cert.Raw)
+	switch {
+	case row.certificate != nil:
+		h.Write(row.certificate.Raw)
+	case row.crl != nil:
+		h.Write(row.crl.Raw)
+	default:
+		// PEM numbers certificates and CRLs independently. The reason
+		// distinguishes their failures even when both have index zero.
+		h.Write([]byte(row.reason))
+	}
 	h.Write([]byte{0})
-	h.Write([]byte(b.Source.String()))
+	h.Write([]byte(row.source.String()))
 	h.Write([]byte{0})
 	var ib [4]byte
-	ib[0] = byte(it.Index >> 24)
-	ib[1] = byte(it.Index >> 16)
-	ib[2] = byte(it.Index >> 8)
-	ib[3] = byte(it.Index)
+	ib[0] = byte(row.index >> 24)
+	ib[1] = byte(row.index >> 16)
+	ib[2] = byte(row.index >> 8)
+	ib[3] = byte(row.index)
 	h.Write(ib[:])
 	sum := h.Sum(nil)
 	if n <= 0 || n > len(sum)*2 {

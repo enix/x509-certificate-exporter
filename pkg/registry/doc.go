@@ -24,7 +24,8 @@
 // When two bundle items would map to the same metric series (same name +
 // labels), the registry resolves the conflict according to Config.Collision:
 // CollisionAuto adds a discriminator label only on the colliding rows,
-// CollisionAlways always adds the label, and CollisionNever deduplicates
-// by keeping the row with the smallest NotAfter and increments
-// x509_cert_collision_total.
+// CollisionAlways populates it on every row, and CollisionNever omits
+// it. In never mode the earliest NotAfter or NextUpdate wins, and
+// duplicate item errors share one gauge. The certificate collision
+// counters only count certificate rows.
 package registry

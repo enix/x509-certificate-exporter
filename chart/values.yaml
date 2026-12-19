@@ -694,6 +694,7 @@ hostPathsExporter:
   # type: array
   # items:
   #   type: [object, string]
+  #   additionalProperties: false
   #   required: [directory, extension]
   #   properties:
   #     directory: {type: string, minLength: 1}

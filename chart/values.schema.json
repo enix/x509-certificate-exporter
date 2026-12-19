@@ -368,6 +368,7 @@
         },
         "watchSpecificExtensionDirectories": {
           "items": {
+            "additionalProperties": false,
             "properties": {
               "directory": {
                 "minLength": 1,

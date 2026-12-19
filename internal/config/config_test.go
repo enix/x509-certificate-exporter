@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestDefaultsApplied(t *testing.T) {
@@ -14,6 +15,24 @@ func TestDefaultsApplied(t *testing.T) {
 	}
 	if c.Metrics.CollisionDiscriminator != "auto" {
 		t.Fail()
+	}
+}
+
+func TestFilePollIntervalOnlyAppliesToPolledSources(t *testing.T) {
+	c := Default()
+	c.Cache.FilePoll.Interval = 17 * time.Second
+	c.Sources = []Source{
+		{Kind: KindFile},
+		{Kind: KindKubeconfig},
+		{Kind: KindKubernetes},
+		{Kind: KindCABundle},
+		{Kind: KindCABundle, RefreshInterval: time.Hour},
+	}
+	mergeDefaults(&c)
+	for i, want := range []time.Duration{17 * time.Second, 17 * time.Second, 0, 0, time.Hour} {
+		if got := c.Sources[i].RefreshInterval; got != want {
+			t.Errorf("%s refresh interval = %v, want %v", c.Sources[i].Kind, got, want)
+		}
 	}
 }
 

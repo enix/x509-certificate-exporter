@@ -696,7 +696,7 @@ func buildKubeSource(ctx context.Context, s config.Source, ready func(bool), reg
 
 	return k8ssource.New(k8ssource.Options{
 		Name: s.Name, Client: cli, Namespace: ns,
-		ResyncEvery:            refreshOrDefault(s.RefreshInterval, 30*time.Minute),
+		ResyncEvery:            s.RefreshInterval,
 		ListPageSize:           s.ListPageSize,
 		SecretRules:            rules,
 		SecretSelector:         secretSelector,
@@ -742,7 +742,7 @@ func buildCABundleSource(s config.Source, ready func(bool), reg *registry.Regist
 			APIService:    cb.Resources.APIService,
 			CRDConversion: cb.Resources.CRDConversion,
 		},
-		ResyncEvery:   refreshOrDefault(s.RefreshInterval, 30*time.Minute),
+		ResyncEvery:   s.RefreshInterval,
 		IncludeNames:  nonWildcard(cb.Include),
 		ExcludeNames:  cb.Exclude,
 		LabelSelector: buildLabelSelector(cb.IncludeLabels, cb.ExcludeLabels),
@@ -787,13 +787,6 @@ func buildLabelSelector(include, exclude []string) string {
 		}
 	}
 	return strings.Join(parts, ",")
-}
-
-func refreshOrDefault(d, def time.Duration) time.Duration {
-	if d <= 0 {
-		return def
-	}
-	return d
 }
 
 func containsGlob(s string) bool {

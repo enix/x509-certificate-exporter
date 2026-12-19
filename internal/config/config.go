@@ -347,13 +347,9 @@ func mergeDefaults(c *Config) {
 			tr := true
 			s.FollowSymlinks = &tr
 		}
-		// RefreshInterval default applies only to poll-based sources (file,
-		// kubeconfig). For kubernetes sources the resync period is managed
-		// independently via buildKubeSource's own default (30m); applying
-		// cache.filePoll.interval there would force a full re-LIST of every
-		// Secret and ConfigMap at the poll cadence — far too aggressive on
-		// large clusters.
-		if s.RefreshInterval == 0 && s.Kind != KindKubernetes {
+		// Kubernetes watches and CA bundle informers have their own resync
+		// defaults. Only local pollers inherit cache.filePoll.interval.
+		if s.RefreshInterval == 0 && (s.Kind == KindFile || s.Kind == KindKubeconfig) {
 			s.RefreshInterval = c.Cache.FilePoll.Interval
 		}
 		if len(s.Formats) == 0 && s.Kind == KindFile {

@@ -69,6 +69,24 @@ func main() {
 	}
 }
 
+func loadConfig(cli CLI) (config.Config, error) {
+	cfg, path, err := config.FindAndLoad(cli.Config)
+	if err != nil {
+		// CLI-only mode is available when discovery found no config file.
+		if path != "" || !errors.Is(err, os.ErrNotExist) {
+			return config.Config{}, fmt.Errorf("load config: %w", err)
+		}
+		cfg = config.Default()
+	}
+	return config.ApplyCLI(cfg, config.CLIOverrides{
+		WatchFiles: cli.WatchFiles, WatchDirs: cli.WatchDirs,
+		WatchKubeconf: cli.WatchKubeconfs, WatchKubeSecrets: cli.WatchKubeSecrets,
+		Listen: cli.Listen, WebConfigFile: cli.WebConfigFile,
+		ProbeListen: cli.ProbeListen,
+		Debug:       cli.Debug, Profile: cli.Profile,
+	}), nil
+}
+
 func run() error {
 	var cli CLI
 	_ = kong.Parse(&cli,
@@ -81,21 +99,10 @@ func run() error {
 		return nil
 	}
 
-	cfg, _, err := config.FindAndLoad(cli.Config)
-	if err != nil && !errors.Is(err, os.ErrNotExist) {
-		return fmt.Errorf("load config: %w", err)
+	cfg, err := loadConfig(cli)
+	if err != nil {
+		return err
 	}
-	if errors.Is(err, os.ErrNotExist) {
-		// No YAML file: synthesize from CLI alone.
-		cfg = config.Default()
-	}
-	cfg = config.ApplyCLI(cfg, config.CLIOverrides{
-		WatchFiles: cli.WatchFiles, WatchDirs: cli.WatchDirs,
-		WatchKubeconf: cli.WatchKubeconfs, WatchKubeSecrets: cli.WatchKubeSecrets,
-		Listen: cli.Listen, WebConfigFile: cli.WebConfigFile,
-		ProbeListen: cli.ProbeListen,
-		Debug:       cli.Debug, Profile: cli.Profile,
-	})
 	if !config.HasSources(cfg) {
 		return config.ErrNoSources
 	}

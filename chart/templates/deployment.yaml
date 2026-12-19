@@ -108,7 +108,7 @@ spec:
         args:
         - --config=/etc/x509-certificate-exporter/config.yaml
         {{- range .Values.secretsExporter.extraArgs }}
-        - {{ . }}
+        - {{ . | quote }}
         {{- end }}
       {{- if not .Values.rbacProxy.enabled }}
         {{- $probePort := int (include "x509-certificate-exporter.probeListenPort" .) }}

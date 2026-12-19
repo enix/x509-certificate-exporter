@@ -1,0 +1,5 @@
+secretsExporter:
+  extraArgs:
+    - "--example=foo: bar"
+    - "false"
+    - "123"

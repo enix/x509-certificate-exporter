@@ -964,13 +964,22 @@ func (s *Source) onConfigMap(sink cert.Sink, obj any, deleted bool) {
 	}
 	var bundles []cert.Bundle
 	for _, rule := range s.opts.ConfigMapRules {
+		if rule.KeyRe == nil {
+			continue
+		}
+		parse := func(key string, data []byte) {
+			ref := s.refConfigMap(cm, key, rule.Parser.Format())
+			bundles = append(bundles, rule.Parser.Parse(data, ref, rule.ParseOpts))
+		}
 		for k, v := range cm.Data {
-			if rule.KeyRe == nil || !rule.KeyRe.MatchString(k) {
-				continue
+			if rule.KeyRe.MatchString(k) {
+				parse(k, []byte(v))
 			}
-			ref := s.refConfigMap(cm, k, rule.Parser.Format())
-			b := rule.Parser.Parse([]byte(v), ref, rule.ParseOpts)
-			bundles = append(bundles, b)
+		}
+		for k, v := range cm.BinaryData {
+			if rule.KeyRe.MatchString(k) {
+				parse(k, v)
+			}
 		}
 	}
 	s.reconcile(sink, id, bundles)

@@ -2,6 +2,7 @@ package k8s
 
 import (
 	"context"
+	encpem "encoding/pem"
 	"regexp"
 	"testing"
 
@@ -10,6 +11,7 @@ import (
 	"k8s.io/client-go/kubernetes/fake"
 
 	"github.com/enix/x509-certificate-exporter/v4/pkg/cert"
+	"github.com/enix/x509-certificate-exporter/v4/pkg/cert/der"
 	"github.com/enix/x509-certificate-exporter/v4/pkg/cert/pem"
 	"github.com/enix/x509-certificate-exporter/v4/pkg/registry"
 )
@@ -32,6 +34,34 @@ func TestDeleteExactObject(t *testing.T) {
 	src.onConfigMap(reg, &corev1.ConfigMap{ObjectMeta: meta}, true)
 	if got := reg.Stats().TotalItems; got != 4 {
 		t.Fatalf("after ConfigMap deletion: %d items, want 4", got)
+	}
+}
+
+func TestConfigMapBinaryData(t *testing.T) {
+	data := makeCertPEM(t)
+	block, _ := encpem.Decode(data)
+	cm := &corev1.ConfigMap{
+		ObjectMeta: metav1.ObjectMeta{Namespace: "ns", Name: "bundle"},
+		Data:       map[string]string{"a.crt": string(data)},
+		BinaryData: map[string][]byte{"b.der": block.Bytes, "ignored": block.Bytes},
+	}
+	src := New(Options{Name: "k", ConfigMapRules: []SecretTypeRule{
+		{KeyRe: regexp.MustCompile(`\.crt$`), Parser: pem.New()},
+		{KeyRe: regexp.MustCompile(`\.der$`), Parser: der.New()},
+	}}, nopLogger())
+	sink := &fakeSink{}
+	src.onConfigMap(sink, cm, false)
+	if len(sink.upsert) != 2 {
+		t.Fatalf("got %d bundles, want both matching keys", len(sink.upsert))
+	}
+	b := sink.upsert[1]
+	if b.Source.Key != "b.der" || b.Source.Format != cert.FormatDER || len(b.Items) != 1 {
+		t.Fatalf("expected a parsed DER certificate, got %+v", b)
+	}
+	delete(cm.BinaryData, "b.der")
+	src.onConfigMap(sink, cm, false)
+	if len(sink.delete) != 1 || sink.delete[0].Key != "b.der" {
+		t.Fatalf("expected withdrawal of b.der only, got %+v", sink.delete)
 	}
 }
 

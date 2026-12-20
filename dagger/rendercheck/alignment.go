@@ -19,7 +19,10 @@ type watchResource struct {
 	Metadata struct{ Name string }
 	Data     map[string]string
 	Spec     struct {
-		Template struct{ Spec watchPod }
+		Template struct {
+			Metadata struct{ Annotations map[string]string }
+			Spec     watchPod
+		}
 	}
 }
 

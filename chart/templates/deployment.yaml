@@ -41,7 +41,7 @@ spec:
         {{- . | toYaml | trim | nindent 8 }}
         {{- end }}
       annotations:
-        checksum/config: {{ include (print .Template.BasePath "/configmap.yaml") . | sha256sum }}
+        checksum/config: {{ include "x509-certificate-exporter.deploymentConfig" . | sha256sum }}
         {{- with .Values.podAnnotations }}
         {{- toYaml . | trim | nindent 8 }}
         {{- end }}

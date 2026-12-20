@@ -135,39 +135,47 @@ metadata:
   labels:
     {{- include "x509-certificate-exporter.labels" $ | nindent 4 }}
 data:
-  config.yaml: |
+  config.yaml: |{{ include "x509-certificate-exporter.daemonSetConfig" (dict "root" $ "name" $dsName "ds" $dsDef "paths" $paths) }}
+{{- end }}
+
+{{- /* Share this DaemonSet's mounted content with its rollout checksum. */}}
+{{- define "x509-certificate-exporter.daemonSetConfig" }}
+{{- $root := .root }}
+{{- $dsName := .name }}
+{{- $dsDef := .ds }}
+{{- $paths := .paths }}
     web:
-      enableStats: {{ $.Values.web.enableStats }}
+      enableStats: {{ $root.Values.web.enableStats }}
 
     server:
-      listen: {{ include "x509-certificate-exporter.listenAddress" $ | quote }}
-      {{- if or $.Values.webConfiguration $.Values.webConfigurationExistingSecret }}
+      listen: {{ include "x509-certificate-exporter.listenAddress" $root | quote }}
+      {{- if or $root.Values.webConfiguration $root.Values.webConfigurationExistingSecret }}
       webConfigFile: "/mnt/webconfig.yaml"
       {{- end }}
-      {{- $probePort := int (include "x509-certificate-exporter.probeListenPort" $) }}
+      {{- $probePort := int (include "x509-certificate-exporter.probeListenPort" $root) }}
       {{- if gt $probePort 0 }}
       probeListen: ":{{ $probePort }}"
       {{- end }}
 
     log:
-      level: {{ ternary "debug" "info" (dig "debugMode" $.Values.hostPathsExporter.debugMode $dsDef) }}
+      level: {{ ternary "debug" "info" (dig "debugMode" $root.Values.hostPathsExporter.debugMode $dsDef) }}
       format: text
 
     metrics:
-      exposeRelative: {{ $.Values.exposeRelativeMetrics | default false }}
-      exposePerCertError: {{ $.Values.exposePerCertificateErrorMetrics | default false }}
-      exposeNotBefore: {{ $.Values.exposeNotBeforeMetric }}
-      exposeExpired: {{ $.Values.exposeExpiredMetric }}
-      exposeDiagnostics: {{ $.Values.exposeDiagnosticMetrics }}
+      exposeRelative: {{ $root.Values.exposeRelativeMetrics | default false }}
+      exposePerCertError: {{ $root.Values.exposePerCertificateErrorMetrics | default false }}
+      exposeNotBefore: {{ $root.Values.exposeNotBeforeMetric }}
+      exposeExpired: {{ $root.Values.exposeExpiredMetric }}
+      exposeDiagnostics: {{ $root.Values.exposeDiagnosticMetrics }}
       trimPathComponents: 3
-      {{- if not (kindIs "invalid" $.Values.metricLabelsFilterList) }}
-      exposeSubjectFields: {{ $.Values.metricLabelsFilterList | toJson }}
-      exposeIssuerFields: {{ $.Values.metricLabelsFilterList | toJson }}
+      {{- if not (kindIs "invalid" $root.Values.metricLabelsFilterList) }}
+      exposeSubjectFields: {{ $root.Values.metricLabelsFilterList | toJson }}
+      exposeIssuerFields: {{ $root.Values.metricLabelsFilterList | toJson }}
       {{- end }}
 
     cache:
       filePoll:
-        {{- $interval := dig "refreshInterval" $.Values.hostPathsExporter.refreshInterval $dsDef }}
+        {{- $interval := dig "refreshInterval" $root.Values.hostPathsExporter.refreshInterval $dsDef }}
         {{- if not (or (kindIs "string" $interval) (kindIs "invalid" $interval)) }}
           {{- fail (printf "hostPathsExporter.daemonSets.%s.refreshInterval must be a duration string" $dsName) }}
         {{- end }}
@@ -185,9 +193,9 @@ data:
       {{- if or $paths.prefixes $paths.watchFiles }}
       - kind: file
         name: host-paths-{{ $dsName }}
-        followSymlinks: {{ not (dig "skipSymlinks" $.Values.hostPathsExporter.skipSymlinks $dsDef) }}
+        followSymlinks: {{ not (dig "skipSymlinks" $root.Values.hostPathsExporter.skipSymlinks $dsDef) }}
         paths:
-          {{- range $entry := dig "watchDirectories" $.Values.hostPathsExporter.watchDirectories $dsDef }}
+          {{- range $entry := dig "watchDirectories" $root.Values.hostPathsExporter.watchDirectories $dsDef }}
           {{- $cleaned := $entry | clean }}
           {{- $prefix := include "x509-certificate-exporter.watchDirStaticPrefix" $entry }}
           {{- $mountBase := printf "/mnt/watch/dir-%s/%s" ($prefix | sha1sum) $prefix | clean }}
@@ -197,7 +205,7 @@ data:
           - {{ printf "%s%s" $mountBase (trimPrefix $prefix $cleaned) | quote }}
           {{- end }}
           {{- end }}
-          {{- range dig "watchSpecificExtensionDirectories" $.Values.hostPathsExporter.watchSpecificExtensionDirectories $dsDef }}
+          {{- range dig "watchSpecificExtensionDirectories" $root.Values.hostPathsExporter.watchSpecificExtensionDirectories $dsDef }}
           - {{ printf "/mnt/watch/dir-%s/%s/*.%s" (.directory | clean | sha1sum) (.directory | clean) (.extension | clean) | clean | quote }}
           {{- end }}
           {{- range $paths.watchFiles }}

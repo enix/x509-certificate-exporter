@@ -10,6 +10,29 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
+// ConfigChecksums reads the rollout annotations on the Pod templates.
+func ConfigChecksums(rendered string) (map[string]string, error) {
+	sums := make(map[string]string)
+	decoder := yaml.NewDecoder(strings.NewReader(rendered))
+	for {
+		var doc watchResource
+		if err := decoder.Decode(&doc); errors.Is(err, io.EOF) {
+			return sums, nil
+		} else if err != nil {
+			return nil, err
+		}
+		if doc.Kind != "Deployment" && doc.Kind != "DaemonSet" {
+			continue
+		}
+		name := doc.Metadata.Name
+		sum := doc.Spec.Template.Metadata.Annotations["checksum/config"]
+		if sum == "" || sums[name] != "" {
+			return nil, fmt.Errorf("expected one checksum/config for %s %q", doc.Kind, name)
+		}
+		sums[name] = sum
+	}
+}
+
 // ValidateConfigFixture follows the workload's config volume to its
 // backing object. Other workloads may still legitimately use ConfigMaps.
 func ValidateConfigFixture(fixture, rendered string) error {

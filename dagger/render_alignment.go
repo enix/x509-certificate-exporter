@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 
@@ -62,6 +63,11 @@ func (m *X509Ce) TestHelmRender(ctx context.Context) (string, error) {
 		return posReport, err
 	}
 	fmt.Fprintf(&report, "all-watch-modes: %s", posReport)
+
+	if err := testConfigRollouts(ctx, base); err != nil {
+		return report.String(), fmt.Errorf("testing config rollouts: %w", err)
+	}
+	report.WriteString("config-rollouts: OK\n")
 
 	// Negative: every <name>.yaml under test/render/ with a paired
 	// <name>.expect.txt MUST cause `helm template` to fail, and each
@@ -171,6 +177,53 @@ func (m *X509Ce) TestHelmRender(ctx context.Context) (string, error) {
 	}
 	report.WriteString("prometheus-alerts: OK (promtool)\n")
 	return report.String(), nil
+}
+
+// Change settings that affect config.yaml without also changing volume mounts.
+// Only Pods that consume a changed config should receive a new checksum.
+func testConfigRollouts(ctx context.Context, helm *dagger.Container) error {
+	render := func(override string) (map[string]string, error) {
+		cmd := []string{"helm", "template", "release-name", "chart",
+			"--set", "fullnameOverride=sample",
+			"--set", "hostPathsExporter.daemonSets.east.watchFiles[0]=/etc/east.pem",
+			"--set", "hostPathsExporter.daemonSets.west.watchFiles[0]=/etc/west.pem",
+		}
+		if override != "" {
+			cmd = append(cmd, "--set", override)
+		}
+		manifest, err := helm.WithExec(cmd).Stdout(ctx)
+		if err != nil {
+			return nil, err
+		}
+		return rendercheck.ConfigChecksums(manifest)
+	}
+	before, err := render("")
+	if err != nil {
+		return err
+	}
+	workloads := []string{"sample", "sample-east", "sample-west"}
+	for _, tc := range []struct {
+		override string
+		changed  []string
+	}{
+		{"secretsExporter.refreshInterval=2h", []string{"sample"}},
+		{"hostPathsExporter.daemonSets.east.refreshInterval=10m", []string{"sample-east"}},
+		{"web.enableStats=false", workloads},
+	} {
+		after, err := render(tc.override)
+		if err != nil {
+			return fmt.Errorf("%s: %w", tc.override, err)
+		}
+		for _, name := range workloads {
+			if before[name] == "" || after[name] == "" {
+				return fmt.Errorf("%s: missing workload %q", tc.override, name)
+			}
+			if changed := before[name] != after[name]; changed != slices.Contains(tc.changed, name) {
+				return fmt.Errorf("%s: checksum/config changed for %q = %t, expected changes only for %v", tc.override, name, changed, tc.changed)
+			}
+		}
+	}
+	return nil
 }
 
 func renderPrometheusRules(ctx context.Context, helm *dagger.Container, args ...string) (string, error) {

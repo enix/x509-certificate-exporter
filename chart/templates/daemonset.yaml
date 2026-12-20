@@ -47,7 +47,7 @@ spec:
         {{- . | toYaml | trim | nindent 8 }}
         {{- end }}
       annotations:
-        checksum/config: {{ include (print $.Template.BasePath "/configmap.yaml") $ | sha256sum }}
+        checksum/config: {{ include "x509-certificate-exporter.daemonSetConfig" (dict "root" $ "name" $dsName "ds" $dsDef "paths" $paths) | sha256sum }}
         {{- with mustMerge (dig "podAnnotations" $.Values.hostPathsExporter.podAnnotations $dsDef) $.Values.podAnnotations }}
         {{- toYaml . | trim | nindent 8 }}
         {{- end }}

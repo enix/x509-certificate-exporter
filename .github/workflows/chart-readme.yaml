@@ -16,13 +16,20 @@ name: Chart docs
 on:
   push:
     branches: [main]
-    paths:
+    paths: &chart-doc-paths
+      - .github/workflows/chart-readme.yaml
+      - .github/actions/dagger/**
+      - dagger.json
+      - dagger/base.go
+      - dagger/helm.go
+      - dagger/main.go
+      - chart/Chart.yaml
+      - chart/README.md
       - chart/README.md.gotmpl
       - chart/values.yaml
+      - chart/values.schema.json
   pull_request:
-    paths:
-      - chart/README.md.gotmpl
-      - chart/values.yaml
+    paths: *chart-doc-paths
   workflow_call:
 
 # Read-only by default. The `regenerate` job overrides with
@@ -53,15 +60,17 @@ jobs:
           args: chart-schema export --path=chart/values.schema.json
       - name: Fail if chart docs are stale
         run: |
-          stale=()
-          git diff --quiet -- chart/README.md          || stale+=("chart/README.md")
-          git diff --quiet -- chart/values.schema.json || stale+=("chart/values.schema.json")
-          if [ ${#stale[@]} -gt 0 ]; then
-            for f in "${stale[@]}"; do
-              echo "::error file=$f::$f is out of date relative to chart/values.yaml. Run 'task doc:helm' locally and commit the result."
-            done
-            exit 1
-          fi
+          # A deleted output is untracked after regeneration. Include it
+          # in the comparison with the PR commit.
+          git add -- chart/README.md chart/values.schema.json
+          stale=0
+          for f in chart/README.md chart/values.schema.json; do
+            if ! git diff --cached --quiet -- "$f"; then
+              echo "::error file=$f::$f is out of date. Run 'task doc:helm' locally and commit the result."
+              stale=1
+            fi
+          done
+          exit "$stale"
 
   regenerate:
     name: Regenerate
@@ -81,12 +90,12 @@ jobs:
           args: chart-schema export --path=chart/values.schema.json
       - name: Commit regenerated chart docs if changed
         run: |
-          if git diff --quiet -- chart/README.md chart/values.schema.json; then
+          git add -- chart/README.md chart/values.schema.json
+          if git diff --cached --quiet -- chart/README.md chart/values.schema.json; then
             echo "No changes; nothing to commit."
             exit 0
           fi
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add chart/README.md chart/values.schema.json
-          git commit -m "docs(chart): regenerate README and schema from values.yaml"
+          git commit -m "docs(chart): regenerate README and schema"
           git push

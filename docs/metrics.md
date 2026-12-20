@@ -83,6 +83,17 @@ once per scan. If two mounts cover the same host path, the exporter uses
 the first matching local path for the read. Different paths containing
 identical certificates and different sources remain independent.
 
+With `followSymlinkDirs: true`, the walker matches the path through a
+directory link and keeps it in `filepath`. If `current` points to `v2`,
+then `/pki/**/*.pem` can report both `/pki/current/leaf.pem` and
+`/pki/v2/leaf.pem`. A link back to an ancestor ends that branch of the
+walk. Following directory links is off by default.
+
+For absolute symlink targets, the most specific `pathMappings` entry
+wins. A mapping from `/` to `/mnt/host` translates `/pki/ca.pem` to
+`/mnt/host/pki/ca.pem`. A mapping with `to: /` puts the entire local
+filesystem in scope for the walker's symlink target check.
+
 File patterns count Unicode code points. For example, `?.pem` and
 `[é].pem` match `é.pem`, while `??.pem` does not. Each invalid UTF-8 byte
 counts as one character. The exporter cleans redundant separators and

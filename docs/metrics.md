@@ -360,7 +360,8 @@ Seconds since `thisUpdate`. Pendant of
 A **source** is one configured input the exporter watches: a Kubernetes
 Secrets watcher, a kubeconfig path, a file glob on disk, etc. Each is
 identified by a `source_name` label (the `name` field in the YAML
-config) and a `source_kind` label.
+config) and a `source_kind` label. The health gauge uses the configured
+kind. Bundle counts and errors distinguish the resources listed below.
 
 | `source_kind` value | Origin |
 | --- | --- |
@@ -372,28 +373,33 @@ config) and a `source_kind` label.
 
 ### `x509_source_up`
 
-`1` once the source has produced its first sync (initial paginated
-LIST complete, watch streams established, files first scanned), `0`
-after a fatal error.
+This gauge starts at `0` for each configured source and returns to `0`
+when the source stops. Its labels are `source_name` and `source_kind`.
+The condition for a value of `1` depends on the source.
 
-- **Type**: gauge
-- **Labels**: `source_kind`, `source_name`
-- **Emitted from the moment the source's first readiness callback
-  fires.** During the cold-start window (typically sub-second for file
-  sources, a few seconds for Kubernetes sources paging through every
-  Secret/ConfigMap), the series is absent rather than `0` — Prometheus
-  alerting on `x509_source_up == 0` should pair with a `for: 30s` (or
-  similar) clause to tolerate this.
+| `source_kind` | When the gauge reads `1` |
+| --- | --- |
+| `file` | The last scan completed without errors walking paths or reading files. |
+| `kubeconfig` | The last scan could read and decode every kubeconfig and read its referenced certificate files. |
+| `kubernetes` | All configured Secret and ConfigMap watches are open after their respective LISTs. The gauge drops to `0` during relists and retries, then recovers when all watches reopen. |
+| `cabundle` | All configured informer caches have completed their initial sync and the source is running. Check `x509_kube_transport_errors_total` for subsequent watch failures. |
+
+An empty inventory can be healthy. A certificate parse error is reported
+through [source errors](#x509_source_errors_total) and leaves collection
+health unchanged. The `/readyz` endpoint tracks completion of the initial
+sync only. In particular, Kubernetes sources finish their initial LISTs
+before the WATCH requests need to succeed.
+
+Allow time for startup and normal watch reconnections when alerting.
+The chart's `SourceDown` rule uses `for: 5m` by default.
 
 ```promql
-# Sources currently down. Pair with Alertmanager's `for: 1m` to
-# tolerate the boot window without an extra PromQL clause; the
-# exporter does not expose `process_start_time_seconds`.
+# Sources currently down
 x509_source_up == 0
 
-# Same, expressed as "down for at least 60s straight" if you don't
-# control the alert's `for:` (e.g. you query from Grafana directly)
-min_over_time(x509_source_up[1m]) == 0
+# Sources with only zero samples in the last minute.
+# This includes new sources with less than a minute of samples.
+max_over_time(x509_source_up[1m]) == 0
 ```
 
 ### `x509_source_bundles`
@@ -800,10 +806,12 @@ response matching a reason below creates its counter. See the
 | --- | --- | --- | --- |
 | `file` | `file` | Files and directories on the exporter's filesystem | All metrics carrying `source_kind` |
 | `kubeconfig` | `kubeconfig` | One or more kubeconfig YAML documents | All metrics carrying `source_kind` |
-| `kube-secret` | `kubernetes` (Secret rules) | Kubernetes Secrets | All metrics carrying `source_kind` |
-| `kube-configmap` | `kubernetes` (ConfigMap rules) | Kubernetes ConfigMaps | All metrics carrying `source_kind` |
-| `kube-cabundle` | `cabundle` | Inline `caBundle` fields on admission, API-aggregation and CRD conversion webhook resources | All metrics carrying `source_kind` |
-| `kubernetes` | (none — synthetic) | Transport layer (client-go HTTP round-trips) | Only `x509_source_errors_total` (with `source_name="kube-api"`, see [transport-level reasons](#transport-level-kubernetes-api)) |
+| `kube-secret` | `kubernetes` (Secret rules) | Kubernetes Secrets | Bundle, error and collision metrics |
+| `kube-configmap` | `kubernetes` (ConfigMap rules) | Kubernetes ConfigMaps | Bundle, error and collision metrics |
+| `kube-cabundle` | `cabundle` | Inline `caBundle` fields on admission, API-aggregation and CRD conversion webhook resources | Bundle, error and collision metrics |
+| `kubernetes` | `kubernetes` | Secret and ConfigMap collection | `x509_source_up` |
+| `cabundle` | `cabundle` | CA bundle informer sync | `x509_source_up` |
+| `kubernetes` | (none — synthetic) | Transport layer (client-go HTTP round-trips) | `x509_source_errors_total` with `source_name="kube-api"` (see [transport-level reasons](#transport-level-kubernetes-api)) |
 
 ### Cardinality budget
 

@@ -35,6 +35,8 @@ type Options struct {
 	RefreshInterval time.Duration
 	FirstSyncDone   chan struct{}
 	OnReady         func(success bool)
+	// OnHealth reports kubeconfig and referenced-file access after every scan.
+	OnHealth func(up bool)
 }
 
 // Paths and kubeconfig names may contain arbitrary delimiters and UTF-8.
@@ -94,12 +96,14 @@ func (s *Source) Run(ctx context.Context, sink cert.Sink) error {
 
 func (s *Source) runOnce(ctx context.Context, sink cert.Sink, isFirst bool) {
 	seen := map[entryID]struct{}{}
-	allOK := true
+	configsOK, refsOK := true, true
 	for _, p := range s.opts.Paths {
 		if err := ctx.Err(); err != nil {
 			return
 		}
-		s.scan(p, sink, seen, &allOK)
+		valid, readable := s.scan(p, sink, seen)
+		configsOK = configsOK && valid
+		refsOK = refsOK && readable
 	}
 	// Delete anything that disappeared since last cycle.
 	s.mu.Lock()
@@ -111,9 +115,12 @@ func (s *Source) runOnce(ctx context.Context, sink cert.Sink, isFirst bool) {
 			sink.Delete(id.ref(s.opts.Name))
 		}
 	}
+	if s.opts.OnHealth != nil {
+		s.opts.OnHealth(configsOK && refsOK)
+	}
 	if isFirst {
 		if s.opts.OnReady != nil {
-			s.opts.OnReady(allOK)
+			s.opts.OnReady(configsOK)
 		}
 		if s.opts.FirstSyncDone != nil {
 			select {
@@ -147,7 +154,7 @@ type user struct {
 	CertPath string `yaml:"client-certificate"`
 }
 
-func (s *Source) scan(path string, sink cert.Sink, seen map[entryID]struct{}, allOK *bool) {
+func (s *Source) scan(path string, sink cert.Sink, seen map[entryID]struct{}) (validConfig, readableRefs bool) {
 	t0 := time.Now()
 	defer func() {
 		s.log.Debug("kubeconfig scanned",
@@ -155,7 +162,6 @@ func (s *Source) scan(path string, sink cert.Sink, seen map[entryID]struct{}, al
 	}()
 	data, err := readFile(path)
 	if err != nil {
-		*allOK = false
 		s.log.Warn("read kubeconfig", "path", path, "error", err)
 		id := entryID{path: path}
 		sink.Upsert(cert.Bundle{
@@ -163,28 +169,35 @@ func (s *Source) scan(path string, sink cert.Sink, seen map[entryID]struct{}, al
 			Errors: []cert.ItemError{{Index: -1, Reason: cert.ReasonReadFailed, Err: err}},
 		})
 		seen[id] = struct{}{}
-		return
+		return false, false
 	}
 	var doc kubeconfigDoc
 	if err := yaml.Unmarshal(data, &doc); err != nil {
-		*allOK = false
 		id := entryID{path: path}
 		sink.Upsert(cert.Bundle{
 			Source: id.ref(s.opts.Name),
 			Errors: []cert.ItemError{{Index: -1, Reason: cert.ReasonDecodeFailed, Err: err}},
 		})
 		seen[id] = struct{}{}
-		return
+		return false, false
 	}
+	readableRefs = true
 	for _, c := range doc.Clusters {
-		s.emit(entryID{path, "cluster", c.Name}, c.Cluster.CAData, c.Cluster.CAPath, sink, seen)
+		if !s.emit(entryID{path, "cluster", c.Name}, c.Cluster.CAData, c.Cluster.CAPath, sink, seen) {
+			readableRefs = false
+		}
 	}
 	for _, u := range doc.Users {
-		s.emit(entryID{path, "user", u.Name}, u.User.CertData, u.User.CertPath, sink, seen)
+		if !s.emit(entryID{path, "user", u.Name}, u.User.CertData, u.User.CertPath, sink, seen) {
+			readableRefs = false
+		}
 	}
+	return true, readableRefs
 }
 
-func (s *Source) emit(id entryID, b64Data, refPath string, sink cert.Sink, seen map[entryID]struct{}) {
+// emit returns false only for an unreadable referenced file. Errors in the
+// certificate data itself are reported against the individual entry.
+func (s *Source) emit(id entryID, b64Data, refPath string, sink cert.Sink, seen map[entryID]struct{}) bool {
 	var data []byte
 	var err error
 	var reason string
@@ -199,7 +212,7 @@ func (s *Source) emit(id entryID, b64Data, refPath string, sink cert.Sink, seen 
 		data, err = readFile(refPath)
 		reason = cert.ReasonReadFailed
 	default:
-		return
+		return true
 	}
 	seen[id] = struct{}{}
 	ref := id.ref(s.opts.Name)
@@ -208,9 +221,10 @@ func (s *Source) emit(id entryID, b64Data, refPath string, sink cert.Sink, seen 
 			Source: ref,
 			Errors: []cert.ItemError{{Index: -1, Reason: reason, Err: err}},
 		})
-		return
+		return reason != cert.ReasonReadFailed
 	}
 	sink.Upsert(parse.Bundle(sink, s.parser, data, ref, cert.ParseOptions{}))
+	return true
 }
 
 func readFile(p string) ([]byte, error) {

@@ -141,7 +141,7 @@ func New(cfg Config, logger *slog.Logger) *Registry {
 
 func (r *Registry) initSelfMetrics() {
 	r.sourceUp = prometheus.NewGaugeVec(prometheus.GaugeOpts{
-		Name: "x509_source_up", Help: "1 if the source has produced its first sync, 0 otherwise.",
+		Name: "x509_source_up", Help: "1 if the source is collecting successfully, 0 during startup, collection failure or shutdown.",
 	}, []string{"source_kind", "source_name"})
 	r.sourceErrors = prometheus.NewCounterVec(prometheus.CounterOpts{
 		Name: "x509_source_errors_total", Help: "Errors emitted by sources, by reason code.",

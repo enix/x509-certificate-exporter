@@ -200,28 +200,13 @@ func run() error {
 
 	for i := range cfg.Sources {
 		s := cfg.Sources[i]
-		// Wrap the readiness callback so each source flips its own
-		// x509_source_up gauge in addition to feeding the aggregator that
-		// drives the global /readyz endpoint.
-		reach := agg.Reach()
-		ready := func(success bool) {
-			reg.MarkSourceUp(s.Kind, s.Name, success)
-			reach(success)
-		}
-		src, err := buildSource(ctx, s, cfg, ready, reg, logger)
+		src, err := buildSource(ctx, s, cfg, agg.Reach(), reg, logger)
 		if err != nil {
 			return fmt.Errorf("source %q: %w", s.Name, err)
 		}
 		preInitSourceMetrics(reg, s)
 		logger.Debug("starting source", "source_name", s.Name, "source_kind", s.Kind)
-		go func() {
-			defer recoverPanic(reg, "source/"+s.Name, logger)
-			if err := src.Run(ctx, reg); err != nil && !errors.Is(err, context.Canceled) {
-				logger.Error("source exited with error", "source_name", s.Name, "source_kind", s.Kind, "error", err)
-			} else {
-				logger.Debug("source stopped", "source_name", s.Name, "source_kind", s.Kind, "reason", err)
-			}
-		}()
+		go runSource(ctx, s, src, reg, logger)
 	}
 
 	srv := server.Build(server.Options{
@@ -304,6 +289,16 @@ func run() error {
 	return nil
 }
 
+func runSource(ctx context.Context, s config.Source, src cert.Source, reg *registry.Registry, logger *slog.Logger) {
+	defer recoverPanic(reg, "source/"+s.Name, logger)
+	defer reg.MarkSourceUp(s.Kind, s.Name, false)
+	if err := src.Run(ctx, reg); err != nil && !errors.Is(err, context.Canceled) {
+		logger.Error("source exited with error", "source_name", s.Name, "source_kind", s.Kind, "error", err)
+	} else {
+		logger.Debug("source stopped", "source_name", s.Name, "source_kind", s.Kind, "reason", err)
+	}
+}
+
 func recoverPanic(r *registry.Registry, component string, logger *slog.Logger) {
 	if rv := recover(); rv != nil {
 		logger.Error("goroutine panic", "component", component, "panic", fmt.Sprint(rv))
@@ -331,6 +326,8 @@ func recoverPanic(r *registry.Registry, component string, logger *slog.Logger) {
 // watch (Secrets, ConfigMaps, and the namespace informer when label-
 // based namespace filters require it).
 func preInitSourceMetrics(reg *registry.Registry, s config.Source) {
+	// A stalled initial LIST must be visible to SourceDown.
+	reg.MarkSourceUp(s.Kind, s.Name, false)
 	switch s.Kind {
 	case config.KindKubernetes:
 		var resources []string
@@ -433,23 +430,32 @@ func exposedLabelsFromConfig(cfg config.Config) (secrets, configmaps, cabundles 
 }
 
 func buildSource(ctx context.Context, s config.Source, cfg config.Config, ready func(bool), reg *registry.Registry, logger *slog.Logger) (cert.Source, error) {
+	// Readiness is a one-shot latch. Health can change on each collection.
+	health := func(up bool) { reg.MarkSourceUp(s.Kind, s.Name, up) }
 	switch s.Kind {
 	case config.KindFile:
-		return buildFileSource(s, cfg, ready, logger)
+		return buildFileSource(s, cfg, ready, health, logger)
 	case config.KindKubeconfig:
 		return kcsource.New(kcsource.Options{
 			Name: s.Name, Paths: s.Paths,
-			RefreshInterval: s.RefreshInterval, OnReady: ready,
+			RefreshInterval: s.RefreshInterval, OnReady: ready, OnHealth: health,
 		}, logger), nil
 	case config.KindKubernetes:
 		return buildKubeSource(ctx, s, ready, reg, logger)
 	case config.KindCABundle:
-		return buildCABundleSource(s, ready, reg, logger)
+		// Shared informers report initial cache sync. Their subsequent
+		// watch failures are tracked by the transport error counters.
+		return buildCABundleSource(s, func(ok bool) {
+			health(ok)
+			if ready != nil {
+				ready(ok)
+			}
+		}, reg, logger)
 	}
 	return nil, fmt.Errorf("unknown kind %q", s.Kind)
 }
 
-func buildFileSource(s config.Source, cfg config.Config, ready func(bool), logger *slog.Logger) (cert.Source, error) {
+func buildFileSource(s config.Source, cfg config.Config, ready, health func(bool), logger *slog.Logger) (cert.Source, error) {
 	patterns := make([]fileglob.Pattern, 0, len(s.Paths))
 	for _, p := range s.Paths {
 		c, err := fileglob.Compile(p)
@@ -526,6 +532,7 @@ func buildFileSource(s config.Source, cfg config.Config, ready func(bool), logge
 		ParseOpts:       parseOpts,
 		PathMappings:    s.PathMappings,
 		OnReady:         ready,
+		OnHealth:        health,
 		Jitter:          0.25,
 	}, logger), nil
 }
@@ -718,6 +725,7 @@ func buildKubeSource(ctx context.Context, s config.Source, ready func(bool), reg
 		ExposedSecretLabels:    exposedSecretLabels,
 		ExposedConfigMapLabels: exposedCMLabels,
 		OnReady:                ready,
+		OnHealth:               func(up bool) { reg.MarkSourceUp(s.Kind, s.Name, up) },
 		Recorder:               reg,
 	}, logger), nil
 }

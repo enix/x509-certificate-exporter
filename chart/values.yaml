@@ -947,7 +947,7 @@ prometheusRules:
   # @schema
   # -- Severity for the SourceErrorsSustained alerting rule (critical band — warning condition has held for ≥30min)
   sourceErrorsSustainedSeverity: critical
-  # -- Should the SourceDown alerting rule be created to notify when a source fails its initial sync or stops reporting (`x509_source_up == 0`). A source that is down means every certificate it normally watches has stopped being checked — a silently expired cert is then possible.
+  # -- Alert when a source stays at `x509_source_up == 0` for five minutes, including a stalled startup or a failed collection. Some certificates may be missing or stale.
   alertOnSourceDown: true
   # @schema
   # enum: [info, warning, critical]

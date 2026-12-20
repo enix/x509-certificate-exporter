@@ -15,6 +15,7 @@ import (
 	"regexp"
 	"runtime"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -22,7 +23,9 @@ import (
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	kruntime "k8s.io/apimachinery/pkg/runtime"
+	"k8s.io/apimachinery/pkg/watch"
 	"k8s.io/client-go/kubernetes/fake"
+	k8stesting "k8s.io/client-go/testing"
 
 	"github.com/enix/x509-certificate-exporter/v4/pkg/cert"
 	"github.com/enix/x509-certificate-exporter/v4/pkg/cert/pem"
@@ -78,6 +81,62 @@ func waitFor(t *testing.T, cond func() bool, msg string) {
 	t.Fatalf("timeout waiting for: %s", msg)
 }
 
+func TestHealthRequiresEveryConfiguredWatch(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		client := fake.NewSimpleClientset()
+		var watchAttempts int
+		client.PrependWatchReactor("configmaps", func(k8stesting.Action) (bool, watch.Interface, error) {
+			watchAttempts++
+			if watchAttempts == 1 {
+				return true, nil, errors.New("watch unavailable")
+			}
+			return false, nil, nil
+		})
+		secrets := watch.NewRaceFreeFake()
+		client.PrependWatchReactor("secrets", func(k8stesting.Action) (bool, watch.Interface, error) {
+			if secrets.IsStopped() {
+				return false, nil, nil
+			}
+			return true, secrets, nil
+		})
+		var listAttempts int
+		client.PrependReactor("list", "secrets", func(k8stesting.Action) (bool, kruntime.Object, error) {
+			listAttempts++
+			if listAttempts == 2 {
+				return true, nil, errors.New("list unavailable")
+			}
+			return false, nil, nil
+		})
+		var up atomic.Bool
+		var readyCalls int
+		rules := []SecretTypeRule{{KeyRe: regexp.MustCompile("cert"), Parser: pem.New()}}
+		src := New(Options{
+			Name: "both", Client: client, SecretRules: rules, ConfigMapRules: rules,
+			OnReady:  func(bool) { readyCalls++ },
+			OnHealth: up.Store,
+		}, nopLogger())
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		go func() { _ = src.Run(ctx, &fakeSink{}) }()
+		check := func(stage string, want bool) {
+			t.Helper()
+			synctest.Wait()
+			if got := up.Load(); readyCalls != 1 || got != want {
+				t.Fatalf("%s: ready calls = %d, health = %t, want %t", stage, readyCalls, got, want)
+			}
+		}
+		check("first LISTs complete but ConfigMap WATCH failed", false)
+		time.Sleep(3 * time.Second) // InitialBackoff including jitter.
+		check("both watches established", true)
+		secrets.Stop()
+		check("Secret WATCH closed", false)
+		time.Sleep(3 * time.Second)
+		check("Secret relist failed", false)
+		time.Sleep(3 * time.Second)
+		check("Secret WATCH re-established", true)
+	})
+}
+
 func TestSecretsWatchEmits(t *testing.T) {
 	pemData := makeCertPEM(t)
 	sec := &corev1.Secret{
@@ -86,8 +145,10 @@ func TestSecretsWatchEmits(t *testing.T) {
 		Data:       map[string][]byte{"tls.crt": pemData, "tls.key": []byte("ignored")},
 	}
 	client := fake.NewSimpleClientset(sec)
+	var up atomic.Bool
 	src := New(Options{
 		Name: "kube", Client: client, ResyncEvery: 10 * time.Minute,
+		OnHealth: up.Store,
 		SecretRules: []SecretTypeRule{{
 			Type: "kubernetes.io/tls", KeyRe: regexp.MustCompile(`^tls\.crt$`), Parser: pem.New(),
 		}},
@@ -101,8 +162,8 @@ func TestSecretsWatchEmits(t *testing.T) {
 	waitFor(t, func() bool {
 		sink.mu.Lock()
 		defer sink.mu.Unlock()
-		return len(sink.upsert) >= 1
-	}, "secret upsert")
+		return len(sink.upsert) >= 1 && up.Load()
+	}, "secret upsert and active watch")
 
 	sink.mu.Lock()
 	b := sink.upsert[0]
@@ -274,8 +335,10 @@ func TestConfigMapsWatchEmits(t *testing.T) {
 		Data:       map[string]string{"ca.crt": pemData, "ignored": "x"},
 	}
 	client := fake.NewSimpleClientset(cm)
+	var up atomic.Bool
 	src := New(Options{
 		Name: "kube", Client: client, ResyncEvery: 10 * time.Minute,
+		OnHealth:       up.Store,
 		ConfigMapRules: []SecretTypeRule{{KeyRe: regexp.MustCompile(`\.crt$`), Parser: pem.New()}},
 	}, nopLogger())
 	sink := &fakeSink{}
@@ -285,8 +348,8 @@ func TestConfigMapsWatchEmits(t *testing.T) {
 	waitFor(t, func() bool {
 		sink.mu.Lock()
 		defer sink.mu.Unlock()
-		return len(sink.upsert) >= 1
-	}, "configmap upsert")
+		return len(sink.upsert) >= 1 && up.Load()
+	}, "configmap upsert and active watch")
 	sink.mu.Lock()
 	b := sink.upsert[0]
 	sink.mu.Unlock()

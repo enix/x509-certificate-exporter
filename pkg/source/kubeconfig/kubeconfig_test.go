@@ -14,6 +14,7 @@ import (
 	"math/big"
 	"os"
 	"path/filepath"
+	"slices"
 	"sync"
 	"testing"
 	"time"
@@ -62,6 +63,35 @@ func TestParseDuration(t *testing.T) {
 		src.emit(entryID{"config", "cluster", "valid"}, data, "", sink, seen)
 		src.emit(entryID{"config", "user", "invalid"}, "!", "", sink, seen)
 	})
+}
+
+func TestHealthTracksScansAndReferences(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "config")
+	var readyCalls int
+	var health []bool
+	src := New(Options{
+		Name: "kc", Paths: []string{path},
+		OnReady:  func(bool) { readyCalls++ },
+		OnHealth: func(up bool) { health = append(health, up) },
+	}, nopLogger())
+	sink := &fakeSink{}
+	src.runOnce(t.Context(), sink, true) // Missing kubeconfig.
+	write := func(name string, data []byte) {
+		t.Helper()
+		if err := os.WriteFile(name, data, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		src.runOnce(t.Context(), sink, false)
+	}
+	write(path, []byte("clusters: []\n"))
+	write(path, []byte("clusters: [\n"))
+	write(path, []byte("clusters:\n- name: c\n  cluster:\n    certificate-authority: ca.pem\n"))
+	write(filepath.Join(dir, "ca.pem"), []byte("bad certificate"))
+	write(filepath.Join(dir, "ca.pem"), makeCert(t, "ca"))
+	if readyCalls != 1 || !slices.Equal(health, []bool{false, true, false, false, true, true}) {
+		t.Fatalf("ready calls = %d, health = %v", readyCalls, health)
+	}
 }
 
 func TestKubeconfigEmbeddedData(t *testing.T) {

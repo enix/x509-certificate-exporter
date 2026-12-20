@@ -70,7 +70,7 @@ spec:
         {{- $extraLabels | nindent 0 }}
       annotations:
         summary: x509-certificate-exporter source is not reporting healthy
-        description: Source `{{ "{{" }} $labels.source_name {{ "}}" }}` (kind `{{ "{{" }} $labels.source_kind {{ "}}" }}`) failed its initial sync or has gone unhealthy. While this lasts, certificates it normally watches are not being checked — a silently expired cert is possible. Common causes are RBAC denials, persistent K8s API errors, or unreadable file paths.
+        description: Source `{{ "{{" }} $labels.source_name {{ "}}" }}` (kind `{{ "{{" }} $labels.source_kind {{ "}}" }}`) has not completed startup or is failing to collect. Some certificates may be missing or stale. Check file access and Kubernetes LIST and WATCH errors.
         {{- $extraAnnotations | nindent 0 }}
     {{- end }}
     {{- if .Values.prometheusRules.alertOnKubeTransportErrors }}

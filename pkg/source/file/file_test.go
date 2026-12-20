@@ -15,6 +15,7 @@ import (
 	"math/big"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -766,6 +767,38 @@ func (r *toggleReader) Read(p string) ([]byte, error) {
 		return nil, fs.ErrPermission
 	}
 	return os.ReadFile(p)
+}
+
+func TestHealthTracksReadsAcrossWalks(t *testing.T) {
+	p := filepath.Join(t.TempDir(), "cert.pem")
+	writePEM(t, p, "test")
+	reader := &toggleReader{fail: true}
+	var ready []bool
+	var health []bool
+	src := New(Options{
+		Name: "files", Patterns: []fileglob.Pattern{fileglob.MustCompile(p)},
+		Formats: []cert.FormatParser{pem.New()}, Reader: reader, SkipUnchanged: true,
+		OnReady:  func(ok bool) { ready = append(ready, ok) },
+		OnHealth: func(up bool) { health = append(health, up) },
+	}, nopLogger())
+	sink := &fakeSink{}
+	src.runOnce(t.Context(), sink, true)
+	reader.fail = false
+	src.runOnce(t.Context(), sink, false)
+	src.runOnce(t.Context(), sink, false) // Cache hit.
+	if err := os.WriteFile(p, []byte("bad certificate"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	src.runOnce(t.Context(), sink, false)
+	if !sink.upsert[len(sink.upsert)-1].HasFatalError() {
+		t.Fatal("expected a certificate parse error")
+	}
+	reader.fail = true
+	src.opts.SkipUnchanged = false
+	src.runOnce(t.Context(), sink, false)
+	if !slices.Equal(ready, []bool{true}) || !slices.Equal(health, []bool{false, true, true, true, false}) {
+		t.Fatalf("ready = %v, health = %v", ready, health)
+	}
 }
 
 // TestReadErrorBundleDeletedWithPath covers a path whose last read failed:

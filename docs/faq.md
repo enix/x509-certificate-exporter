@@ -33,11 +33,11 @@ consume them.
 
 ## How do I detect that the exporter has stopped seeing my certs?
 
-Three complementary signals; the chart's `PrometheusRule` ships
-defaults for all of them.
+Check these three signals. The chart includes alerts for source health
+and repeated errors. Use the bundle count to investigate inventory changes.
 
 ```promql
-# 1. The source itself is down (watch loop crash, fatal config error)
+# 1. The source is starting, reconnecting or failing to collect
 x509_source_up == 0
 
 # 2. The source produces errors (parse failures, API errors, missing files)
@@ -48,15 +48,14 @@ increase(x509_source_errors_total[15m]) > 0
 delta(x509_source_bundles[15m]) < 0
 ```
 
-The exporter never silently drops a bundle: any disappearance is
-attributed by `x509_source_bundles` going down **and**
-`x509_source_errors_total{reason="not_found"}` going up. If a bundle
-moves out of scope because a label changed, it shows in the bundle
-count delta but produces no error.
+The [source health gauge](metrics.md#x509_source_up) starts at zero.
+An initial scan or a Kubernetes watch reconnection can take time. The
+chart waits five minutes before firing `SourceDown`. The `/readyz`
+endpoint records completion of the initial sync and stays ready during
+later collection failures.
 
-Always pair `x509_source_up == 0` with a `for: ≥30s` in alerting rules
-— sources legitimately report `0` for the first few seconds after pod
-boot while the initial sync runs.
+An empty inventory can be healthy. For example, a label change can
+move a Secret out of scope and reduce the bundle count without an error.
 
 ## Does the exporter read or store private keys?
 

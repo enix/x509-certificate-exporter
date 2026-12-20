@@ -197,6 +197,10 @@ type Options struct {
 	FirstSyncDone chan struct{}
 	OnReady       func(success bool)
 
+	// OnHealth reports whether all configured Secret and ConfigMap watches
+	// are active. Calls are serialised across workers and should return promptly.
+	OnHealth func(up bool)
+
 	// Recorder receives transport-level error events (LIST/WATCH/
 	// namespace-informer). Nil keeps the source's behaviour identical to
 	// the unmetered path — only the logs surface the failure. Production
@@ -231,6 +235,10 @@ type Source struct {
 	// resource loop to consume the other loop's wake-up.
 	relistSecrets    chan struct{}
 	relistConfigMaps chan struct{}
+
+	healthMu           sync.Mutex
+	watchingSecrets    bool
+	watchingConfigMaps bool
 }
 
 func New(opts Options, logger *slog.Logger) *Source {
@@ -436,6 +444,24 @@ func (s *Source) signalReady(success bool) {
 	}
 }
 
+// Keep the readiness latch tied to initial LIST completion. A failed
+// WATCH can still leave a complete initial inventory available to scrape.
+func (s *Source) setWatching(kind string, active bool) {
+	if s.opts.OnHealth == nil {
+		return
+	}
+	s.healthMu.Lock()
+	defer s.healthMu.Unlock()
+	switch kind {
+	case cert.KindKubeSecret:
+		s.watchingSecrets = active
+	case cert.KindKubeConfigMap:
+		s.watchingConfigMaps = active
+	}
+	s.opts.OnHealth((len(s.opts.SecretRules) == 0 || s.watchingSecrets) &&
+		(len(s.opts.ConfigMapRules) == 0 || s.watchingConfigMaps))
+}
+
 // runSecretsDirect is the memory-safe replacement for the Secrets
 // SharedInformer. It loops:
 //
@@ -593,6 +619,8 @@ func (s *Source) watchSecretLoop(ctx context.Context, sink cert.Sink, rv string,
 		return true, true // failed to even open the stream — treat like a flap
 	}
 	defer watcher.Stop()
+	s.setWatching(cert.KindKubeSecret, true)
+	defer s.setWatching(cert.KindKubeSecret, false)
 	started := time.Now()
 	s.log.Debug("watching secrets", "resource_version", rv)
 
@@ -782,6 +810,8 @@ func (s *Source) watchConfigMapLoop(ctx context.Context, sink cert.Sink, rv stri
 		return true, true
 	}
 	defer watcher.Stop()
+	s.setWatching(cert.KindKubeConfigMap, true)
+	defer s.setWatching(cert.KindKubeConfigMap, false)
 	started := time.Now()
 	s.log.Debug("watching configmaps", "resource_version", rv)
 

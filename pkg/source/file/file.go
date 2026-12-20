@@ -71,6 +71,8 @@ type Options struct {
 	FirstSyncDone chan struct{}
 	// OnReady is invoked once the first sync completes (boolean = success).
 	OnReady func(success bool)
+	// OnHealth reports walk and read success after every scan.
+	OnHealth func(up bool)
 }
 
 // Source implements cert.Source.
@@ -187,7 +189,7 @@ func (s *Source) runOnce(ctx context.Context, sink cert.Sink, isFirst bool) {
 	results := fileglob.Walk(ctx, wopts)
 
 	seen := map[string]struct{}{}
-	walkOK := true
+	walkOK, readsOK := true, true
 	for r := range results {
 		if r.Err != nil {
 			walkOK = false
@@ -199,7 +201,9 @@ func (s *Source) runOnce(ctx context.Context, sink cert.Sink, isFirst bool) {
 		}
 		path := r.Entry.Path
 		seen[path] = struct{}{}
-		s.processEntry(ctx, sink, r.Entry)
+		if !s.processEntry(ctx, sink, r.Entry) {
+			readsOK = false
+		}
 	}
 
 	// Emit Delete for paths that disappeared since last walk.
@@ -220,6 +224,9 @@ func (s *Source) runOnce(ctx context.Context, sink cert.Sink, isFirst bool) {
 	s.log.Debug("walk completed",
 		"duration_ms", time.Since(start).Milliseconds(),
 		"seen", len(seen), "stale", len(stale))
+	if s.opts.OnHealth != nil {
+		s.opts.OnHealth(walkOK && readsOK)
+	}
 	if isFirst {
 		if s.opts.OnReady != nil {
 			s.opts.OnReady(walkOK)
@@ -234,7 +241,9 @@ func (s *Source) runOnce(ctx context.Context, sink cert.Sink, isFirst bool) {
 	}
 }
 
-func (s *Source) processEntry(ctx context.Context, sink cert.Sink, e fileglob.Entry) {
+// processEntry reports whether the entry could be read. An invalid
+// certificate is still a successful read and has its own error metrics.
+func (s *Source) processEntry(ctx context.Context, sink cert.Sink, e fileglob.Entry) bool {
 	path := e.Path
 	// The entry's own stamp catches a change to the watched path, including
 	// a swap of the watched link; the target's stamp catches a swap further
@@ -246,7 +255,7 @@ func (s *Source) processEntry(ctx context.Context, sink cert.Sink, e fileglob.En
 		ce, ok := s.cache[path]
 		s.mu.Unlock()
 		if ok && !ce.readFailed && ce.entry.equal(entry) && ce.target.equal(target) {
-			return
+			return true
 		}
 	}
 
@@ -264,7 +273,7 @@ func (s *Source) processEntry(ctx context.Context, sink cert.Sink, e fileglob.En
 		reason := classifyReadError(err)
 		s.log.Warn("read error", "path", path, "error", err)
 		s.publishFailure(sink, path, reason, err)
-		return
+		return false
 	}
 
 	// Try formats in order.
@@ -289,8 +298,9 @@ func (s *Source) processEntry(ctx context.Context, sink cert.Sink, e fileglob.En
 		s.cache[path] = cacheEntry{entry: entry, target: target, bundle: b}
 		s.mu.Unlock()
 		sink.Upsert(b)
-		return
+		break
 	}
+	return true
 }
 
 func (s *Source) publishFailure(sink cert.Sink, path, reason string, err error) {

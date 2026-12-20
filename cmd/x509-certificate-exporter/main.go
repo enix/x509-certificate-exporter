@@ -448,6 +448,17 @@ func buildSource(ctx context.Context, s config.Source, cfg config.Config, ready 
 	return nil, fmt.Errorf("unknown kind %q", s.Kind)
 }
 
+func staticPassphrase(literal, path string) (string, error) {
+	if path == "" {
+		return literal, nil
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return "", err
+	}
+	return trimNewline(string(data)), nil
+}
+
 func buildFileSource(s config.Source, cfg config.Config, ready, health func(bool), logger *slog.Logger) (cert.Source, error) {
 	patterns := make([]fileglob.Pattern, 0, len(s.Paths))
 	for _, p := range s.Paths {
@@ -467,39 +478,21 @@ func buildFileSource(s config.Source, cfg config.Config, ready, health func(bool
 	}
 	parsers := make([]cert.FormatParser, 0, len(s.Formats))
 	parseOpts := cert.ParseOptions{}
-	if s.Pkcs12 != nil {
-		if s.Pkcs12.Passphrase != "" {
-			parseOpts.Pkcs12Passphrase = s.Pkcs12.Passphrase
+	if p := s.Pkcs12; p != nil {
+		phrase, err := staticPassphrase(p.Passphrase, p.PassphraseFile)
+		if err != nil {
+			return nil, fmt.Errorf("read pkcs12 passphraseFile: %w", err)
 		}
-		if s.Pkcs12.PassphraseFile != "" {
-			data, err := os.ReadFile(s.Pkcs12.PassphraseFile)
-			if err != nil {
-				return nil, fmt.Errorf("read pkcs12 passphraseFile: %w", err)
-			}
-			parseOpts.Pkcs12Passphrase = trimNewline(string(data))
-		}
-		if s.Pkcs12.TryEmptyPassphrase != nil {
-			parseOpts.Pkcs12TryEmpty = *s.Pkcs12.TryEmptyPassphrase
-		} else {
-			parseOpts.Pkcs12TryEmpty = true
-		}
+		parseOpts.Pkcs12Passphrase = phrase
+		parseOpts.Pkcs12TryEmpty = p.TryEmptyPassphrase == nil || *p.TryEmptyPassphrase
 	}
-	if s.Jks != nil {
-		if s.Jks.Passphrase != "" {
-			parseOpts.JksPassphrase = s.Jks.Passphrase
+	if j := s.Jks; j != nil {
+		phrase, err := staticPassphrase(j.Passphrase, j.PassphraseFile)
+		if err != nil {
+			return nil, fmt.Errorf("read jks passphraseFile: %w", err)
 		}
-		if s.Jks.PassphraseFile != "" {
-			data, err := os.ReadFile(s.Jks.PassphraseFile)
-			if err != nil {
-				return nil, fmt.Errorf("read jks passphraseFile: %w", err)
-			}
-			parseOpts.JksPassphrase = trimNewline(string(data))
-		}
-		if s.Jks.TryEmptyPassphrase != nil {
-			parseOpts.JksTryEmpty = *s.Jks.TryEmptyPassphrase
-		} else {
-			parseOpts.JksTryEmpty = true
-		}
+		parseOpts.JksPassphrase = phrase
+		parseOpts.JksTryEmpty = j.TryEmptyPassphrase == nil || *j.TryEmptyPassphrase
 	}
 	for _, f := range s.Formats {
 		switch f {
@@ -530,6 +523,59 @@ func buildFileSource(s config.Source, cfg config.Config, ready, health func(bool
 	}, logger), nil
 }
 
+func buildSecretRules(secrets *config.SecretsCfg) ([]k8ssource.SecretTypeRule, error) {
+	if secrets == nil {
+		return nil, nil
+	}
+	var rules []k8ssource.SecretTypeRule
+	for i, t := range secrets.Types {
+		// Resolve static passphrases once per type, before expanding key patterns.
+		// Dynamic references are resolved per Secret and take precedence.
+		rule := k8ssource.SecretTypeRule{Type: t.Type}
+		var err error
+		switch t.Format {
+		case "", cert.FormatPEM:
+			rule.Parser = pemparser.New()
+		case cert.FormatDER:
+			rule.Parser = derparser.New()
+		case cert.FormatPKCS12:
+			rule.Parser = pkcs12parser.New()
+			if p := t.Pkcs12; p != nil && len(t.KeyPatterns) > 0 {
+				rule.PassphraseKey = p.PassphraseKey
+				rule.PassphraseSecretRef = (*k8ssource.PassphraseSecretRef)(p.PassphraseSecretRef)
+				rule.ParseOpts.Pkcs12TryEmpty = p.TryEmptyPassphrase == nil || *p.TryEmptyPassphrase
+				if p.PassphraseKey == "" && p.PassphraseSecretRef == nil {
+					rule.ParseOpts.Pkcs12Passphrase, err = staticPassphrase(p.Passphrase, p.PassphraseFile)
+				}
+			}
+		case cert.FormatJKS:
+			rule.Parser = jksparser.New()
+			if j := t.Jks; j != nil && len(t.KeyPatterns) > 0 {
+				rule.JksPassphraseKey = j.PassphraseKey
+				rule.JksPassphraseSecretRef = (*k8ssource.PassphraseSecretRef)(j.PassphraseSecretRef)
+				rule.ParseOpts.JksTryEmpty = j.TryEmptyPassphrase == nil || *j.TryEmptyPassphrase
+				if j.PassphraseKey == "" && j.PassphraseSecretRef == nil {
+					rule.ParseOpts.JksPassphrase, err = staticPassphrase(j.Passphrase, j.PassphraseFile)
+				}
+			}
+		default:
+			return nil, fmt.Errorf("secret type %q: unsupported format %q", t.Type, t.Format)
+		}
+		if err != nil {
+			return nil, fmt.Errorf("secrets.types[%d] (%q): read %s passphraseFile: %w", i, t.Type, t.Format, err)
+		}
+		for _, kp := range t.KeyPatterns {
+			re, err := regexp.Compile(kp)
+			if err != nil {
+				return nil, fmt.Errorf("secret type %q: bad keyPattern %q: %w", t.Type, kp, err)
+			}
+			rule.KeyRe = re
+			rules = append(rules, rule)
+		}
+	}
+	return rules, nil
+}
+
 func buildKubeSource(ctx context.Context, s config.Source, ready func(bool), reg *registry.Registry, logger *slog.Logger) (cert.Source, error) {
 	cfg, err := buildKubeClientConfig(s.Kubeconfig, logger)
 	if err != nil {
@@ -555,71 +601,9 @@ func buildKubeSource(ctx context.Context, s config.Source, ready func(bool), reg
 		logger.Info("kube-apiserver reachable", "version", ver.GitVersion)
 	}
 
-	rules := []k8ssource.SecretTypeRule{}
-	if s.Secrets != nil {
-		for _, t := range s.Secrets.Types {
-			format := t.Format
-			if format == "" {
-				format = cert.FormatPEM
-			}
-			var parser cert.FormatParser
-			switch format {
-			case cert.FormatPEM:
-				parser = pemparser.New()
-			case cert.FormatPKCS12:
-				parser = pkcs12parser.New()
-			case cert.FormatDER:
-				parser = derparser.New()
-			case cert.FormatJKS:
-				parser = jksparser.New()
-			default:
-				return nil, fmt.Errorf("secret type %q: unsupported format %q", t.Type, format)
-			}
-			for _, kp := range t.KeyPatterns {
-				re, err := regexp.Compile(kp)
-				if err != nil {
-					return nil, fmt.Errorf("secret type %q: bad keyPattern %q: %w", t.Type, kp, err)
-				}
-				rule := k8ssource.SecretTypeRule{
-					Type: t.Type, KeyRe: re, Parser: parser,
-				}
-				if t.Pkcs12 != nil {
-					if t.Pkcs12.PassphraseKey != "" {
-						rule.PassphraseKey = t.Pkcs12.PassphraseKey //gitleaks:allow // field name, not a secret value
-					}
-					if t.Pkcs12.PassphraseSecretRef != nil {
-						rule.PassphraseSecretRef = &k8ssource.PassphraseSecretRef{
-							Namespace: t.Pkcs12.PassphraseSecretRef.Namespace,
-							Name:      t.Pkcs12.PassphraseSecretRef.Name,
-							Key:       t.Pkcs12.PassphraseSecretRef.Key,
-						}
-					}
-					if t.Pkcs12.TryEmptyPassphrase != nil {
-						rule.ParseOpts.Pkcs12TryEmpty = *t.Pkcs12.TryEmptyPassphrase
-					} else {
-						rule.ParseOpts.Pkcs12TryEmpty = true
-					}
-				}
-				if t.Jks != nil {
-					if t.Jks.PassphraseKey != "" {
-						rule.JksPassphraseKey = t.Jks.PassphraseKey //gitleaks:allow // field name, not a secret value
-					}
-					if t.Jks.PassphraseSecretRef != nil {
-						rule.JksPassphraseSecretRef = &k8ssource.PassphraseSecretRef{
-							Namespace: t.Jks.PassphraseSecretRef.Namespace,
-							Name:      t.Jks.PassphraseSecretRef.Name,
-							Key:       t.Jks.PassphraseSecretRef.Key,
-						}
-					}
-					if t.Jks.TryEmptyPassphrase != nil {
-						rule.ParseOpts.JksTryEmpty = *t.Jks.TryEmptyPassphrase
-					} else {
-						rule.ParseOpts.JksTryEmpty = true
-					}
-				}
-				rules = append(rules, rule)
-			}
-		}
+	rules, err := buildSecretRules(s.Secrets)
+	if err != nil {
+		return nil, err
 	}
 	cmRules := []k8ssource.SecretTypeRule{}
 	if s.ConfigMaps != nil {

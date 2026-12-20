@@ -65,6 +65,15 @@ func TestCertificateAuxiliaryData(t *testing.T) {
 		{"invalid trust OID", "TRUSTED CERTIFICATE", []byte{0x30, 4, 0x30, 2, 0x06, 0}, false},
 		{"invalid alias", "TRUSTED CERTIFICATE", []byte{0x30, 3, 0x0c, 1, 0xff}, false},
 		{"invalid algorithm", "TRUSTED CERTIFICATE", []byte{0x30, 4, 0xa1, 2, 0x30, 0}, false},
+		{"nonempty NULL parameter", "TRUSTED CERTIFICATE", []byte{
+			0x30, 10, 0xa1, 8, 0x30, 6, 0x06, 1, 0x2a, 0x05, 1, 0,
+		}, false},
+		{"constructed NULL parameter", "TRUSTED CERTIFICATE", []byte{
+			0x30, 9, 0xa1, 7, 0x30, 5, 0x06, 1, 0x2a, 0x25, 0,
+		}, false},
+		{"OID parameter", "TRUSTED CERTIFICATE", []byte{
+			0x30, 10, 0xa1, 8, 0x30, 6, 0x06, 1, 0x2a, 0x06, 1, 0x2b,
+		}, true},
 		{"multiple algorithm parameters", "TRUSTED CERTIFICATE", []byte{
 			0x30, 11, 0xa1, 9, 0x30, 7, 0x06, 1, 0x2a, 0x05, 0, 0x05, 0,
 		}, false},

@@ -57,7 +57,16 @@ func validAux(input cryptobyte.String) bool {
 		if !other.ReadASN1(&algorithm, asn1.SEQUENCE) || !readOID(&algorithm) {
 			return false
 		}
-		if !algorithm.Empty() && (!algorithm.ReadAnyASN1(&params, nil) || !algorithm.Empty()) {
+		if algorithm.Empty() {
+			continue
+		}
+		var tag asn1.Tag
+		if !algorithm.ReadAnyASN1(&params, &tag) || !algorithm.Empty() {
+			return false
+		}
+		// Parameters depend on the algorithm, but DER NULL is always
+		// primitive with zero content octets.
+		if tag == asn1.NULL.Constructed() || (tag == asn1.NULL && !params.Empty()) {
 			return false
 		}
 	}

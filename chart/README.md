@@ -216,11 +216,11 @@ Distribution-specific starter values live in [`docs/examples/`][examples].
 
 ### Custom Resources for the Prometheus Operator
 
-When [prometheus-operator][po] is installed, the chart creates a
-`ServiceMonitor` (or `PodMonitor` if `podMonitor.create=true`) plus a
-`PrometheusRule`. Without the operator's CRDs, Helm fails to render
-them — disable with `prometheusServiceMonitor.create=false` and
-`prometheusRules.create=false`.
+With [prometheus-operator][po], the chart creates a `ServiceMonitor`
+and a `PrometheusRule` by default. To use a `PodMonitor`, set
+`prometheusPodMonitor.create=true` and disable the ServiceMonitor to
+avoid duplicate scrapes. Without the operator's CRDs, disable both
+monitors and set `prometheusRules.create=false`.
 
 The shipped alerts:
 
@@ -264,6 +264,30 @@ an existing Secret instead.
 The legacy `kube-rbac-proxy` sidecar (`rbacProxy.enabled`) is still
 available for clusters authenticating scrapes via TokenReview, but
 exporter-toolkit is the recommended path on new installs.
+
+With `rbacProxy.enabled=true`, both monitors use HTTPS. The chart sets
+`tlsConfig.serverName` to the Service DNS name and uses the generated
+Secret's `tls.crt` as the trust anchor. For a certificate supplied via
+`rbacProxy.tls.existingSecretName`, the scraper uses its system roots by
+default. Set the monitor's `tlsConfig.ca` for a private CA or override
+`tlsConfig.serverName` if the certificate uses a different DNS name.
+
+The ServiceMonitor uses the Prometheus service account's mounted token.
+For a PodMonitor behind the proxy, provide a Secret reference in the
+PodMonitor namespace. The token must grant access to `GET /metrics`.
+
+```yaml
+rbacProxy:
+  enabled: true
+prometheusServiceMonitor:
+  create: false
+prometheusPodMonitor:
+  create: true
+  authorization:
+    credentials:
+      name: metrics-reader
+      key: token
+```
 
 [web-config]: https://prometheus.io/docs/prometheus/latest/configuration/https/
 
@@ -385,7 +409,7 @@ exporter-toolkit is the recommended path on new installs.
 | hostPathsExporter.env | list | `[]` | Additional environment variables for containers |
 | hostPathsExporter.daemonSets | object | `{}` | [SEE README] Map to define one or many DaemonSets running hostPath exporters. Key is used as a name ; value is a map to override all default settings set by `hostPathsExporter.*`. |
 | podListenPort | int | `9793` | TCP port to expose Pods on (whether kube-rbac-proxy is enabled or not) |
-| probeListenPort | int | `0` | TCP port for a separate plain-HTTP server exposing only `/healthz` and `/readyz`, used as the kubelet probe target. `0` disables it; the chart auto-enables `8080` when the main `/metrics` port is auth-gated (`webConfiguration` set or `rbacProxy.enabled`), so kubelet probes can succeed without a TLS / mTLS / Bearer credential. Set explicitly to override the auto-default. |
+| probeListenPort | int | `0` | TCP port for a separate plain-HTTP server exposing only `/healthz` and `/readyz`, used as the kubelet probe target. `0` disables it; the chart auto-enables `8080` when the main `/metrics` port is auth-gated (`webConfiguration` set or `rbacProxy.enabled`), so kubelet probes can succeed without a TLS / mTLS / Bearer credential. Set explicitly to override the auto-default. This port, `podListenPort` and the proxy upstream port (when enabled) must be distinct. |
 | hostNetwork | bool | `false` | Enable hostNetwork mode. Useful when Prometheus is deployed outside of the Kubernetes cluster |
 | web.enableStats | bool | `true` | Expose internal cache statistics via HTML on the root endpoint (/) |
 | webConfiguration | string | `""` | HTTP server configuration for enabling TLS and authentication (password, mTLS) ; see [documentation at Exporter Toolkit](https://github.com/prometheus/exporter-toolkit/blob/master/docs/web-configuration.md) |
@@ -402,18 +426,19 @@ exporter-toolkit is the recommended path on new installs.
 | prometheusServiceMonitor.extraAnnotations | object | `{}` | Additional annotations to add to ServiceMonitor objects |
 | prometheusServiceMonitor.metricRelabelings | list | `[]` | Metric relabel config for the ServiceMonitor, see: https://github.com/prometheus-operator/prometheus-operator/blob/main/Documentation/api-reference/api.md#monitoring.coreos.com/v1.Endpoint |
 | prometheusServiceMonitor.relabelings | list | `[]` | Relabel config for the ServiceMonitor, see: https://github.com/prometheus-operator/prometheus-operator/blob/main/Documentation/api-reference/api.md#monitoring.coreos.com/v1.Endpoint |
-| prometheusServiceMonitor.scheme | string | `"http"` | Scheme config for the ServiceMonitor, see: https://github.com/prometheus-operator/prometheus-operator/blob/main/Documentation/api-reference/api.md#monitoring.coreos.com/v1.Endpoint |
+| prometheusServiceMonitor.scheme | string | `"http"` | Scrape scheme for the ServiceMonitor. The RBAC proxy always uses HTTPS. |
 | prometheusServiceMonitor.basicAuth | object | `{}` | BasicAuth credentials for the ServiceMonitor endpoint (Secret key selectors for `username` and `password`). Requires `scheme: https` (the chart refuses to render credentials over plaintext HTTP) and is mutually exclusive with `rbacProxy.enabled`, which authenticates scrapes with the Prometheus ServiceAccount bearer token — the chart refuses to render both. See: https://github.com/prometheus-operator/prometheus-operator/blob/main/Documentation/api-reference/api.md#monitoring.coreos.com/v1.BasicAuth |
-| prometheusServiceMonitor.tlsConfig | object | `{}` | Custom TLS configuration, see: https://github.com/prometheus-operator/prometheus-operator/blob/main/Documentation/api-reference/api.md#monitoring.coreos.com/v1.TLSConfig |
+| prometheusServiceMonitor.tlsConfig | object | `{}` | ServiceMonitor TLS settings. With the proxy the chart supplies the Service DNS name and trusts the generated certificate. Set `ca` for an external private CA. |
 | prometheusPodMonitor.create | bool | `false` | Should a PodMonitor object be installed to scrape this exporter. For prometheus-operator (kube-prometheus) users. |
 | prometheusPodMonitor.scrapeInterval | string | `"60s"` | Target scrape interval set in the PodMonitor |
 | prometheusPodMonitor.scrapeTimeout | string | `"30s"` | Target scrape timeout set in the PodMonitor |
 | prometheusPodMonitor.extraLabels | object | `{}` | Additional labels to add to PodMonitor objects |
 | prometheusPodMonitor.metricRelabelings | list | `[]` | Metric relabel config for the PodMonitor, see: https://github.com/prometheus-operator/prometheus-operator/blob/main/Documentation/api-reference/api.md#monitoring.coreos.com/v1.Endpoint |
 | prometheusPodMonitor.relabelings | list | `[]` | Relabel config for the PodMonitor, see: https://github.com/prometheus-operator/prometheus-operator/blob/main/Documentation/api-reference/api.md#monitoring.coreos.com/v1.Endpoint |
-| prometheusPodMonitor.scheme | string | `"http"` | Scheme config for the PodMonitor, see: https://github.com/prometheus-operator/prometheus-operator/blob/main/Documentation/api-reference/api.md#monitoring.coreos.com/v1.Endpoint |
+| prometheusPodMonitor.scheme | string | `"http"` | Scrape scheme for the PodMonitor. The RBAC proxy always uses HTTPS. |
+| prometheusPodMonitor.authorization | object | `{}` | Set `credentials.name` and `credentials.key` to reference a bearer token in a Secret in the PodMonitor namespace. Required with the RBAC proxy. Requires HTTPS and excludes `basicAuth`. |
 | prometheusPodMonitor.basicAuth | object | `{}` | BasicAuth credentials for the PodMonitor endpoint (Secret key selectors for `username` and `password`). Requires `scheme: https` (the chart refuses to render credentials over plaintext HTTP) and is mutually exclusive with `rbacProxy.enabled`, which authenticates scrapes with the Prometheus ServiceAccount bearer token — the chart refuses to render both. See: https://github.com/prometheus-operator/prometheus-operator/blob/main/Documentation/api-reference/api.md#monitoring.coreos.com/v1.BasicAuth |
-| prometheusPodMonitor.tlsConfig | object | `{}` | Custom TLS configuration, see: https://github.com/prometheus-operator/prometheus-operator/blob/main/Documentation/api-reference/api.md#monitoring.coreos.com/v1.TLSConfig |
+| prometheusPodMonitor.tlsConfig | object | `{}` | PodMonitor TLS settings. With the proxy the chart supplies the Service DNS name and trusts the generated certificate. Set `ca` for an external private CA. |
 | prometheusRules.create | bool | `true` | Should a PrometheusRule object be installed to alert on certificate expiration. For prometheus-operator (kube-prometheus) users. |
 | prometheusRules.rulePrefix | string | `""` | Prefix prepended to the alert rule names of PrometheusRule rules |
 | prometheusRules.extraLabels | object | `{}` | Additional labels to add to PrometheusRule objects |
@@ -462,7 +487,7 @@ exporter-toolkit is the recommended path on new installs.
 | rbac.hostPathsExporter.serviceAccountAnnotations | object | `{}` | Annotations added to the ServiceAccount for the hostPath exporters |
 | rbac.hostPathsExporter.clusterRoleAnnotations | object | `{}` | Annotations added to the ClusterRole for the hostPath exporters |
 | rbac.hostPathsExporter.clusterRoleBindingAnnotations | object | `{}` | Annotations added to the ClusterRoleBinding for the hostPath exporters |
-| rbacProxy.enabled | bool | `false` | Should kube-rbac-proxy be used to expose exporters |
+| rbacProxy.enabled | bool | `false` | Expose metrics through kube-rbac-proxy over HTTPS. The exporter keeps HTTP health probes on its separate listener. The proxy uses TCP probes on the metrics port with the same timing. |
 | rbacProxy.tls.existingSecretName | string | `""` | Pre-provisioned Secret carrying `tls.crt` + `tls.key` for the kube-rbac-proxy serving cert. When empty, the chart auto-generates a self-signed cert at install time and reuses it across upgrades via `lookup`. Set this to a cert-manager-managed Secret (or similar) for a cert with a real chain you can rotate independently. |
 | rbacProxy.image.registry | string | `"quay.io"` | kube-rbac-proxy image registry. Empty string opts out of the registry prefix and lets the CRI fall back to its configured default (typically docker.io). |
 | rbacProxy.image.repository | string | `"brancz/kube-rbac-proxy"` | kube-rbac-proxy image repository |

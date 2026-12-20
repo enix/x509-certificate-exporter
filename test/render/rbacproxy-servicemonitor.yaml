@@ -1,0 +1,7 @@
+fullnameOverride: sample
+namespaceOverride: observability
+rbacProxy:
+  enabled: true
+prometheusServiceMonitor:
+  tlsConfig:
+    minVersion: TLS12

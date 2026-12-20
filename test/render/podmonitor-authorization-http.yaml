@@ -1,0 +1,6 @@
+prometheusPodMonitor:
+  create: true
+  authorization:
+    credentials:
+      name: metrics-reader
+      key: token

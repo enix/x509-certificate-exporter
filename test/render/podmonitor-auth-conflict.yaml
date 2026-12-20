@@ -1,0 +1,8 @@
+prometheusPodMonitor:
+  create: true
+  scheme: https
+  basicAuth:
+    username: {name: auth, key: username}
+    password: {name: auth, key: password}
+  authorization:
+    credentials: {name: metrics-reader, key: token}

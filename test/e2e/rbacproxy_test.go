@@ -20,6 +20,7 @@ package e2e
 import (
 	"context"
 	"crypto/tls"
+	"crypto/x509"
 	"fmt"
 	"net"
 	"net/http"
@@ -31,6 +32,7 @@ import (
 	"time"
 
 	authv1 "k8s.io/api/authentication/v1"
+	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/client-go/kubernetes"
 	"k8s.io/client-go/tools/clientcmd"
@@ -39,6 +41,7 @@ import (
 const (
 	defaultRbacproxyURL     = "https://127.0.0.1:19896/metrics"
 	rbacproxyNamespace      = "x509ce-rbacproxy"
+	rbacproxyService        = "x509ce-rbacproxy-x509-certificate-exporter"
 	rbacproxyAuthorizedSA   = "e2e-scraper-authorized"
 	rbacproxyUnauthorizedSA = "e2e-scraper-unauthorized"
 	// Chart defaults: `rbacProxy.upstreamListenPort`, and the probe port
@@ -92,18 +95,28 @@ func requestToken(t *testing.T, cs *kubernetes.Clientset, ns, sa string) string 
 	return got.Status.Token
 }
 
-// newRbacproxyClient configures InsecureSkipVerify because kube-rbac-proxy
-// generates a self-signed serving cert at startup — we don't have a
-// principled way to learn it from outside the pod, and the e2e cluster
-// is a sandbox. The cert verification path is exercised by the secauth
-// test instead.
-func newRbacproxyClient() *http.Client {
+// Match the monitors' trust anchor and Service DNS name even though
+// the e2e client reaches the proxy through a localhost port-forward.
+func newRbacproxyClient(t *testing.T, cs *kubernetes.Clientset) *http.Client {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	const secretName = rbacproxyService + "-rbac-proxy-tls"
+	secret, err := cs.CoreV1().Secrets(rbacproxyNamespace).Get(ctx, secretName, metav1.GetOptions{})
+	if err != nil {
+		t.Fatalf("get proxy TLS Secret %s: %v", secretName, err)
+	}
+	roots := x509.NewCertPool()
+	if !roots.AppendCertsFromPEM(secret.Data[corev1.TLSCertKey]) {
+		t.Fatalf("no valid certificate in %s/%s", secretName, corev1.TLSCertKey)
+	}
 	return &http.Client{
 		Timeout: 10 * time.Second,
 		Transport: &http.Transport{
 			TLSClientConfig: &tls.Config{
-				InsecureSkipVerify: true, //nolint:gosec // sandbox e2e, see comment
-				MinVersion:         tls.VersionTLS12,
+				RootCAs:    roots,
+				ServerName: rbacproxyService + "." + rbacproxyNamespace + ".svc",
+				MinVersion: tls.VersionTLS12,
 			},
 		},
 	}
@@ -131,7 +144,7 @@ func TestRbacproxy(t *testing.T) {
 	cs := k8sClient(t)
 	authorizedToken := requestToken(t, cs, rbacproxyNamespace, rbacproxyAuthorizedSA)
 	unauthorizedToken := requestToken(t, cs, rbacproxyNamespace, rbacproxyUnauthorizedSA)
-	client := newRbacproxyClient()
+	client := newRbacproxyClient(t, cs)
 
 	t.Run("Authorized", func(t *testing.T) {
 		// Same converge-then-assert pattern as secauth: the exporter

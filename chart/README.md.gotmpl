@@ -216,11 +216,11 @@ Distribution-specific starter values live in [`docs/examples/`][examples].
 
 ### Custom Resources for the Prometheus Operator
 
-When [prometheus-operator][po] is installed, the chart creates a
-`ServiceMonitor` (or `PodMonitor` if `podMonitor.create=true`) plus a
-`PrometheusRule`. Without the operator's CRDs, Helm fails to render
-them — disable with `prometheusServiceMonitor.create=false` and
-`prometheusRules.create=false`.
+With [prometheus-operator][po], the chart creates a `ServiceMonitor`
+and a `PrometheusRule` by default. To use a `PodMonitor`, set
+`prometheusPodMonitor.create=true` and disable the ServiceMonitor to
+avoid duplicate scrapes. Without the operator's CRDs, disable both
+monitors and set `prometheusRules.create=false`.
 
 The shipped alerts:
 
@@ -264,6 +264,30 @@ an existing Secret instead.
 The legacy `kube-rbac-proxy` sidecar (`rbacProxy.enabled`) is still
 available for clusters authenticating scrapes via TokenReview, but
 exporter-toolkit is the recommended path on new installs.
+
+With `rbacProxy.enabled=true`, both monitors use HTTPS. The chart sets
+`tlsConfig.serverName` to the Service DNS name and uses the generated
+Secret's `tls.crt` as the trust anchor. For a certificate supplied via
+`rbacProxy.tls.existingSecretName`, the scraper uses its system roots by
+default. Set the monitor's `tlsConfig.ca` for a private CA or override
+`tlsConfig.serverName` if the certificate uses a different DNS name.
+
+The ServiceMonitor uses the Prometheus service account's mounted token.
+For a PodMonitor behind the proxy, provide a Secret reference in the
+PodMonitor namespace. The token must grant access to `GET /metrics`.
+
+```yaml
+rbacProxy:
+  enabled: true
+prometheusServiceMonitor:
+  create: false
+prometheusPodMonitor:
+  create: true
+  authorization:
+    credentials:
+      name: metrics-reader
+      key: token
+```
 
 [web-config]: https://prometheus.io/docs/prometheus/latest/configuration/https/
 

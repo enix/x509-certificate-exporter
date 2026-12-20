@@ -1,0 +1,9 @@
+kind: PodMonitor
+scheme: https
+serverName: sample.default.svc
+key: tls.crt
+name: sample-rbac-proxy-tls
+authorization:
+type: Bearer
+name: metrics-reader
+key: token

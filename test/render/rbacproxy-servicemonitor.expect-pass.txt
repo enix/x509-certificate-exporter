@@ -1,0 +1,7 @@
+kind: ServiceMonitor
+scheme: https
+bearerTokenFile: /var/run/secrets/kubernetes.io/serviceaccount/token
+serverName: sample.observability.svc
+key: tls.crt
+name: sample-rbac-proxy-tls
+minVersion: TLS12

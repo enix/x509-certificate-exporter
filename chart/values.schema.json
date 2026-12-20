@@ -574,6 +574,31 @@
     "prometheusPodMonitor": {
       "additionalProperties": false,
       "properties": {
+        "authorization": {
+          "additionalProperties": false,
+          "properties": {
+            "credentials": {
+              "additionalProperties": false,
+              "properties": {
+                "key": {
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "name": {
+                  "minLength": 1,
+                  "type": "string"
+                }
+              },
+              "required": [
+                "name",
+                "key"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [],
+          "type": "object"
+        },
         "basicAuth": {
           "additionalProperties": true,
           "required": [],

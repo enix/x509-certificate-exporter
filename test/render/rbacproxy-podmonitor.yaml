@@ -1,0 +1,11 @@
+fullnameOverride: sample
+rbacProxy:
+  enabled: true
+prometheusServiceMonitor:
+  create: false
+prometheusPodMonitor:
+  create: true
+  authorization:
+    credentials:
+      name: metrics-reader
+      key: token

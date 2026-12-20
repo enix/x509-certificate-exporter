@@ -17,22 +17,31 @@ spec:
   - port: metrics
     interval: {{ .Values.prometheusPodMonitor.scrapeInterval }}
     scrapeTimeout: {{ .Values.prometheusPodMonitor.scrapeTimeout }}
-    {{- if .Values.rbacProxy.enabled }}
-    bearerTokenFile: /var/run/secrets/kubernetes.io/serviceaccount/token
-    {{- end }}
-    scheme: {{ .Values.prometheusPodMonitor.scheme }}
+    {{- include "x509-certificate-exporter.monitorTLS" (dict "root" . "monitor" .Values.prometheusPodMonitor) | nindent 4 }}
     {{- if and .Values.rbacProxy.enabled .Values.prometheusPodMonitor.basicAuth }}
     {{- fail "prometheusPodMonitor.basicAuth cannot be combined with rbacProxy.enabled: kube-rbac-proxy authenticates scrapes with the Prometheus ServiceAccount bearer token, and a monitor endpoint must define a single authentication method" }}
     {{- end }}
     {{- if and .Values.prometheusPodMonitor.basicAuth (ne .Values.prometheusPodMonitor.scheme "https") }}
     {{- fail "prometheusPodMonitor.basicAuth requires scheme: https — scraping with credentials over plaintext HTTP would transmit them in cleartext" }}
     {{- end }}
+    {{- $credentials := (default dict .Values.prometheusPodMonitor.authorization).credentials }}
+    {{- if and .Values.rbacProxy.enabled (not $credentials) }}
+    {{- fail "prometheusPodMonitor.authorization.credentials must reference a Secret by name and key when rbacProxy.enabled is true" }}
+    {{- end }}
+    {{- with $credentials }}
+    {{- if $.Values.prometheusPodMonitor.basicAuth }}
+    {{- fail "prometheusPodMonitor.authorization cannot be combined with prometheusPodMonitor.basicAuth" }}
+    {{- end }}
+    {{- if not (or $.Values.rbacProxy.enabled (eq $.Values.prometheusPodMonitor.scheme "https")) }}
+    {{- fail "prometheusPodMonitor.authorization requires scheme: https" }}
+    {{- end }}
+    authorization:
+      type: Bearer
+      credentials:
+        {{- toYaml . | nindent 8 }}
+    {{- end }}
     {{- with .Values.prometheusPodMonitor.basicAuth }}
     basicAuth:
-    {{- . | toYaml | nindent 6 }}
-    {{- end }}
-    {{- with .Values.prometheusPodMonitor.tlsConfig }}
-    tlsConfig:
     {{- . | toYaml | nindent 6 }}
     {{- end }}
     {{- with .Values.prometheusPodMonitor.metricRelabelings }}

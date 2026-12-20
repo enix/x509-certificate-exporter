@@ -1,0 +1,5 @@
+scheme: https
+serverName: exporter.example.org
+name: custom-ca
+key: ca.pem
+secretName: "serving-cert"

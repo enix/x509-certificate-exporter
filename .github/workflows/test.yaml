@@ -74,6 +74,7 @@ jobs:
               - '.goreleaser.yaml'
               - 'Taskfile.yml'
               - 'flake.nix'
+              - 'flake.lock'
               - 'dagger.json'
               - 'renovate.json5'
               - '.github/workflows/test.yaml'
@@ -175,12 +176,16 @@ jobs:
       always() &&
       (github.event_name != 'pull_request' || needs.changes.outputs.scripts == 'true')
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
-      - run: python3 -B -m unittest discover -s scripts/tests -v
+      # Use the dev shell's go-task so wrapper tests also run on PRs
+      # that only change scripts and never start an E2E cluster.
+      - uses: DeterminateSystems/nix-installer-action@3138316df39ed29be04236d7ffc686fa525866aa # v23
+      - uses: DeterminateSystems/magic-nix-cache-action@84c0677f58dcedf3b91f8223ce36a9ea5b3c84b7 # v15
+      - run: nix develop --command task test:scripts
 
   fuzz:
     name: Fuzz smoke
@@ -272,6 +277,4 @@ jobs:
       # tracks both refs via the `# vXX` comment.
       - uses: DeterminateSystems/nix-installer-action@3138316df39ed29be04236d7ffc686fa525866aa # v23
       - uses: DeterminateSystems/magic-nix-cache-action@84c0677f58dcedf3b91f8223ce36a9ea5b3c84b7 # v15
-      # Exercise the Taskfile wiring with go-task available, including
-      # cleanup on a simulated failure, before starting the real cluster.
-      - run: nix develop --command task test:scripts test:e2e
+      - run: nix develop --command task test:e2e

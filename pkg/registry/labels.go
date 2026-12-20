@@ -25,14 +25,16 @@ type LabelOptions struct {
 // fieldsAll is the canonical order of subject/issuer fields used in labels.
 var fieldsAll = []string{"C", "ST", "L", "O", "OU", "CN"}
 
-// dnFields returns the subset of fieldsAll requested. Empty in -> all.
-func dnFields(in []string) []string {
+// dnFields accepts bare DN fields and full metric labels. Only strip the
+// matching prefix so the chart can pass one filter list to both groups.
+func dnFields(in []string, prefix string) []string {
 	if len(in) == 0 {
 		return fieldsAll
 	}
 	want := map[string]struct{}{}
 	for _, s := range in {
-		want[strings.ToUpper(strings.TrimSpace(s))] = struct{}{}
+		field := strings.ToUpper(strings.TrimSpace(s))
+		want[strings.TrimPrefix(field, prefix)] = struct{}{}
 	}
 	out := make([]string, 0, len(want))
 	for _, f := range fieldsAll {
@@ -281,8 +283,8 @@ func (s *schema) addExposedLabels(prefix string, keys []string) []string {
 // newSchema builds the unified label schema with a deterministic order.
 func newSchema(cfg Config) *schema {
 	s := &schema{
-		issFields:     dnFields(cfg.IssuerFields),
-		subFields:     dnFields(cfg.SubjectFields),
+		issFields:     dnFields(cfg.IssuerFields, "ISSUER_"),
+		subFields:     dnFields(cfg.SubjectFields, "SUBJECT_"),
 		idxSourceName: -1,
 	}
 	add := func(n string) int {

@@ -943,12 +943,40 @@ func TestTrimPath(t *testing.T) {
 }
 
 func TestDnFields(t *testing.T) {
-	got := dnFields([]string{"cn", "o", "extra"})
+	got := dnFields([]string{"cn", "o", "extra"}, "SUBJECT_")
 	if !equalSlices(got, []string{"O", "CN"}) {
 		t.Fatalf("got %v", got)
 	}
-	if !equalSlices(dnFields(nil), fieldsAll) {
+	if !equalSlices(dnFields(nil, "ISSUER_"), fieldsAll) {
 		t.Fatal("nil should expand to all")
+	}
+}
+
+func TestChartMetricLabelsFilterList(t *testing.T) {
+	// The chart passes the same list to both subject and issuer fields.
+	for _, tt := range []struct {
+		name   string
+		fields []string
+		want   []string
+	}{
+		{"subject only", []string{"filepath", "secret_namespace", "secret_name", "subject_CN"}, []string{"subject_CN"}},
+		{"issuer only", []string{"issuer_CN"}, []string{"issuer_CN"}},
+		{"mixed", []string{"subject_CN", "issuer_O", "OU"}, []string{"issuer_O", "issuer_OU", "subject_OU", "subject_CN"}},
+		{"bare and prefixed", []string{"cn", "subject_CN", " ISSUER_cn "}, []string{"issuer_CN", "subject_CN"}},
+		{"location only", []string{"filepath"}, nil},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			s := newSchema(Config{SubjectFields: tt.fields, IssuerFields: tt.fields})
+			var got []string
+			for _, name := range s.names {
+				if strings.HasPrefix(name, "subject_") || strings.HasPrefix(name, "issuer_") {
+					got = append(got, name)
+				}
+			}
+			if !slices.Equal(got, tt.want) || !slices.Contains(s.names, "filepath") || !slices.Contains(s.names, "serial_number") {
+				t.Fatalf("labels %v, want DN fields %v and location and serial labels", s.names, tt.want)
+			}
+		})
 	}
 }
 

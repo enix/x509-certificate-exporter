@@ -135,7 +135,12 @@ exposeDiagnosticMetrics: false
 # type: [array, 'null']
 # items: {type: string}
 # @schema
-# -- (list) Restrict metric labels to this list if set. **Warning** : use with caution as reducing cardinality may yield metrics collisions and force the exporter to ignore certificates. This will also degrade the usability of the Grafana dashboard. This list should always include at least `filepath`, `secret_namespace` and `secret_name`. Also `subject_CN` is highly recommended for when a file contains multiple certificates.
+# -- (list) Select subject and issuer fields on certificate and CRL metrics.
+# Use full labels such as `subject_CN` and `issuer_O`, or a bare field such as
+# `CN` to select it for both. Null or an empty list keeps all fields. A list
+# containing only location labels omits all subject and issuer fields.
+# Identity and location labels remain available. Filtering can affect
+# collision handling and the issuer panels in Grafana.
 metricLabelsFilterList: null
 
 grafana:

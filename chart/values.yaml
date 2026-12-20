@@ -717,7 +717,7 @@ hostPathsExporter:
   # type: array
   # items: {type: string}
   # @schema
-  # -- [SEE README] List of Kubeconf file paths of the host to scan for embedded certificates to export metrics about
+  # -- [SEE README] Host kubeconfig paths to scan for embedded certificates and referenced PEM files. The chart mounts each kubeconfig's parent directory.
   watchKubeconfFiles: []
 
   # @schema

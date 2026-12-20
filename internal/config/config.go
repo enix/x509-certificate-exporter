@@ -111,12 +111,9 @@ type Source struct {
 	Pkcs12            *Pkcs12       `yaml:"pkcs12,omitempty"`
 	Jks               *Jks          `yaml:"jks,omitempty"`
 
-	// PathMappings declares foreign↔local path-prefix translations applied
-	// when resolving symlinks (and the scope within which their targets must
-	// remain). Used by the Helm chart's DaemonSet templates to inform the
-	// exporter of the host↔volumeMount mapping; a non-empty list also turns
-	// on containment, rejecting symlinks that escape any declared scope with
-	// reason "out_of_scope_symlink".
+	// PathMappings translates host paths to local mounts. File sources
+	// use it to identify overlapping paths and to scope symlink targets.
+	// Kubeconfig sources use it to resolve certificate file references.
 	PathMappings []fileglob.PathMapping `yaml:"pathMappings,omitempty"`
 
 	// kubernetes-only

@@ -78,6 +78,23 @@ directory components from `filepath` — handy on hostPath-style
 deployments where every path starts with the same `/mnt/watch/...`
 prefix.
 
+Within a single `file` source, overlapping patterns collect each path
+once per scan. If two mounts cover the same host path, the exporter uses
+the first matching local path for the read. Different paths containing
+identical certificates and different sources remain independent.
+
+File patterns count Unicode code points. For example, `?.pem` and
+`[é].pem` match `é.pem`, while `??.pem` does not. Each invalid UTF-8 byte
+counts as one character. The exporter cleans redundant separators and
+`.` and `..` components in the static directory prefix before matching.
+
+With `sources[].pathMappings`, a `kubeconfig` source reads certificate
+references within its mapped directories. Absolute host paths use the
+longest matching directory prefix. A reference outside these directories
+produces `read_failed` and sets `x509_source_up` to 0. With no mappings,
+the exporter reads paths directly, relative to the kubeconfig for
+relative references.
+
 ### Label values and UTF-8
 
 Prometheus requires valid UTF-8. A file name on Unix can contain arbitrary
@@ -775,16 +792,17 @@ metrics provider with the synthetic `source_kind="kubernetes"`,
 
 | Reason | Emitted by | Cause |
 | --- | --- | --- |
-| `bad_pem` | any source running the PEM parser (file, kubeconfig, kube-secret with `format: pem`, kube-configmap) | PEM block present but malformed |
-| `no_certificate_found` | same | The bundle decoded successfully but contained no `CERTIFICATE` block |
+| `bad_pem` | PEM parser | Malformed certificate envelope or certificate data. Later valid blocks are still exported |
+| `bad_crl` | PEM parser | Malformed `X509 CRL` envelope or revocation list data |
+| `no_certificate_found` | PEM, DER, PKCS#12 or JKS parser | No certificate or CRL found, including PEM files containing only keys and valid empty truststores |
 | `bad_pkcs12` | any source running the PKCS#12 parser (file with `formats: [pkcs12]`, kube-secret / kube-configmap with `format: pkcs12`) | PKCS#12 archive malformed or uses an unsupported algorithm |
 | `bad_jks` | any source running the JKS parser (file with `formats: [jks]`, kube-secret / kube-configmap with `format: jks`) | JKS / JCEKS archive malformed or magic bytes not recognised |
 | `bad_passphrase` | PKCS#12 or JKS parser | Archive structurally valid but the configured passphrase was wrong |
-| `read_failed` | `file`, `kubeconfig` | Generic I/O error opening or reading a file |
-| `permission_denied` | `file` | EACCES on a watched path |
-| `not_found` | `file` | Path disappeared between announcement and read |
-| `broken_symlink` | `file` | Symlink target is missing or unreachable |
-| `walk_error` | `file` | Filesystem traversal under a `watchDirectories` entry failed |
+| `read_failed` | `file`, `kubeconfig` | File read failed, including an unreadable certificate referenced by a kubeconfig |
+| `permission_denied` | `file` | Permission denied while listing a directory, accessing a file or resolving a symlink |
+| `not_found` | `file` | A path was missing during traversal or disappeared before the read |
+| `broken_symlink` | `file` | Symlink target is missing or unreachable for a reason other than permissions |
+| `walk_error` | `file` | Other filesystem traversal failure |
 | `decode_failed` | `kubeconfig` | Base64 decoding of an embedded `(client-)?certificate-data` field failed |
 
 #### Transport-level (Kubernetes API)

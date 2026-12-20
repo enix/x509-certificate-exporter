@@ -378,6 +378,49 @@ func TestWalkExcludesSegmentBoundary(t *testing.T) {
 	}
 }
 
+func TestWalkExcludedStaticDirectories(t *testing.T) {
+	fsys := &fakeFS{tree: fstest.MapFS{
+		"pki/archive/old.pem":     {},
+		"pki/archive/sub/old.pem": {},
+		"pki/active/new.pem":      {},
+	}}
+	for _, exclude := range []string{"/pki/archive", "/pki/arch*"} {
+		entries, errs := collect(Walk(t.Context(), Options{
+			Includes: compileMany(t, "/pki/**/*.pem", "/pki/archive/*.pem", "/pki/archive/sub/old.pem", "/pki/archive/missing/*.pem"),
+			Excludes: compileMany(t, exclude), FS: fsys,
+		}))
+		if len(errs) != 0 || len(entries) != 1 || entries[0].Path != "/pki/active/new.pem" {
+			t.Errorf("exclude %q: entries=%v errors=%v", exclude, entries, errs)
+		}
+	}
+}
+
+func TestWalkIgnoresIrrelevantErrors(t *testing.T) {
+	for _, tc := range []struct {
+		name, pattern string
+		files, dirs   bool
+	}{
+		{"unrelated link", "/pki/leaf.pem", true, false},
+		{"skipped link", "/pki/*", false, false},
+		{"recursive files only", "/pki/**/*.pem", true, false},
+		{"no more segments", "/pki/*", false, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			fsys := &fakeFS{
+				tree:    fstest.MapFS{"pki/leaf.pem": {}, "pki/old.link": {}},
+				symlink: map[string]string{"/pki/old.link": "missing"},
+			}
+			entries, errs := collect(Walk(t.Context(), Options{
+				Includes: compileMany(t, tc.pattern), FS: fsys,
+				FollowSymlinks: tc.files, FollowSymlinkDirs: tc.dirs,
+			}))
+			if len(errs) != 0 || len(entries) != 1 || entries[0].Path != "/pki/leaf.pem" {
+				t.Fatalf("entries=%v errors=%v", entries, errs)
+			}
+		})
+	}
+}
+
 func TestWalkSymlinkFile(t *testing.T) {
 	tree := fstest.MapFS{
 		"real/x.pem": {Data: []byte("x")},

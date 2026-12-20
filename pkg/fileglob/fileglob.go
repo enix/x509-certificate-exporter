@@ -504,6 +504,11 @@ func Walk(ctx context.Context, opts Options) <-chan Result {
 			emit = uniqueResults(mounts, emit)
 		}
 		for _, pref := range prefixes {
+			// A narrower include can start below a directory that a
+			// recursive walk would have pruned before reaching this point.
+			if excludedPrefix(opts.Excludes, pref) {
+				continue
+			}
 			if mounts.initErr != nil {
 				emit(walkFailure(pref, mounts.initErr, false))
 				continue
@@ -619,20 +624,10 @@ func (w *walker) descend(ctx context.Context, dir walkNode, ancestors []walkNode
 		default:
 		}
 		full := path.Join(dir.watched, e.Name())
-		if w.excluded(full) {
+		if excluded(w.opts.Excludes, full) {
 			continue
 		}
-		local := full
-		if dir.local != dir.watched {
-			local = path.Join(dir.local, e.Name())
-		}
-		info, err := w.fsys.Lstat(local)
-		if err != nil {
-			w.emit(walkFailure(full, err, false))
-			continue
-		}
-		// Determine whether this entry can match any include (file or dir).
-		// We classify per-include and act accordingly.
+		// Ignore unrelated siblings even if they disappear or fail to stat.
 		var fileMatchedPattern *Pattern
 		canDescend := false
 		for i := range w.includes {
@@ -646,11 +641,25 @@ func (w *walker) descend(ctx context.Context, dir walkNode, ancestors []walkNode
 			}
 		}
 
+		if fileMatchedPattern == nil && !canDescend {
+			continue
+		}
+		local := full
+		if dir.local != dir.watched {
+			local = path.Join(dir.local, e.Name())
+		}
+		info, err := w.fsys.Lstat(local)
+		if err != nil {
+			w.emit(walkFailure(full, err, false))
+			continue
+		}
 		child := walkNode{watched: full, local: local, info: info}
 		mode := info.Mode()
 		switch {
 		case mode&os.ModeSymlink != 0:
-			w.handleSymlink(ctx, child, fileMatchedPattern, canDescend, ancestors)
+			if (fileMatchedPattern != nil && w.opts.FollowSymlinks) || (canDescend && w.opts.FollowSymlinkDirs) {
+				w.handleSymlink(ctx, child, fileMatchedPattern, canDescend, ancestors)
+			}
 		case mode.IsDir():
 			if canDescend {
 				w.descend(ctx, child, ancestors)
@@ -723,8 +732,7 @@ func splitNonEmpty(s string) []string {
 	return strings.Split(s, "/")
 }
 
-// matchTail reports a full match and whether the walker should keep the
-// path as a possible prefix (including an exact match).
+// matchTail reports a full match and whether a descendant can still match.
 func matchTail(segs []segment, parts []string) (leaf bool, descend bool) {
 	si, pi := 0, 0
 	star, end := -1, 0
@@ -746,16 +754,30 @@ func matchTail(segs []segment, parts []string) (leaf bool, descend bool) {
 			return false, false
 		}
 	}
-	// The path is a viable prefix. Only trailing ** segments can match
-	// without consuming another component.
+	// A previous ** can absorb more components even after a full match.
+	// Without one, an exact match ends the walk at this depth.
+	descend = star >= 0 || si < len(segs)
 	for si < len(segs) && segs[si].kind == segDoublestar {
 		si++
 	}
-	return si == len(segs), true
+	return si == len(segs), descend
 }
 
-func (w *walker) excluded(full string) bool {
-	for _, p := range w.opts.Excludes {
+func excludedPrefix(excludes []Pattern, dir string) bool {
+	if len(excludes) == 0 {
+		return false
+	}
+	for dir != "." && dir != "/" {
+		if excluded(excludes, dir) {
+			return true
+		}
+		dir = path.Dir(dir)
+	}
+	return false
+}
+
+func excluded(excludes []Pattern, full string) bool {
+	for _, p := range excludes {
 		if p.Match(full) {
 			return true
 		}

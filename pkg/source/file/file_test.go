@@ -65,6 +65,51 @@ func writePEM(t *testing.T, path string, cn string) {
 	}
 }
 
+func TestHealthIgnoresUnwatchedLinks(t *testing.T) {
+	dir := t.TempDir()
+	writePEM(t, filepath.Join(dir, "leaf.pem"), "active")
+	if err := os.Symlink("missing", filepath.Join(dir, "old.link")); err != nil {
+		t.Fatal(err)
+	}
+	var health []bool
+	src := New(Options{
+		Name: "test", Patterns: []fileglob.Pattern{fileglob.MustCompile(filepath.Join(dir, "*.pem"))},
+		Formats: []cert.FormatParser{pem.New()}, FollowSymlinks: true,
+		OnHealth: func(up bool) { health = append(health, up) },
+	}, nopLogger())
+	sink := &fakeSink{}
+	src.runOnce(t.Context(), sink, true)
+	if err := os.Rename(filepath.Join(dir, "old.link"), filepath.Join(dir, "old.pem")); err != nil {
+		t.Fatal(err)
+	}
+	src.runOnce(t.Context(), sink, false)
+	src.opts.FollowSymlinks = false
+	src.runOnce(t.Context(), sink, false)
+	if !slices.Equal(health, []bool{true, false, true}) {
+		t.Fatalf("health = %v, want healthy, failed, healthy", health)
+	}
+}
+
+func TestCancelledWalkKeepsLastInventory(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "a.pem")
+	writePEM(t, path, "a")
+	var health []bool
+	src := New(Options{
+		Name: "test", Patterns: []fileglob.Pattern{fileglob.MustCompile(path)},
+		Formats:  []cert.FormatParser{pem.New()},
+		OnHealth: func(up bool) { health = append(health, up) },
+	}, nopLogger())
+	sink := &fakeSink{}
+	src.runOnce(t.Context(), sink, true)
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	src.runOnce(ctx, sink, false)
+	if len(sink.upsert) != 1 || len(sink.delete) != 0 || !slices.Equal(health, []bool{true}) {
+		t.Fatalf("upserts=%d deletes=%v health=%v", len(sink.upsert), sink.delete, health)
+	}
+}
+
 func TestRunOnceDiscoversAndDeletes(t *testing.T) {
 	dir := t.TempDir()
 	a := filepath.Join(dir, "a.pem")

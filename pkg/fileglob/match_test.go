@@ -12,7 +12,8 @@ func TestMatchRecursiveSegments(t *testing.T) {
 	}{
 		{"/pki/*/tls/**/leaf.pem", "/pki/team", false, true},
 		{"/pki/*/tls/**/leaf.pem", "/pki/team/other", false, false},
-		{"/pki/*/*.pem", "/pki/team/leaf.pem", true, true},
+		{"/pki/*/*.pem", "/pki/team/leaf.pem", true, false},
+		{"/pki/**/*.pem", "/pki/team/leaf.pem", true, true},
 		{"/pki/*/*.pem", "/pki/team/leaf.pem/other", false, false},
 		{"/pki/**/tls/**", "/pki/tls", true, true},
 		{"/pki/**/tls/**/ca.pem", "/pki/tls/ca.pem", true, true},

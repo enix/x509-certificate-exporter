@@ -208,6 +208,11 @@ func (s *Source) runOnce(ctx context.Context, sink cert.Sink, isFirst bool) {
 		}
 	}
 
+	// A cancelled walk closes its results early. Missing entries in that
+	// partial inventory are not deletions or a successful sync.
+	if ctx.Err() != nil {
+		return
+	}
 	// Emit Delete for paths that disappeared since last walk.
 	s.mu.Lock()
 	var stale []cert.SourceRef

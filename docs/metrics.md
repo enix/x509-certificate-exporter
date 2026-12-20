@@ -100,6 +100,10 @@ File patterns count Unicode code points. For example, `?.pem` and
 `[é].pem` match `é.pem`, while `??.pem` does not. Each invalid UTF-8 byte
 counts as one character. The exporter cleans redundant separators and
 `.` and `..` components in the static directory prefix before matching.
+An `excludePaths` rule matching a directory excludes its entire subtree,
+even when another include starts inside that directory. A broken symlink
+only affects the scan if the name matches a followed file or could lead
+to a match through a followed directory.
 
 With `sources[].pathMappings`, a `kubeconfig` source reads certificate
 references within its mapped directories. Absolute host paths use the

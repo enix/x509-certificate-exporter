@@ -272,9 +272,8 @@ func matchSegment(seg segment, name string) bool {
 // Keep byte offsets for literal comparisons, advancing wildcards by whole
 // characters even when backtracking.
 func matchGlob(parts []segPart, s string) bool {
-	type frame struct{ pi, si int }
-	var stack []frame
 	pi, si := 0, 0
+	star, end := -1, 0
 	for {
 		if pi == len(parts) {
 			if si == len(s) {
@@ -297,22 +296,19 @@ func matchGlob(parts []segPart, s string) bool {
 					continue
 				}
 			case 100: // *
-				// push a backtrack frame: try matching '*' with one more
-				// char on next failure.
-				if _, n := nextChar(s[si:]); n > 0 {
-					stack = append(stack, frame{pi: pi, si: si + n})
-				}
+				// As in matchTail, the latest star can absorb any
+				// extra characters the earlier stars could take.
+				star, end = pi, si
 				pi++
 				continue
 			}
 		}
-		// failure: pop a backtrack frame
-		if len(stack) == 0 {
+		if star < 0 || end == len(s) {
 			return false
 		}
-		top := stack[len(stack)-1]
-		stack = stack[:len(stack)-1]
-		pi, si = top.pi, top.si
+		_, n := nextChar(s[end:])
+		end += n
+		pi, si = star+1, end
 	}
 }
 

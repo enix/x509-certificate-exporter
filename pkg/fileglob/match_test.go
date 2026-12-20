@@ -47,3 +47,11 @@ func TestMatchManyRecursiveSegments(t *testing.T) {
 		}
 	}
 }
+
+func TestMatchManyStarsWithinSegment(t *testing.T) {
+	p := MustCompile("/pki/" + strings.Repeat("*é", 16) + "*[ab]?.pem")
+	prefix := "/pki/" + strings.Repeat("é", 32)
+	if !p.Match(prefix+"a界.pem") || p.Match(prefix+"c界.pem") {
+		t.Fatal("expected a matching character class followed by one code point")
+	}
+}

@@ -189,7 +189,7 @@ func (r *Registry) initSelfMetrics() {
 	}
 	if r.cfg.Pkcs12InUse {
 		r.pkcs12PassphraseFailures = prometheus.NewCounterVec(prometheus.CounterOpts{
-			Name: "x509_pkcs12_passphrase_failures_total", Help: "PKCS#12 decoding attempts failed because of a wrong passphrase.",
+			Name: "x509_pkcs12_passphrase_failures_total", Help: "PKCS#12 passphrase failures due to missing, incorrect or unsupported passphrases.",
 		}, []string{"source_name"})
 	}
 	if r.cfg.JksInUse {

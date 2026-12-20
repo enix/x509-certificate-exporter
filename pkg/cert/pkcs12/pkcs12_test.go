@@ -7,6 +7,8 @@ import (
 	"crypto/x509"
 	"crypto/x509/pkix"
 	"math/big"
+	"os"
+	"strings"
 	"testing"
 	"time"
 
@@ -123,6 +125,40 @@ func TestParseEmptyTrustStore(t *testing.T) {
 	}
 }
 
+// OpenSSL 4 generated these truststores from the same public certificate.
+//
+//	openssl req -new -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 \
+//	  -noenc -subj '/CN=x509-synthetic-test' -keyout /dev/null -out public.pem
+//	openssl pkcs12 -export -in public.pem -nokeys -jdktrust anyExtendedKeyUsage \
+//	  -passout 'pass:fixture-é' -out testdata/openssl-bmp.p12
+//	openssl pkcs12 -export -in public.pem -nokeys -jdktrust anyExtendedKeyUsage \
+//	  -passout 'pass:fixture-é-😀' -out testdata/openssl-supplementary.p12
+func TestOpenSSLUnicodePassphrase(t *testing.T) {
+	data, err := os.ReadFile("testdata/openssl-bmp.p12")
+	if err != nil {
+		t.Fatal(err)
+	}
+	b := New().Parse(data, cert.SourceRef{}, cert.ParseOptions{Pkcs12Passphrase: "fixture-é"})
+	if len(b.Errors) != 0 || len(b.Items) != 1 || b.Items[0].Cert.Subject.CommonName != "x509-synthetic-test" {
+		t.Fatalf("want one certificate with a BMP passphrase, got %d items and %v", len(b.Items), b.Errors)
+	}
+
+	data, err = os.ReadFile("testdata/openssl-supplementary.p12")
+	if err != nil {
+		t.Fatal(err)
+	}
+	const pass = "fixture-é-😀"
+	for _, tryEmpty := range []bool{false, true} {
+		b = New().Parse(data, cert.SourceRef{}, cert.ParseOptions{Pkcs12Passphrase: pass, Pkcs12TryEmpty: tryEmpty})
+		if len(b.Items) != 0 || len(b.Errors) != 1 || !b.HasFatalError() || b.Errors[0].Reason != cert.ReasonBadPassphrase {
+			t.Fatalf("tryEmpty=%t: want bad_passphrase, got %d items and %v", tryEmpty, len(b.Items), b.Errors)
+		}
+		if msg := b.Errors[0].Err.Error(); !strings.Contains(msg, "UCS-2") || strings.Contains(msg, pass) {
+			t.Fatal("expected an encoding error without the passphrase")
+		}
+	}
+}
+
 func TestParseTryEmpty(t *testing.T) {
 	caKey, caCert := genCA(t, "rootCA")
 	leafKey, leafCert := genLeaf(t, "leaf", caKey, caCert)
@@ -131,12 +167,11 @@ func TestParseTryEmpty(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	b := New().Parse(data, cert.SourceRef{}, cert.ParseOptions{Pkcs12Passphrase: "wrong", Pkcs12TryEmpty: true})
-	if b.HasFatalError() {
-		t.Fatalf("try-empty fallback should succeed, got %v", b.Errors)
-	}
-	if len(b.Items) == 0 {
-		t.Fatalf("expected at least one item")
+	for _, pass := range []string{"wrong", "fixture-é-😀"} {
+		b := New().Parse(data, cert.SourceRef{}, cert.ParseOptions{Pkcs12Passphrase: pass, Pkcs12TryEmpty: true})
+		if len(b.Errors) != 0 || len(b.Items) == 0 {
+			t.Fatalf("try-empty fallback should succeed, got %d items and %v", len(b.Items), b.Errors)
+		}
 	}
 }
 

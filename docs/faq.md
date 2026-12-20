@@ -3,6 +3,7 @@
 - [Why expose `not_after` rather than a remaining duration?](#why-expose-not_after-rather-than-a-remaining-duration)
 - [How do I detect that the exporter has stopped seeing my certs?](#how-do-i-detect-that-the-exporter-has-stopped-seeing-my-certs)
 - [Does the exporter read or store private keys?](#does-the-exporter-read-or-store-private-keys)
+- [Which certificate and passphrase encodings work?](#which-certificate-and-passphrase-encodings-work)
 - [What's the memory footprint? How many certs can it handle?](#whats-the-memory-footprint-how-many-certs-can-it-handle)
 - [How do I keep label cardinality under control?](#how-do-i-keep-label-cardinality-under-control)
 - [Can I run multiple replicas?](#can-i-run-multiple-replicas)
@@ -59,24 +60,18 @@ move a Secret out of scope and reduce the bundle count without an error.
 
 ## Does the exporter read or store private keys?
 
-No. The exporter is read-only on certificate **public** material.
-
-The PEM parser keeps only `CERTIFICATE` and `TRUSTED CERTIFICATE`
-blocks; everything else (`PRIVATE KEY`, `EC PARAMETERS`, `CERTIFICATE
-REQUEST`, …) is dropped before any further processing — see
-[`pkg/cert/pem`](../pkg/cert/pem). PKCS#12 archives are the one path
-where the exporter does decrypt private material, because the cert
-bag and the key bag share the same passphrase and the archive is
-opaque before decoding; once the cert bag is extracted the embedded
-private key is immediately discarded. Passphrases never appear in
-logs (the structured logger redacts known passphrase fields) or in
-metric labels.
+The exporter reads the source bytes, which may include private keys.
+It exports certificate and CRL metadata only. The
+[PEM parser](../pkg/cert/pem) skips private key blocks. The JKS and
+JCEKS parser skips encrypted keys and reads the certificate chains.
+The PKCS#12 decoder may decrypt a key while extracting a chain. The
+exporter discards that key and keeps only the certificates.
 
 What the exporter needs to function:
 
 - Read access on the certificate-bearing resources (Kubernetes RBAC
   for `secrets`/`configmaps`, filesystem permissions for files).
-- Read access on the passphrase carrier when watching PKCS#12 — the
+- Read access on the passphrase carrier for PKCS#12, JKS or JCEKS — the
   sibling Secret key, an external file, or another Secret referenced
   by `passphraseSecretRef`.
 
@@ -85,6 +80,23 @@ re-signs anything, never writes back. The complete egress surface in
 Kubernetes mode is the API server (LIST + WATCH), and in
 standalone mode is the metrics listener plus the optional `pprof`
 listener if `diagnostics.pprof.enabled: true`.
+
+## Which certificate and passphrase encodings work?
+
+- **PEM and DER**. A `CERTIFICATE` block or a raw DER certificate file
+  must contain exactly one certificate. OpenSSL `TRUSTED CERTIFICATE`
+  blocks can also contain one `X509_CERT_AUX` structure. The exporter
+  checks its format and ignores local trust settings. These settings
+  do not change certificate identity in metrics.
+- **JKS and JCEKS**. Supply Unicode passphrases as UTF-8. The exporter
+  converts them to Java's UTF-16 code units, including surrogate pairs.
+  If a file or Secret contains invalid UTF-8, the exporter retains the
+  legacy behaviour of treating every byte as a separate code unit.
+- **PKCS#12**. The Go decoder supports passphrases in the Unicode Basic
+  Multilingual Plane (UCS-2). OpenSSL also accepts characters outside
+  that range, such as 😀. With such a passphrase the exporter reports
+  [`bad_passphrase`](metrics.md#x509_pkcs12_passphrase_failures_total)
+  unless `tryEmptyPassphrase` is enabled and the empty passphrase works.
 
 ## What's the memory footprint? How many certs can it handle?
 

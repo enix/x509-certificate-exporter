@@ -557,8 +557,10 @@ longer transient.
 
 ### `x509_pkcs12_passphrase_failures_total`
 
-PKCS#12 keystore decoding attempts that failed because the passphrase
-was wrong.
+PKCS#12 failures caused by a missing, incorrect or unsupported passphrase.
+The decoder accepts characters in the Unicode Basic Multilingual Plane
+(UCS-2). A character outside this range, such as most emoji, counts as
+`bad_passphrase` unless the configured empty passphrase retry succeeds.
 
 - **Type**: counter
 - **Labels**: `source_name`
@@ -810,7 +812,7 @@ metrics provider with the synthetic `source_kind="kubernetes"`,
 | `no_certificate_found` | PEM, DER, PKCS#12 or JKS parser | No certificate or CRL found, including PEM files containing only keys and valid empty truststores |
 | `bad_pkcs12` | any source running the PKCS#12 parser (file with `formats: [pkcs12]`, kube-secret / kube-configmap with `format: pkcs12`) | PKCS#12 archive malformed or uses an unsupported algorithm |
 | `bad_jks` | any source running the JKS parser (file with `formats: [jks]`, kube-secret / kube-configmap with `format: jks`) | JKS / JCEKS archive malformed or magic bytes not recognised |
-| `bad_passphrase` | PKCS#12 or JKS parser | Archive structurally valid but the configured passphrase was wrong |
+| `bad_passphrase` | PKCS#12, JKS or JCEKS | Passphrase missing, incorrect or unsupported by the decoder |
 | `read_failed` | `file`, `kubeconfig` | File read failed, including an unreadable certificate referenced by a kubeconfig |
 | `permission_denied` | `file` | Permission denied while listing a directory, accessing a file or resolving a symlink |
 | `not_found` | `file` | A path was missing during traversal or disappeared before the read |

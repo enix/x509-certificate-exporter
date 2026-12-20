@@ -8,8 +8,8 @@
 //     Item index 0, the chain follows;
 //  3. otherwise attempt the legacy Decode(data, password) (one cert);
 //  4. otherwise produce a Bundle-level ItemError with reason
-//     bad_passphrase if the underlying error is sslmate's
-//     ErrIncorrectPassword, else bad_pkcs12.
+//     bad_passphrase for an incorrect or unsupported passphrase,
+//     else bad_pkcs12.
 //
 // Passphrases are never logged.
 package pkcs12
@@ -17,6 +17,7 @@ package pkcs12
 import (
 	"crypto/x509"
 	"errors"
+	"strings"
 
 	pk "software.sslmate.com/src/go-pkcs12"
 
@@ -47,7 +48,12 @@ func (p Parser) Parse(data []byte, ref cert.SourceRef, opts cert.ParseOptions) c
 	}
 	if err != nil {
 		reason := cert.ReasonBadPKCS12
-		if errors.Is(err, pk.ErrIncorrectPassword) {
+		// go-pkcs12 encodes the passphrase as UCS-2 before reading the
+		// archive. Only classify the failure after any empty retry.
+		if strings.ContainsFunc(pass, func(r rune) bool { return r > 0xffff }) {
+			reason = cert.ReasonBadPassphrase
+			err = errors.New("pkcs12: passphrase contains characters outside the Unicode Basic Multilingual Plane (UCS-2)")
+		} else if errors.Is(err, pk.ErrIncorrectPassword) {
 			reason = cert.ReasonBadPassphrase
 		}
 		b.Errors = append(b.Errors, cert.ItemError{

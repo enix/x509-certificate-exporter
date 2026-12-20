@@ -3,15 +3,16 @@
 //
 //	go run ./dev/seed
 //
-// Idempotent: Secret/ConfigMap/Namespace are upserted, namespace labels are
-// merged. Honours $KUBECONFIG / the in-cluster config; defaults to the
-// current kubectl context.
+// Safe to re-run on the same cluster. Namespace and CA bundle resource
+// labels are merged with existing labels. Honours $KUBECONFIG / the
+// in-cluster config; defaults to the current kubectl context.
 package main
 
 import (
 	"context"
 	"fmt"
 	"log"
+	"maps"
 	"time"
 
 	admissionv1 "k8s.io/api/admissionregistration/v1"
@@ -21,8 +22,8 @@ import (
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/client-go/kubernetes"
-	"k8s.io/client-go/rest"
 	"k8s.io/client-go/tools/clientcmd"
+	"k8s.io/client-go/util/retry"
 	apiregistrationv1 "k8s.io/kube-aggregator/pkg/apis/apiregistration/v1"
 	aggregatorclient "k8s.io/kube-aggregator/pkg/client/clientset_generated/clientset"
 
@@ -43,6 +44,14 @@ func main() {
 	cs, err := kubernetes.NewForConfig(cfg)
 	if err != nil {
 		log.Fatalf("client: %v", err)
+	}
+	aggregator, err := aggregatorclient.NewForConfig(cfg)
+	if err != nil {
+		log.Fatalf("aggregator client: %v", err)
+	}
+	apiext, err := apiextclient.NewForConfig(cfg)
+	if err != nil {
+		log.Fatalf("apiextensions client: %v", err)
 	}
 
 	ctx := context.Background()
@@ -82,7 +91,9 @@ func main() {
 		fmt.Printf("[seed] %s %s/%s — keys=%v watched=%v\n", s.Kind, s.Namespace, s.Name, keys(s.Data), s.Watched)
 	}
 	seedAuxiliary(ctx, cs)
-	seedCABundles(ctx, cs, cfg)
+	if err := seedCABundles(ctx, cs, aggregator, apiext); err != nil {
+		log.Fatal(err)
+	}
 	fmt.Printf("[seed] %d scenarios applied across %d namespace(s)\n", len(all), len(seenNS))
 }
 
@@ -190,6 +201,37 @@ func keys(m map[string][]byte) []string {
 	return out
 }
 
+type bundleClient[T metav1.Object] interface {
+	Get(context.Context, string, metav1.GetOptions) (T, error)
+	Create(context.Context, T, metav1.CreateOptions) (T, error)
+	Update(context.Context, T, metav1.UpdateOptions) (T, error)
+}
+
+// Resources such as APIService and CRD require a resourceVersion on update.
+// Apply the fixture fields to the live object to keep its metadata and status.
+// A controller can change status between GET and PUT, so retry on conflict.
+func upsertCABundle[T metav1.Object](ctx context.Context, client bundleClient[T], want T, update func(T)) error {
+	return retry.RetryOnConflict(retry.DefaultRetry, func() error {
+		current, err := client.Get(ctx, want.GetName(), metav1.GetOptions{})
+		if apierrors.IsNotFound(err) {
+			_, err = client.Create(ctx, want, metav1.CreateOptions{})
+			return err
+		}
+		if err != nil {
+			return err
+		}
+		labels := current.GetLabels()
+		if labels == nil {
+			labels = map[string]string{}
+		}
+		maps.Copy(labels, want.GetLabels())
+		current.SetLabels(labels)
+		update(current)
+		_, err = client.Update(ctx, current, metav1.UpdateOptions{})
+		return err
+	})
+}
+
 // seedCABundles applies the cluster-scoped cabundle scenarios. The
 // resources are MutatingWebhookConfiguration / ValidatingWebhookConfiguration
 // (admissionregistration.k8s.io) plus APIService (apiregistration.k8s.io)
@@ -199,20 +241,16 @@ func keys(m map[string][]byte) []string {
 // bogus — the webhooks never actually fire in the e2e cluster, the
 // chart's cabundle source only reads `caBundle` and the resource's
 // metadata.
-func seedCABundles(ctx context.Context, cs *kubernetes.Clientset, cfg *rest.Config) {
-	aggregator, err := aggregatorclient.NewForConfig(cfg)
-	if err != nil {
-		log.Fatalf("aggregator client: %v", err)
-	}
-	apiext, err := apiextclient.NewForConfig(cfg)
-	if err != nil {
-		log.Fatalf("apiextensions client: %v", err)
-	}
+func seedCABundles(
+	ctx context.Context,
+	cs kubernetes.Interface,
+	aggregator aggregatorclient.Interface,
+	apiext apiextclient.Interface,
+) error {
 	for _, sc := range scenarios.AllCABundles() {
 		labels := map[string]string{managedByLabel: managedByValue}
-		for k, v := range sc.Labels {
-			labels[k] = v
-		}
+		maps.Copy(labels, sc.Labels)
+		var err error
 		switch sc.Kind {
 		case scenarios.CABundleKindMutating:
 			webhooks := make([]admissionv1.MutatingWebhook, 0, len(sc.Webhooks))
@@ -229,14 +267,10 @@ func seedCABundles(ctx context.Context, cs *kubernetes.Clientset, cfg *rest.Conf
 				ObjectMeta: metav1.ObjectMeta{Name: sc.Name, Labels: labels},
 				Webhooks:   webhooks,
 			}
-			if _, err := cs.AdmissionregistrationV1().MutatingWebhookConfigurations().Update(ctx, obj, metav1.UpdateOptions{}); err != nil {
-				if !apierrors.IsNotFound(err) {
-					log.Fatalf("mwc %s: %v", sc.Name, err)
-				}
-				if _, err := cs.AdmissionregistrationV1().MutatingWebhookConfigurations().Create(ctx, obj, metav1.CreateOptions{}); err != nil {
-					log.Fatalf("mwc %s: %v", sc.Name, err)
-				}
-			}
+			client := cs.AdmissionregistrationV1().MutatingWebhookConfigurations()
+			err = upsertCABundle(ctx, client, obj, func(current *admissionv1.MutatingWebhookConfiguration) {
+				current.Webhooks = obj.Webhooks
+			})
 		case scenarios.CABundleKindValidating:
 			webhooks := make([]admissionv1.ValidatingWebhook, 0, len(sc.Webhooks))
 			for _, w := range sc.Webhooks {
@@ -252,14 +286,10 @@ func seedCABundles(ctx context.Context, cs *kubernetes.Clientset, cfg *rest.Conf
 				ObjectMeta: metav1.ObjectMeta{Name: sc.Name, Labels: labels},
 				Webhooks:   webhooks,
 			}
-			if _, err := cs.AdmissionregistrationV1().ValidatingWebhookConfigurations().Update(ctx, obj, metav1.UpdateOptions{}); err != nil {
-				if !apierrors.IsNotFound(err) {
-					log.Fatalf("vwc %s: %v", sc.Name, err)
-				}
-				if _, err := cs.AdmissionregistrationV1().ValidatingWebhookConfigurations().Create(ctx, obj, metav1.CreateOptions{}); err != nil {
-					log.Fatalf("vwc %s: %v", sc.Name, err)
-				}
-			}
+			client := cs.AdmissionregistrationV1().ValidatingWebhookConfigurations()
+			err = upsertCABundle(ctx, client, obj, func(current *admissionv1.ValidatingWebhookConfiguration) {
+				current.Webhooks = obj.Webhooks
+			})
 		case scenarios.CABundleKindAPIService:
 			// APIServices have a single caBundle. The scenario shape
 			// has one webhook entry with an empty name — we use its
@@ -280,14 +310,10 @@ func seedCABundles(ctx context.Context, cs *kubernetes.Clientset, cfg *rest.Conf
 					Service:              &apiregistrationv1.ServiceReference{Namespace: "kube-system", Name: "x509ce-e2e-dummy", Port: ptrInt32(443)},
 				},
 			}
-			if _, err := aggregator.ApiregistrationV1().APIServices().Update(ctx, obj, metav1.UpdateOptions{}); err != nil {
-				if !apierrors.IsNotFound(err) {
-					log.Fatalf("apiservice %s: %v", sc.Name, err)
-				}
-				if _, err := aggregator.ApiregistrationV1().APIServices().Create(ctx, obj, metav1.CreateOptions{}); err != nil {
-					log.Fatalf("apiservice %s: %v", sc.Name, err)
-				}
-			}
+			client := aggregator.ApiregistrationV1().APIServices()
+			err = upsertCABundle(ctx, client, obj, func(current *apiregistrationv1.APIService) {
+				current.Spec = obj.Spec
+			})
 		case scenarios.CABundleKindCRD:
 			// CRD with a conversion webhook. The webhook URL points
 			// nowhere reachable — the kube-apiserver only invokes it
@@ -325,17 +351,19 @@ func seedCABundles(ctx context.Context, cs *kubernetes.Clientset, cfg *rest.Conf
 					},
 				},
 			}
-			if _, err := apiext.ApiextensionsV1().CustomResourceDefinitions().Update(ctx, obj, metav1.UpdateOptions{}); err != nil {
-				if !apierrors.IsNotFound(err) {
-					log.Fatalf("crd %s: %v", sc.Name, err)
-				}
-				if _, err := apiext.ApiextensionsV1().CustomResourceDefinitions().Create(ctx, obj, metav1.CreateOptions{}); err != nil {
-					log.Fatalf("crd %s: %v", sc.Name, err)
-				}
-			}
+			client := apiext.ApiextensionsV1().CustomResourceDefinitions()
+			err = upsertCABundle(ctx, client, obj, func(current *apiextensionsv1.CustomResourceDefinition) {
+				current.Spec = obj.Spec
+			})
+		default:
+			return fmt.Errorf("unknown CA bundle kind %q for %s", sc.Kind, sc.Name)
+		}
+		if err != nil {
+			return fmt.Errorf("%s %s: %w", sc.Kind, sc.Name, err)
 		}
 		fmt.Printf("[seed] %s %s — entries=%d watched=%v\n", sc.Kind, sc.Name, len(sc.Webhooks), sc.Watched)
 	}
+	return nil
 }
 
 func ptrInt32(v int32) *int32 { return &v }

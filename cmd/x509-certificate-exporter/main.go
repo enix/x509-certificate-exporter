@@ -327,21 +327,19 @@ func recoverPanic(r *registry.Registry, component string, logger *slog.Logger) {
 //   - kubeconfig: kubeconfig
 //   - cabundle:   kube-cabundle
 //
-// For kubernetes sources we additionally pre-init the watch_resyncs /
-// transport_errors families for every resource the source is wired to
-// watch (Secrets, ConfigMaps, and the namespace informer when label-
-// based namespace filters require it).
+// Direct watches expose resync and transport counters. The optional
+// namespace informer exposes only the initial sync error.
 func preInitSourceMetrics(reg *registry.Registry, s config.Source) {
 	// A stalled initial LIST must be visible to SourceDown.
 	reg.MarkSourceUp(s.Kind, s.Name, false)
 	switch s.Kind {
 	case config.KindKubernetes:
 		var resources []string
-		if s.Secrets != nil {
+		if s.WatchesSecrets() {
 			reg.PreInitBundleSource(cert.KindKubeSecret, s.Name)
 			resources = append(resources, "secrets")
 		}
-		if s.ConfigMaps != nil {
+		if s.WatchesConfigMaps() {
 			reg.PreInitBundleSource(cert.KindKubeConfigMap, s.Name)
 			resources = append(resources, "configmaps")
 		}

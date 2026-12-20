@@ -54,6 +54,60 @@ func sourceHealthCheck(t *testing.T, reg *registry.Registry) func(float64) {
 	}
 }
 
+func TestPreInitOnlyWatchedResources(t *testing.T) {
+	for _, tc := range []struct {
+		resource, kind string
+	}{
+		{"secrets", cert.KindKubeSecret},
+		{"configmaps", cert.KindKubeConfigMap},
+	} {
+		t.Run(tc.resource, func(t *testing.T) {
+			s := config.Source{
+				Kind: config.KindKubernetes, Name: "cluster",
+				Secrets:    &config.SecretsCfg{Types: []config.SecretTypeCfg{{}, {}}},
+				ConfigMaps: &config.ConfigMapsCfg{},
+			}
+			if tc.resource == "secrets" {
+				s.Secrets.Types[1].KeyPatterns = []string{"cert"}
+			} else {
+				s.ConfigMaps.KeyPatterns = []string{"cert"}
+			}
+			reg := registry.New(registry.Config{}, slog.New(slog.DiscardHandler))
+			preInitSourceMetrics(reg, s)
+			g := prometheus.NewPedanticRegistry()
+			g.MustRegister(reg)
+			families, err := g.Gather()
+			if err != nil {
+				t.Fatal(err)
+			}
+			want := map[string][2]string{
+				"x509_kube_watch_resyncs_total":    {"resource", tc.resource},
+				"x509_kube_transport_errors_total": {"resource", tc.resource},
+				"x509_source_errors_total":         {"source_kind", tc.kind},
+			}
+			for _, family := range families {
+				label, ok := want[family.GetName()]
+				if !ok {
+					continue
+				}
+				for _, m := range family.Metric {
+					for _, pair := range m.Label {
+						if pair.GetName() == label[0] {
+							if pair.GetValue() != label[1] {
+								t.Errorf("%s: %s = %q, want %q", family.GetName(), label[0], pair.GetValue(), label[1])
+							}
+							delete(want, family.GetName())
+						}
+					}
+				}
+			}
+			if len(want) > 0 {
+				t.Fatalf("missing metrics: %v", want)
+			}
+		})
+	}
+}
+
 func TestSourceHealthAtStartupAndExit(t *testing.T) {
 	logger := slog.New(slog.DiscardHandler)
 	reg := registry.New(registry.Config{}, logger)

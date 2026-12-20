@@ -151,6 +151,24 @@ func (s Source) DisablePeriodicResync() bool {
 	return s.Kind == KindKubernetes && s.RefreshInterval != nil && *s.RefreshInterval == 0
 }
 
+// WatchesSecrets reports whether this source has any Secret keys to watch.
+// Helm can render an empty secrets block for a ConfigMap-only source.
+func (s Source) WatchesSecrets() bool {
+	if s.Secrets != nil {
+		for _, t := range s.Secrets.Types {
+			if len(t.KeyPatterns) > 0 {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// WatchesConfigMaps reports whether this source has any ConfigMap keys to watch.
+func (s Source) WatchesConfigMaps() bool {
+	return s.ConfigMaps != nil && len(s.ConfigMaps.KeyPatterns) > 0
+}
+
 type Pkcs12 struct {
 	Passphrase          string     `yaml:"passphrase,omitempty"`
 	PassphraseFile      string     `yaml:"passphraseFile,omitempty"`
@@ -432,13 +450,7 @@ func validateSource(i int, s Source) error {
 				return err
 			}
 		}
-		// The source only starts a LIST/WATCH for resources with key patterns.
-		// Helm can render an empty secrets block for a ConfigMap-only source.
-		rules := 0
 		if s.Secrets != nil {
-			for _, t := range s.Secrets.Types {
-				rules += len(t.KeyPatterns)
-			}
 			if err := validateGlobs(prefix+".secrets.include", s.Secrets.Include); err != nil {
 				return err
 			}
@@ -447,7 +459,6 @@ func validateSource(i int, s Source) error {
 			}
 		}
 		if s.ConfigMaps != nil {
-			rules += len(s.ConfigMaps.KeyPatterns)
 			if err := validateGlobs(prefix+".configMaps.include", s.ConfigMaps.Include); err != nil {
 				return err
 			}
@@ -455,7 +466,7 @@ func validateSource(i int, s Source) error {
 				return err
 			}
 		}
-		if rules == 0 {
+		if !s.WatchesSecrets() && !s.WatchesConfigMaps() {
 			return fmt.Errorf("%s: kubernetes source requires at least one key pattern in secrets.types[].keyPatterns or configMaps.keyPatterns", prefix)
 		}
 	case KindCABundle:

@@ -164,7 +164,7 @@ func (r *Registry) initSelfMetrics() {
 		Name: "x509_panic_total", Help: "Goroutine panics caught by recover, by component.",
 	}, []string{"component"})
 	r.watchResyncs = prometheus.NewCounterVec(prometheus.CounterOpts{
-		Name: "x509_kube_watch_resyncs_total", Help: "Number of forced resyncs (WatchExpired / 410 Gone).",
+		Name: "x509_kube_watch_resyncs_total", Help: "Forced relists after a failed WATCH start, error event or premature stream closure.",
 	}, []string{"source_name", "resource"})
 	r.transportErrors = prometheus.NewCounterVec(prometheus.CounterOpts{
 		Name: "x509_kube_transport_errors_total", Help: "Transport-level failures in the kubernetes source's LIST/WATCH loop, by resource and reason. Distinct from x509_source_errors_total (which counts bundle-level parse failures): this counter captures operational issues below the bundle layer — LIST returning an error, WATCH failing to start, the WATCH stream surfacing an Error event, watches flapping (closing within a few seconds of opening), and the namespace informer failing to converge. None of these would otherwise be visible as metrics, only in logs.",
@@ -487,7 +487,7 @@ func (r *Registry) PreInitBundleSource(kind, name string) {
 //   - x509_kube_transport_errors_total{source_name=name, resource=...,
 //     reason=...} for every reason in cert.KubeTransportPerResourceReasons.
 //   - When namespaceInformer is true, additionally materialises the
-//     namespace-informer resync + transport-error series
+//     namespace informer transport error series
 //     (resource="namespaces", reason="namespace_sync_failed").
 //
 // Safe to call multiple times.
@@ -499,7 +499,6 @@ func (r *Registry) PreInitKubeTransport(name string, resources []string, namespa
 		}
 	}
 	if namespaceInformer {
-		r.watchResyncs.WithLabelValues(encodeLabelValues(name, "namespaces")...)
 		r.transportErrors.WithLabelValues(encodeLabelValues(name, "namespaces", cert.ReasonNamespaceSyncFail)...)
 	}
 }

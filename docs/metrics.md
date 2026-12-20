@@ -491,23 +491,20 @@ increase(x509_source_errors_total{source_kind="kubernetes", reason=~"rate_limite
 
 ### `x509_kube_watch_resyncs_total`
 
-Number of forced watch resyncs — typically caused by a `watch
-expired` or HTTP `410 Gone` from the API server, or by a watch
-stream that closes prematurely.
+Number of forced re-lists after a WATCH fails to open, delivers an
+error event (including HTTP `410 Gone`), or closes in under five
+seconds. An early error counts once. Scheduled refreshes, namespace
+selection changes, normal closures and shutdown leave the counter
+unchanged.
 
 - **Type**: counter
 - **Labels**: `source_name`, `resource`
-- **Emitted only for Kubernetes sources** (`kind: kubernetes`). The
-  series for a given `(source_name, resource)` pair appears the first
-  time a resync fires; healthy watches can run indefinitely without
-  producing a single series here.
+- **Emitted only for Kubernetes sources** (`kind: kubernetes`). Each
+  configured source starts at zero for every direct WATCH it runs.
 
-`resource` is the resource kind being watched (`secrets`,
-`configmaps`, `namespaces`).
-
-> ⚠ The `source_name` label is the constant `"kubernetes"` rather
-> than the user-defined source name. If you run multiple Kubernetes
-> sources, they all aggregate here.
+`source_name` is the configured source name. `resource` is `secrets`
+or `configmaps`. The namespace informer handles its own retries
+internally and does not expose a forced re-list count.
 
 A steady increase signals network instability, a flapping API server,
 or a watch cache too small on the apiserver side. A few per hour is
@@ -769,22 +766,18 @@ compatibility with existing dashboards.
 
 ### `x509_informer_queue_depth`
 
-Current depth of an informer's internal event queue. Sustained
-non-zero values mean events are arriving faster than the consumer
-processes them — usually a sign of an upstream burst (mass-rotation of
-Secrets) rather than an exporter problem. Note that since v4 only
-the namespace informer is still backed by a SharedInformer (Secrets
-and ConfigMaps use a direct LIST + WATCH loop), so this metric is
-populated only when label-based namespace rules are configured.
+Current depth of the namespace informer's event queue. A growing
+queue means namespace events are arriving faster than the consumer
+processes them. Only label-based namespace filters start this informer.
+Secrets and ConfigMaps use direct LIST + WATCH loops.
 
 - **Type**: gauge
 - **Labels**: `source_name`, `resource`
 - **Emitted only when `metrics.exposeDiagnostics` is `true`** (and only
   for Kubernetes sources).
 
-> ⚠ Same caveat as [`x509_kube_watch_resyncs_total`](#x509_kube_watch_resyncs_total):
-> `source_name` is the constant `"kubernetes"`, not the user-defined
-> source name.
+`source_name` is the configured source name and `resource` is
+`namespaces`. Each Kubernetes source has its own queue.
 
 ---
 

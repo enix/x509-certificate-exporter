@@ -35,9 +35,7 @@ func RegisterMetrics(reg *registry.Registry, logger *slog.Logger) {
 			},
 		})
 
-		// 2. Informer queues
 		cache.SetInformerMetricsProvider(&informerMetrics{reg: reg})
-		cache.SetReflectorMetricsProvider(&reflectorMetrics{reg: reg})
 	})
 }
 
@@ -135,7 +133,10 @@ type informerMetrics struct {
 }
 
 func (m *informerMetrics) NewQueuedItemMetric(id cache.InformerNameAndResource) cache.GaugeMetric {
-	return &queueDepth{reg: m.reg, sourceName: "kubernetes", resource: id.GroupVersionResource().Resource}
+	if !id.Reserved() || id.GroupVersionResource().Resource == "" {
+		return noopGauge{}
+	}
+	return &queueDepth{reg: m.reg, id: id}
 }
 
 func (m *informerMetrics) NewProcessingLatencyMetric(id cache.InformerNameAndResource) cache.HistogramMetric {
@@ -147,50 +148,15 @@ func (m *informerMetrics) NewStoreResourceVersionMetric(id cache.InformerNameAnd
 }
 
 type queueDepth struct {
-	reg        *registry.Registry
-	sourceName string
-	resource   string
+	reg *registry.Registry
+	id  cache.InformerNameAndResource
 }
 
 func (q *queueDepth) Set(val float64) {
-	q.reg.SetInformerQueueDepth(q.sourceName, q.resource, int(val))
-}
-
-// -- Reflector Metrics
-
-type reflectorMetrics struct {
-	reg *registry.Registry
-}
-
-func (m *reflectorMetrics) NewListsMetric(name string) cache.CounterMetric { return noopCounter{} }
-func (m *reflectorMetrics) NewListDurationMetric(name string) cache.SummaryMetric {
-	return noopSummary{}
-}
-func (m *reflectorMetrics) NewItemsInListMetric(name string) cache.SummaryMetric {
-	return noopSummary{}
-}
-func (m *reflectorMetrics) NewWatchesMetric(name string) cache.CounterMetric { return noopCounter{} }
-func (m *reflectorMetrics) NewShortWatchesMetric(name string) cache.CounterMetric {
-	return &shortWatches{reg: m.reg, sourceName: "kubernetes", resource: name}
-}
-func (m *reflectorMetrics) NewWatchDurationMetric(name string) cache.SummaryMetric {
-	return noopSummary{}
-}
-func (m *reflectorMetrics) NewItemsInWatchMetric(name string) cache.SummaryMetric {
-	return noopSummary{}
-}
-func (m *reflectorMetrics) NewLastResourceVersionMetric(name string) cache.GaugeMetric {
-	return noopGauge{}
-}
-
-type shortWatches struct {
-	reg        *registry.Registry
-	sourceName string
-	resource   string
-}
-
-func (s *shortWatches) Inc() {
-	s.reg.MarkWatchResync(s.sourceName, s.resource)
+	// Release invalidates existing gauges before the name can be reused.
+	if q.id.Reserved() {
+		q.reg.SetInformerQueueDepth(q.id.Name(), q.id.GroupVersionResource().Resource, int(val))
+	}
 }
 
 // -- Noops
@@ -202,11 +168,3 @@ func (noopGauge) Set(float64) {}
 type noopHistogram struct{}
 
 func (noopHistogram) Observe(float64) {}
-
-type noopCounter struct{}
-
-func (noopCounter) Inc() {}
-
-type noopSummary struct{}
-
-func (noopSummary) Observe(float64) {}

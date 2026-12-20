@@ -288,6 +288,17 @@ func (s *Source) recordTransportErr(resource, reason string) {
 	s.opts.Recorder.MarkTransportError(s.opts.Name, resource, reason)
 }
 
+// Count forced relists separately from transport errors. An early WATCH
+// error also counts as a flap, but triggers only one relist. The extra
+// metric is optional for callers implementing Recorder.
+func (s *Source) recordWatchResync(resource string) {
+	if recorder, ok := s.opts.Recorder.(interface {
+		MarkWatchResync(sourceName, resource string)
+	}); ok {
+		recorder.MarkWatchResync(s.opts.Name, resource)
+	}
+}
+
 // Run wires up the namespace informer (when needed) and the Secret /
 // ConfigMap direct watches, then blocks until ctx is cancelled.
 //
@@ -635,6 +646,7 @@ func (s *Source) watchSecretLoop(ctx context.Context, sink cert.Sink, rv string)
 		}
 		s.log.Error("secret watch start failed, triggering resync", "err", err)
 		s.recordTransportErr("secrets", cert.ReasonWatchStartFailed)
+		s.recordWatchResync("secrets")
 		return true, true // failed to even open the stream — treat like a flap
 	}
 	defer watcher.Stop()
@@ -666,8 +678,14 @@ func (s *Source) watchSecretLoop(ctx context.Context, sink cert.Sink, rv string)
 		case <-work:
 			queue.step(ctx, sink)
 		case event, ok := <-watcher.ResultChan():
+			if ctx.Err() != nil {
+				return false, false
+			}
 			if !ok {
 				flap := time.Since(started) < WatchFlapThreshold
+				if flap {
+					s.recordWatchResync("secrets")
+				}
 				s.log.Debug("secret watch channel closed, triggering resync", "flap", flap)
 				return true, flap
 			}
@@ -691,6 +709,7 @@ func (s *Source) watchSecretLoop(ctx context.Context, sink cert.Sink, rv string)
 				s.log.Error("secret watch error event, triggering resync",
 					"event", fmt.Sprintf("%v", event.Object), "flap", flap)
 				s.recordTransportErr("secrets", cert.ReasonWatchErrorEvent)
+				s.recordWatchResync("secrets")
 				return true, flap
 			}
 		}
@@ -836,6 +855,7 @@ func (s *Source) watchConfigMapLoop(ctx context.Context, sink cert.Sink, rv stri
 		}
 		s.log.Error("configmap watch start failed, triggering resync", "err", err)
 		s.recordTransportErr("configmaps", cert.ReasonWatchStartFailed)
+		s.recordWatchResync("configmaps")
 		return true, true
 	}
 	defer watcher.Stop()
@@ -858,8 +878,14 @@ func (s *Source) watchConfigMapLoop(ctx context.Context, sink cert.Sink, rv stri
 			s.log.Debug("namespace labels changed, triggering immediate resync (configmaps)")
 			return true, false
 		case event, ok := <-watcher.ResultChan():
+			if ctx.Err() != nil {
+				return false, false
+			}
 			if !ok {
 				flap := time.Since(started) < WatchFlapThreshold
+				if flap {
+					s.recordWatchResync("configmaps")
+				}
 				s.log.Debug("configmap watch channel closed, triggering resync", "flap", flap)
 				return true, flap
 			}
@@ -880,6 +906,7 @@ func (s *Source) watchConfigMapLoop(ctx context.Context, sink cert.Sink, rv stri
 				s.log.Error("configmap watch error event, triggering resync",
 					"event", fmt.Sprintf("%v", event.Object), "flap", flap)
 				s.recordTransportErr("configmaps", cert.ReasonWatchErrorEvent)
+				s.recordWatchResync("configmaps")
 				return true, flap
 			}
 		}

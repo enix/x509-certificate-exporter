@@ -70,6 +70,8 @@ jobs:
               - '.github/workflows/test.yaml'
             scripts:
               - 'scripts/**'
+              - 'test/e2e/ports.py'
+              - '.goreleaser.yaml'
               - 'Taskfile.yml'
               - 'flake.nix'
               - 'dagger.json'
@@ -270,4 +272,6 @@ jobs:
       # tracks both refs via the `# vXX` comment.
       - uses: DeterminateSystems/nix-installer-action@3138316df39ed29be04236d7ffc686fa525866aa # v23
       - uses: DeterminateSystems/magic-nix-cache-action@84c0677f58dcedf3b91f8223ce36a9ea5b3c84b7 # v15
-      - run: nix develop --command task test:e2e
+      # Exercise the Taskfile wiring with go-task available, including
+      # cleanup on a simulated failure, before starting the real cluster.
+      - run: nix develop --command task test:scripts test:e2e

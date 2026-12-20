@@ -219,8 +219,8 @@ Whenever you're not sure what command to run, `task --list` is the answer.
 
 A few things Task adds beyond aliasing:
 
-- **Defer hooks**: the `test:e2e` task uses `defer:` to guarantee cluster
-  teardown even on Ctrl-C or SIGKILL.
+- **Defer hooks** let `test:e2e` clean up on success, failure and Ctrl-C.
+  SIGKILL and host crashes prevent these hooks from running.
 - **Variable interpolation**: dev cluster name, registry port, Kubeconfig
   path — all defined once at the top of `Taskfile.yml`.
 - **Task chaining**: `task lint` runs `lint:go`, `lint:helm`,
@@ -255,7 +255,8 @@ Two Tiltfiles in the repo:
   kube-prometheus-stack. Use this for daily development.
 - **[`test/e2e/Tiltfile`](./test/e2e/Tiltfile)** drives `task test:e2e`. It runs
   in a throwaway cluster (`x509ce-e2e-<hex>`), seeds fixtures, runs the
-  e2e test, and exits non-zero if anything fails.
+  e2e test, and exits non-zero if anything fails. Its web UI is disabled
+  so the dev dashboard can stay on port 10350.
 
 Tilt's secret sauce in this repo is its `custom_build()` directive: when
 a watched file changes, Tilt invokes `goreleaser release --snapshot`
@@ -279,14 +280,14 @@ Two clusters live side by side:
 | `x509ce-dev` | `task dev:cluster:up` | Long-lived dev loop | 5000 |
 | `x509ce-e2e-<hex>` | `task test:e2e` | Throwaway, per-run | random (free port allocated by the kernel) |
 
-The e2e cluster + registry names carry a random hex suffix and the
-registry port is allocated dynamically, so multiple `task test:e2e`
-invocations can run in parallel without colliding on docker container
-names or host ports.
+The e2e cluster and registry names carry a random hex suffix. k3d
+assigns the registry's loopback port and `kubectl` allocates the four
+local forwarding ports when it binds them. Each suite reads only its
+own endpoints.
 
 Both clusters run with Traefik and ServiceLB disabled (we don't need
 ingress) and use a local registry (dev: `k3d-x509ce-dev-registry:5000`;
-e2e: `k3d-x509ce-e2e-registry-<hex>:<random>`) that the cluster nodes
+e2e: `k3d-x509ce-e2e-registry-<hex>:5000`) that the cluster nodes
 pull from natively via `--registry-use`. This means Tilt can push to a
 fast local registry instead of a remote one.
 
@@ -376,7 +377,7 @@ Forwarded ports while `tilt up` is running:
 When you're done:
 
 ```sh
-task dev:down                 # tilt down + destroy cluster, registry, kubeconfig
+task dev:down                 # tilt down, then remove the registry, cluster, network and kubeconfig
 ```
 
 To keep the cluster running between sessions (faster restart — no
@@ -432,21 +433,25 @@ plenty of examples to copy from.
 task test:e2e
 ```
 
-What happens:
+1. Task creates a private temporary directory and a dedicated k3d cluster
+   and registry. Both names include the same random suffix.
+2. Tilt keeps its runtime kubeconfig and GoReleaser build outputs under
+   the temporary directory, leaving the checkout's `dist/` available
+   to other builds. Tilt's automatic Docker cache pruning is disabled
+   during e2e runs to avoid interfering with concurrent builds.
+3. Tilt installs the chart with the dev and e2e values, seeds the
+   scenarios and brings up the auxiliary releases.
+4. The Go tests scrape the four forwarded endpoints and check the
+   expected metrics and access rules.
+5. Task removes the registry, cluster, network and temporary directory,
+   including the kubeconfig and the test client bundle.
 
-1. Spins up an isolated `x509ce-e2e-<hex>` k3d cluster with a random
-   per-run suffix (separate from the dev cluster, and from any other
-   concurrent `task test:e2e` invocation — multiple runs can race-free
-   coexist).
-2. Builds the exporter image via Dagger, pushes it to the e2e local
-   registry.
-3. Helm-installs the chart with `dev/values.yaml` + `test/e2e/values.yaml`
-   as overrides.
-4. Seeds the cluster with every scenario in `dev/scenarios/`.
-5. Runs `go test -tags=e2e ./test/e2e/...` which scrapes `/metrics` and
-   asserts the expected series exist with the right labels.
-6. **Tears everything down** — even on success, failure, or Ctrl-C. The
-   `defer:` blocks at the top of the Taskfile entry guarantee this.
+For manual runs of `TestSecauth`, set `E2E_SECAUTH_BUNDLE_PATH` to a
+file in a private temporary directory before running `go run ./dev/seed`
+and use the same path for the test. Remove the directory afterwards.
+Without that variable the seeder writes no client bundle to disk.
+Reseeding uses `get` in addition to `create` and `update` on the webhook
+configurations, APIServices and CRDs to preserve their current versions.
 
 Adding a new test scenario: edit [`dev/scenarios/scenarios.go`](./dev/scenarios/scenarios.go),
 add a `Scenario` struct describing the fixture and the expected metric
@@ -644,11 +649,11 @@ Verification commands for downstream consumers are documented in the
 | `task dev:cluster:up` | Bring up dev k3d cluster + registry |
 | `task dev:up` | Tilt up — full dev loop |
 | `task dev:down` | Tilt down + full cluster teardown |
-| `task dev:cluster:down` | Destroy dev cluster + registry |
+| `task dev:cluster:down` | Remove the dev registry, cluster, network and kubeconfig |
 | `task test` | Run unit, Dagger module, script, fuzz, Helm and end-to-end tests sequentially |
 | `task test:unit` | Unit tests with race detector + coverage (Dagger) |
 | `task test:dagger` | Test `dagger/rendercheck` without SDK bindings. CI also runs `dagger develop` and tests the full module. |
-| `task test:scripts` | Run offline regression tests for Dagger CLI installation and Renovate updates with Bash and Python 3 |
+| `task test:scripts` | Exercise Dagger installation, Renovate updates, dev teardown and e2e port forwarding offline |
 | `task test:fuzz` | Smoke-run every `Fuzz*` target (5s each) |
 | `task test:helm-examples` | Assert every `docs/examples/**/*.values.yaml` is accepted by the chart (Dagger) |
 | `task test:helm-fixtures` | Schema regression net — every `test/schema/{valid,invalid}/*.yaml` against the chart, with paired `.expect.txt` (Dagger) |
@@ -705,8 +710,8 @@ task dev:cluster:up
 If `task dev:cluster:down` itself fails, fall back to:
 
 ```sh
-k3d cluster delete x509ce-dev
 k3d registry delete x509ce-dev-registry
+k3d cluster delete x509ce-dev
 rm -f kubeconfig.yaml
 ```
 
@@ -740,16 +745,17 @@ to a newer release (Renovate tracks this via the regex manager in
 
 ### `task test:e2e` hangs forever waiting on a pod
 
-Usually means the seed job or the exporter is stuck. The Tilt UI of
-`test/e2e/Tiltfile` shows per-resource state. The most common cause:
-its timeout was hit but the cluster is stuck. The `defer:`
-will eventually clean up, but you can force it:
+Check the `tilt ci` output for the last resource to become ready.
+Interrupting Task normally triggers cleanup. After a hard stop, identify
+the suffix of the abandoned run before removing its resources. Check
+the system temporary directory for the matching `x509ce-e2e-<hex>`
+directory and remove it too.
 
 ```sh
 # Each run names its cluster x509ce-e2e-<hex> — find the leftover:
 k3d cluster list
-k3d cluster delete x509ce-e2e-<hex>          # replace <hex>
-k3d registry delete x509ce-e2e-registry-<hex>
+k3d registry delete "x509ce-e2e-registry-<hex>"  # replace <hex>
+k3d cluster delete "x509ce-e2e-<hex>"
 ```
 
 ### CI is red on `Chart docs` after I edited `chart/values.yaml`

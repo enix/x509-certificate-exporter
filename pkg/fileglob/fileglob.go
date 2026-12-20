@@ -80,10 +80,11 @@ type charRange struct {
 	lo, hi rune
 }
 
-// Compile parses a pattern string. Pattern paths must be absolute or be
-// relative to the caller's working directory; they are not normalized
-// further. Returns an error for unsupported tokens or syntactically
-// invalid character classes.
+// Compile parses an absolute pattern or one relative to the working
+// directory. It cleans the static directory prefix lexically with path.Clean.
+// Once a wildcard appears, later segments are preserved verbatim. In
+// particular, ".." after a wildcard does not cancel it or traverse upwards.
+// Raw retains the original pattern for diagnostics.
 func Compile(pattern string) (Pattern, error) {
 	if pattern == "" {
 		return Pattern{}, fmt.Errorf("empty pattern")
@@ -91,11 +92,10 @@ func Compile(pattern string) (Pattern, error) {
 	if strings.ContainsAny(pattern, "{}\\") {
 		return Pattern{}, fmt.Errorf("unsupported meta-character in pattern %q (braces and backslash escapes are not allowed)", pattern)
 	}
-	clean := pattern
 	// Split into segments. We preserve absoluteness by tracking the leading
 	// slash as part of the prefix.
-	abs := strings.HasPrefix(clean, "/")
-	parts := strings.Split(strings.Trim(clean, "/"), "/")
+	abs := strings.HasPrefix(pattern, "/")
+	parts := strings.Split(strings.Trim(pattern, "/"), "/")
 	if len(parts) == 0 || (len(parts) == 1 && parts[0] == "") {
 		return Pattern{}, fmt.Errorf("empty pattern after trimming")
 	}
@@ -124,9 +124,7 @@ func Compile(pattern string) (Pattern, error) {
 	if abs {
 		pref = "/" + pref
 	}
-	if pref == "" {
-		pref = "."
-	}
+	pref = path.Clean(pref)
 
 	segs := make([]segment, 0, len(tailSegs))
 	for _, s := range tailSegs {
@@ -365,9 +363,12 @@ func matchAllRec(segs []segment, si int, parts []string, pi int) bool {
 	return si == len(segs) && pi == len(parts)
 }
 
-// Match returns true if the cleaned absolute (or relative) path matches the
-// compiled pattern. Trailing slashes are ignored.
+// Match compares a concrete path with the compiled pattern, using the
+// same lexical cleaning as Walk's path.Join.
 func (p Pattern) Match(target string) bool {
+	if target != "" {
+		target = path.Clean(target)
+	}
 	target = strings.TrimRight(target, "/")
 	prefix := strings.TrimRight(p.prefix, "/")
 	if prefix != "." {

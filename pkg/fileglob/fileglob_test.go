@@ -230,6 +230,42 @@ func TestWalkBasic(t *testing.T) {
 	}
 }
 
+func TestWalkStaticPrefix(t *testing.T) {
+	tree := fstest.MapFS{"a/sub/x.pem": {}, "a/sub/y.pem": {}}
+	for _, raw := range []string{
+		"/a/./sub/*.pem", "/a//sub/*.pem", "/a/tmp/../sub/*.pem",
+		"/a//sub/./x.pem", "./a/sub/*.pem", "a/tmp/../sub/*.pem",
+	} {
+		t.Run(raw, func(t *testing.T) {
+			p := MustCompile(raw)
+			want := "a/sub/x.pem"
+			if path.IsAbs(raw) {
+				want = "/" + want
+			}
+			if p.Raw() != raw || !p.Match(want) || !p.Match(path.Dir(want)+"/./x.pem") {
+				t.Fatalf("pattern %q should match %q and retain its original spelling", p.Raw(), want)
+			}
+			entries, errs := collect(Walk(t.Context(), Options{
+				Includes: []Pattern{p},
+				Excludes: compileMany(t, path.Dir(want)+"/./y.pem"),
+				FS:       &fakeFS{tree: tree},
+			}))
+			if len(errs) != 0 || len(entries) != 1 || entries[0].Path != want || entries[0].Pattern != raw {
+				t.Fatalf("want only %s, got %+v and errors %v", want, entries, errs)
+			}
+		})
+	}
+}
+
+func TestCompilePreservesWildcardBeforeParent(t *testing.T) {
+	for _, raw := range []string{"/a/./*/../x.pem", "/a//**/../x.pem"} {
+		p := MustCompile(raw)
+		if p.prefix != "/a" || p.Match("/a/x.pem") {
+			t.Errorf("cleaning %q must not remove a wildcard with '..'", raw)
+		}
+	}
+}
+
 func TestWalkExcludes(t *testing.T) {
 	tree := fstest.MapFS{
 		"a/x.pem":     {Data: []byte("x")},

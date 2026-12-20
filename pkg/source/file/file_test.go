@@ -343,6 +343,12 @@ func TestSkipUnchangedSymlinkTargetSwap(t *testing.T) {
 // watched link ca.pem is never touched, so its own (mtime, size) stays the
 // same; only the final target changes.
 func TestSkipUnchangedIntermediateSymlinkSwap(t *testing.T) {
+	t.Run("direct", func(t *testing.T) { testIntermediateSymlinkSwap(t, false) })
+	t.Run("mapped", func(t *testing.T) { testIntermediateSymlinkSwap(t, true) })
+}
+
+func testIntermediateSymlinkSwap(t *testing.T, mapped bool) {
+	t.Helper()
 	dir := t.TempDir()
 	for _, v := range []string{"..2026_01_01_v1", "..2026_01_01_v2"} {
 		if err := os.Mkdir(filepath.Join(dir, v), 0o755); err != nil {
@@ -359,9 +365,14 @@ func TestSkipUnchangedIntermediateSymlinkSwap(t *testing.T) {
 	}
 
 	pat, _ := fileglob.Compile(live)
+	var mappings []fileglob.PathMapping
+	if mapped {
+		mappings = []fileglob.PathMapping{{From: "/host", To: dir}}
+	}
 	src := New(Options{
 		Name:           "x",
 		Patterns:       []fileglob.Pattern{pat},
+		PathMappings:   mappings,
 		Formats:        []cert.FormatParser{pem.New()},
 		FollowSymlinks: true,
 		SkipUnchanged:  true,

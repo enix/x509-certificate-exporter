@@ -30,7 +30,6 @@ import (
 	"io/fs"
 	"os"
 	"path"
-	"path/filepath"
 	"sort"
 	"strings"
 	"unicode/utf8"
@@ -452,12 +451,22 @@ type WalkFS interface {
 	Stat(name string) (fs.FileInfo, error)
 }
 
-type osFS struct{}
+type osFS struct {
+	mounts Mounts
+}
 
-func (osFS) ReadDir(name string) ([]fs.DirEntry, error) { return os.ReadDir(name) }
-func (osFS) Lstat(name string) (fs.FileInfo, error)     { return os.Lstat(name) }
-func (osFS) Readlink(name string) (string, error)       { return os.Readlink(name) }
-func (osFS) Stat(name string) (fs.FileInfo, error)      { return os.Stat(name) }
+func (s osFS) ReadDir(name string) ([]fs.DirEntry, error) {
+	dir, err := s.mounts.Open(name)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = dir.Close() }()
+	return dir.ReadDir(-1) // descend sorts all WalkFS results.
+}
+
+func (osFS) Lstat(name string) (fs.FileInfo, error) { return os.Lstat(name) }
+func (osFS) Readlink(name string) (string, error)   { return os.Readlink(name) }
+func (osFS) Stat(name string) (fs.FileInfo, error)  { return os.Stat(name) }
 
 // Walk emits each matching path once, even when multiple include patterns
 // or mounts cover the same host path. It retains the first matching local
@@ -466,9 +475,10 @@ func Walk(ctx context.Context, opts Options) <-chan Result {
 	out := make(chan Result)
 	go func() {
 		defer close(out)
+		mounts := NewMounts(opts.PathMappings)
 		fsys := opts.FS
 		if fsys == nil {
-			fsys = osFS{}
+			fsys = osFS{mounts: mounts}
 		}
 		emit := func(r Result) bool {
 			select {
@@ -491,15 +501,23 @@ func Walk(ctx context.Context, opts Options) <-chan Result {
 		sort.Strings(prefixes)
 		// One recursive prefix can span several aliases of a host path.
 		if len(prefixes) > 1 || len(opts.PathMappings) > 1 {
-			emit = uniqueResults(opts.PathMappings, emit)
+			emit = uniqueResults(mounts, emit)
 		}
 		for _, pref := range prefixes {
 			pats := byPrefix[pref]
 			w := &walker{
-				fsys: fsys, opts: opts, includes: pats, emit: emit,
+				fsys: fsys, opts: opts, mounts: mounts, includes: pats, emit: emit,
 			}
 			root := walkNode{watched: pref, local: pref}
-			if opts.FollowSymlinkDirs {
+			if dir, _ := mounts.local.lookup(pref); dir != "" && dir != pref {
+				// A static prefix can itself contain a mapped link.
+				var err error
+				root.local, root.info, err = w.resolveMapped(pref)
+				if err != nil {
+					emit(walkFailure(pref, err, false))
+					continue
+				}
+			} else if opts.FollowSymlinkDirs {
 				// Stat is optional identity information. ReadDir below
 				// reports any failure to read the starting directory.
 				root.info, _ = fsys.Stat(pref)
@@ -513,13 +531,7 @@ func Walk(ctx context.Context, opts Options) <-chan Result {
 // Deduplicate within this walk only. Identify a file by its watched name,
 // never its contents, symlink target or inode. A walk error must not hide a
 // successful match from another traversal (or vice versa).
-func uniqueResults(mappings []PathMapping, emit func(Result) bool) func(Result) bool {
-	mounts := make(map[string]string, len(mappings))
-	for _, m := range mappings {
-		if path.IsAbs(m.From) && path.IsAbs(m.To) {
-			mounts[path.Clean(m.To)] = path.Clean(m.From)
-		}
-	}
+func uniqueResults(mounts Mounts, emit func(Result) bool) func(Result) bool {
 	type key struct {
 		name, reason string
 		mapped       bool
@@ -530,18 +542,9 @@ func uniqueResults(mappings []PathMapping, emit func(Result) bool) func(Result) 
 		if r.Err != nil {
 			k.name, k.reason = r.Err.Path, r.Err.Reason
 		}
-		if len(mounts) != 0 {
-			// Walking up by component picks the most specific mount. Keep
-			// unmapped local paths distinct from identically named host paths.
-			for dir := k.name; ; dir = path.Dir(dir) {
-				if host, ok := mounts[dir]; ok {
-					k.name, k.mapped = path.Join(host, k.name[len(dir):]), true
-					break
-				}
-				if dir == "/" || dir == "." {
-					break
-				}
-			}
+		// Keep unmapped local paths distinct from identically named host paths.
+		if dir, host := mounts.local.lookup(k.name); path.IsAbs(host) && path.IsAbs(dir) {
+			k.name, k.mapped = path.Join(host, k.name[len(dir):]), true
 		}
 		if _, ok := seen[k]; ok {
 			return true
@@ -554,6 +557,7 @@ func uniqueResults(mappings []PathMapping, emit func(Result) bool) func(Result) 
 type walker struct {
 	fsys     WalkFS
 	opts     Options
+	mounts   Mounts
 	includes []Pattern
 	emit     func(Result) bool
 }
@@ -563,6 +567,8 @@ type walker struct {
 func walkFailure(name string, err error, target bool) Result {
 	reason := cert.ReasonWalkError
 	switch {
+	case errors.Is(err, errOutsideMounts):
+		reason = cert.ReasonOutOfScopeSymlink
 	case errors.Is(err, fs.ErrPermission):
 		reason = cert.ReasonPermissionDenied
 	case target:
@@ -662,27 +668,7 @@ func (w *walker) handleSymlink(ctx context.Context, link walkNode, fileMatched *
 		w.emit(walkFailure(link.watched, err, false))
 		return
 	}
-	resolved := target
-	if filepath.IsAbs(resolved) {
-		// Absolute target: translate through PathMappings if any prefix matches.
-		// Otherwise the path is left as-is and the containment check below decides.
-		resolved = w.translateAbsoluteTarget(resolved)
-	} else {
-		// Relative target: anchor at the symlink's parent directory.
-		resolved = filepath.Join(filepath.Dir(link.local), target)
-	}
-	resolved = filepath.ToSlash(filepath.Clean(resolved))
-
-	if !w.inAllowedScope(resolved) {
-		w.emit(Result{Err: &Error{
-			Path:   link.watched,
-			Reason: cert.ReasonOutOfScopeSymlink,
-			Err:    fmt.Errorf("resolved target %q is outside any configured scope", resolved),
-		}})
-		return
-	}
-
-	tinfo, err := w.fsys.Stat(resolved)
+	resolved, tinfo, err := w.resolveTarget(link.local, target)
 	if err != nil {
 		w.emit(walkFailure(link.watched, err, true))
 		return
@@ -699,56 +685,6 @@ func (w *walker) handleSymlink(ctx context.Context, link walkNode, fileMatched *
 			Path: link.watched, Pattern: fileMatched.raw, Info: link.info, LinkTo: resolved, Target: tinfo,
 		}})
 	}
-}
-
-// translateAbsoluteTarget rewrites an absolute path through the longest
-// matching PathMapping.From prefix, replacing it with the corresponding
-// PathMapping.To. The prefix match is segment-aware: a mapping with
-// From="/var" does not match "/var2/foo".
-//
-// When no mapping matches (or PathMappings is empty), the input is
-// returned unchanged. The containment check applied immediately after
-// will then decide whether the resulting path is acceptable.
-func (w *walker) translateAbsoluteTarget(target string) string {
-	if len(w.opts.PathMappings) == 0 {
-		return target
-	}
-	clean := path.Clean(target)
-	var bestFrom, bestTo string
-	for _, m := range w.opts.PathMappings {
-		if m.From == "" || m.To == "" {
-			continue
-		}
-		from := path.Clean(m.From)
-		if len(from) > len(bestFrom) && hasPathPrefix(clean, from) {
-			bestFrom, bestTo = from, m.To
-		}
-	}
-	if bestFrom == "" {
-		return target
-	}
-	return path.Join(bestTo, clean[len(bestFrom):])
-}
-
-// For clean paths, the root already includes the component separator.
-func hasPathPrefix(name, dir string) bool {
-	rest, ok := strings.CutPrefix(name, dir)
-	return ok && (dir == "/" || rest == "" || rest[0] == '/')
-}
-
-// inAllowedScope returns true iff p (already Clean'd, absolute) is equal to
-// or a descendant of one of PathMappings.To prefixes. When PathMappings is
-// empty, the scope is unbounded (legacy behaviour).
-func (w *walker) inAllowedScope(p string) bool {
-	if len(w.opts.PathMappings) == 0 {
-		return true
-	}
-	for _, m := range w.opts.PathMappings {
-		if m.To != "" && hasPathPrefix(p, path.Clean(m.To)) {
-			return true
-		}
-	}
-	return false
 }
 
 // matchClassify returns (leafMatch, descendOK). A leafMatch means the path

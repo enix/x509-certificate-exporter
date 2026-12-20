@@ -91,8 +91,10 @@ walk. Following directory links is off by default.
 
 For absolute symlink targets, the most specific `pathMappings` entry
 wins. A mapping from `/` to `/mnt/host` translates `/pki/ca.pem` to
-`/mnt/host/pki/ca.pem`. A mapping with `to: /` puts the entire local
-filesystem in scope for the walker's symlink target check.
+`/mnt/host/pki/ca.pem`. The walker checks every link in a chain against
+the declared directories, including links inside the target path. A
+mapping with `to: /` puts the entire local filesystem in scope for that
+check.
 
 File patterns count Unicode code points. For example, `?.pem` and
 `[é].pem` match `é.pem`, while `??.pem` does not. Each invalid UTF-8 byte
@@ -813,6 +815,7 @@ metrics provider with the synthetic `source_kind="kubernetes"`,
 | `permission_denied` | `file` | Permission denied while listing a directory, accessing a file or resolving a symlink |
 | `not_found` | `file` | A path was missing during traversal or disappeared before the read |
 | `broken_symlink` | `file` | Symlink target is missing or unreachable for a reason other than permissions |
+| `out_of_scope_symlink` | `file` | A link in the target chain points outside the configured mounts |
 | `walk_error` | `file` | Other filesystem traversal failure |
 | `decode_failed` | `kubeconfig` | Base64 decoding of an embedded `(client-)?certificate-data` field failed |
 

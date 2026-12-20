@@ -27,10 +27,12 @@ type Reader interface {
 	Read(path string) ([]byte, error)
 }
 
-type osReader struct{}
+type osReader struct {
+	mounts fileglob.Mounts
+}
 
-func (osReader) Read(p string) ([]byte, error) {
-	f, err := os.Open(p)
+func (r osReader) Read(p string) ([]byte, error) {
+	f, err := r.mounts.Open(p)
 	if err != nil {
 		return nil, err
 	}
@@ -124,7 +126,7 @@ func (a fileStamp) equal(b fileStamp) bool {
 // New creates a file source.
 func New(opts Options, logger *slog.Logger) *Source {
 	if opts.Reader == nil {
-		opts.Reader = osReader{}
+		opts.Reader = osReader{mounts: fileglob.NewMounts(opts.PathMappings)}
 	}
 	if opts.RefreshInterval <= 0 {
 		opts.RefreshInterval = DefaultRefreshInterval

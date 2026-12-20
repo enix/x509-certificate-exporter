@@ -13,7 +13,7 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
-// TestHelmRender drives two render-time checks against the chart:
+// TestHelmRender checks rendered resources and evaluates the shipped alerts.
 //
 //  1. POSITIVE — renders the chart with `test/render/all-watch-modes.yaml`
 //     (covers every host-path watch mode the chart supports) and verifies
@@ -39,6 +39,7 @@ import (
 //   - the parent directory, when the entry is a literal file path; or
 //   - the static prefix (segments before the first glob meta), when the
 //     entry contains a shell-glob (`*`, `?`, `[`, or `**`).
+//
 // One of the DaemonSet's `volumeMounts[].mountPath` values must equal
 // that required mount, or the check fails.
 func (m *X509Ce) TestHelmRender(ctx context.Context) (string, error) {
@@ -160,7 +161,39 @@ func (m *X509Ce) TestHelmRender(ctx context.Context) (string, error) {
 		fmt.Fprintf(&report, "%s: OK (passed with expected substrings)\n", name)
 	}
 
+	if err := m.testPrometheusAlerts(ctx, base); err != nil {
+		return report.String(), fmt.Errorf("testing rendered Prometheus alerts: %w", err)
+	}
+	report.WriteString("prometheus-alerts: OK (promtool)\n")
 	return report.String(), nil
+}
+
+// Exercise the actual expressions and hold times, including the interaction
+// between a counter's lookback window and the alert's pending period.
+func (m *X509Ce) testPrometheusAlerts(ctx context.Context, helm *dagger.Container) error {
+	rendered, err := helm.WithExec([]string{
+		"helm", "template", "release-name", "chart", "--show-only", "templates/prometheusrule.yaml",
+	}).Stdout(ctx)
+	if err != nil {
+		return err
+	}
+	var rule struct {
+		Spec yaml.Node `yaml:"spec"`
+	}
+	if err := yaml.Unmarshal([]byte(rendered), &rule); err != nil {
+		return err
+	}
+	rules, err := yaml.Marshal(&rule.Spec)
+	if err != nil {
+		return err
+	}
+	_, err = dag.Container().From(prometheusImage).
+		WithWorkdir("/tests").
+		WithNewFile("rules.yml", string(rules)).
+		WithFile("alerts.yml", m.Source.File("test/render/prometheus-alerts.test.yml")).
+		WithExec([]string{"/bin/promtool", "test", "rules", "alerts.yml"}).
+		Sync(ctx)
+	return err
 }
 
 // validateMountAlignment is the alignment-check core, factored out of

@@ -231,7 +231,7 @@ The shipped alerts:
 | `SourceDown` | `x509_source_up == 0` for 5m | critical |
 | `KubeTransportErrors` | `sum without (resource, reason) (increase(x509_kube_transport_errors_total[15m])) > 5` for 5m | warning |
 | `KubeTransportErrorsSustained` | Same expression, sustained 30m | critical |
-| `KeystorePassphraseFailures` | `increase(x509_{pkcs12,jks}_passphrase_failures_total[15m]) > 0` for 15m | warning |
+| `KeystorePassphraseFailures` | First observed increase in either keystore passphrase failure counter over 15m, with no hold time | warning |
 | `CertificateError` | `x509_cert_error > 0` for 15m (requires `exposePerCertificateErrorMetrics`) | warning |
 | `CertificateRenewal` | `(x509_cert_not_after - time())` below `warningDaysLeft` (28 by default) | warning |
 | `CertificateExpiration` | `(x509_cert_not_after - time())` below `criticalDaysLeft` (14 by default); also fires once past NotAfter | critical |
@@ -470,7 +470,7 @@ prometheusPodMonitor:
 | prometheusRules.disableBuiltinAlertGroup | bool | `false` | Skip all built-in alerts when using extraAlertGroups |
 | prometheusRules.extraAlertGroups | list | `[]` | Additional alert groups for custom configuration (example in `values.yaml`) |
 | prometheusRules.alertExprOverrides | object | `{}` | Map of alertName -> Prometheus expression that replaces the default `expr:` of the built-in rule with the same name. Useful for adding label filters in multi-cluster setups (`max by (cluster, …) (x509_cert_not_after - time()) < …`), swapping in aggregation functions, or anything else that doesn't fit through the existing knobs. |
-| prometheusRules.alertForOverrides | object | `{}` | Map of alertName -> `for:` duration that replaces the default. The shipped defaults are 5m for operational signals (Source*, KubeTransport*), 15m for state-based ones (Certificate*, CRL*, Keystore*), and 30m for the Sustained critical bands. Override values must be valid Prometheus duration strings (e.g. `30s`, `5m`, `1h`). |
+| prometheusRules.alertForOverrides | object | `{}` | Map of alertName -> `for:` duration that replaces the default. KeystorePassphraseFailures fires on the first observed increase (0s). Other defaults are 5m for operational signals (Source*, KubeTransport*), 15m for state-based ones (Certificate*, CRL*), and 30m for the Sustained critical bands. Use Prometheus durations such as `30s`, `5m` or `1h`. |
 | extraLabels | object | `{}` | Additional labels added to all chart objects |
 | podExtraLabels | object | `{}` | Additional labels added to all Pods |
 | podAnnotations | object | `{}` | Annotations added to all Pods |

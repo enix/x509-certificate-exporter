@@ -11,3 +11,4 @@ prometheusRules:
     CertificateRenewal: "max by (cluster) (x509_cert_not_after - time()) < (21 * 86400)"
   alertForOverrides:
     KubeTransportErrorsSustained: "1h30m"
+    KeystorePassphraseFailures: "3m"

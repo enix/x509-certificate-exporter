@@ -231,7 +231,7 @@ The shipped alerts:
 | `SourceDown` | `x509_source_up == 0` for 5m | critical |
 | `KubeTransportErrors` | `sum without (resource, reason) (increase(x509_kube_transport_errors_total[15m])) > 5` for 5m | warning |
 | `KubeTransportErrorsSustained` | Same expression, sustained 30m | critical |
-| `KeystorePassphraseFailures` | `increase(x509_{pkcs12,jks}_passphrase_failures_total[15m]) > 0` for 15m | warning |
+| `KeystorePassphraseFailures` | First observed increase in either keystore passphrase failure counter over 15m, with no hold time | warning |
 | `CertificateError` | `x509_cert_error > 0` for 15m (requires `exposePerCertificateErrorMetrics`) | warning |
 | `CertificateRenewal` | `(x509_cert_not_after - time())` below `warningDaysLeft` (28 by default) | warning |
 | `CertificateExpiration` | `(x509_cert_not_after - time())` below `criticalDaysLeft` (14 by default); also fires once past NotAfter | critical |

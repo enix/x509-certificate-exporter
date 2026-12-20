@@ -104,7 +104,8 @@ spec:
     {{- if .Values.prometheusRules.alertOnKeystorePassphraseFailures }}
     - alert: '{{ printf "%s %s" $rulePrefix "KeystorePassphraseFailures" | trim }}'
       expr: {{ default "(increase(x509_pkcs12_passphrase_failures_total[15m]) > 0) or (increase(x509_jks_passphrase_failures_total[15m]) > 0)" (get $exprOverrides "KeystorePassphraseFailures") | quote }}
-      for: {{ default "15m" (get $forOverrides "KeystorePassphraseFailures") }}
+      # A single increase is visible for less than the full lookback window.
+      for: {{ default "0s" (get $forOverrides "KeystorePassphraseFailures") }}
       labels:
         severity: {{ .Values.prometheusRules.keystorePassphraseFailuresSeverity }}
         {{- $extraLabels | nindent 0 }}

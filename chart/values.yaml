@@ -1093,7 +1093,7 @@ prometheusRules:
   # type: object
   # additionalProperties: {type: string, pattern: '^([0-9]+\.[0-9]+(ms|s|m|h|d|w|y)|([0-9]+(ms|s|m|h|d|w|y))+)$'}
   # @schema
-  # -- Map of alertName -> `for:` duration that replaces the default. The shipped defaults are 5m for operational signals (Source*, KubeTransport*), 15m for state-based ones (Certificate*, CRL*, Keystore*), and 30m for the Sustained critical bands. Override values must be valid Prometheus duration strings (e.g. `30s`, `5m`, `1h`).
+  # -- Map of alertName -> `for:` duration that replaces the default. KeystorePassphraseFailures fires on the first observed increase (0s). Other defaults are 5m for operational signals (Source*, KubeTransport*), 15m for state-based ones (Certificate*, CRL*), and 30m for the Sustained critical bands. Use Prometheus durations such as `30s`, `5m` or `1h`.
   alertForOverrides: {}
   #   KubeTransportErrorsSustained: "1h"
   #   CertificateError: "1m"

@@ -45,19 +45,13 @@ const (
 	ReasonNamespaceSyncFail  = "namespace_sync_failed"
 )
 
-// BundleReasons enumerates every static reason that may appear as a
-// label on `x509_source_errors_total`. Used by Registry pre-init to
-// materialise counter series at zero so they show up in /metrics and
-// in rate()/increase() the moment the first event lands — without
-// it, the absence-of-series ambiguity ("counter at 0" vs. "metric not
-// reporting") leaks into dashboards and alerts.
+// BundleReasons lists the reasons the registry initialises at zero for
+// each configured bundle source. Once Prometheus has scraped that zero,
+// rate() and increase() can detect the first error.
 //
-// HTTP-status reasons (`http_NNN`) are deliberately excluded — they're
-// dynamic and would require enumerating every code that the kube
-// apiserver might surface. Alerts aggregating across `reason` (the
-// pattern used by the chart's SourceErrors[Sustained] alert) still see
-// the static-reason baseline series, so the alert query is well-defined
-// before any error has fired.
+// The synthetic kubernetes/kube-api source creates its HTTP counters
+// on demand, even for rate_limited. Its source labels are distinct, so
+// the zeros below cannot serve as a baseline for those counters.
 var BundleReasons = []string{
 	ReasonBadPEM,
 	ReasonBadCRL,

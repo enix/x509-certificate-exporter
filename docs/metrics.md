@@ -419,17 +419,21 @@ Per-source error counter, broken down by reason code.
 
 - **Type**: counter
 - **Labels**: `source_kind`, `source_name`, `reason`
-- **Emitted lazily**: a series for a given `(source_kind, source_name,
-  reason)` triple appears the first time that error fires. Sources
-  that never err never produce series here. PromQL `increase(...) > 0`
-  works as the "any-error" probe regardless.
+- **Bundle sources** start with a zero counter for each static reason.
+  Once Prometheus has scraped that zero, `increase()` can detect the first error.
+- **[Kubernetes API errors](#transport-level-kubernetes-api)** create one
+  counter per observed reason on demand. This avoids publishing 103 series
+  per exporter for HTTP codes that may never occur.
 
-The `reason` label takes one of a stable set of values; see the
-[reason codes reference](#reason-codes) below.
+Prometheus uses the first sample of each series as its baseline. For
+example, a single HTTP 429 creates the `kube-api` counter for `rate_limited`
+at 1. The cumulative counter and warning log record the event, but
+`increase()` and `rate()` miss it. This also affects the recent errors
+table and the `SourceErrors` and `SourceErrorsSustained` alert rules.
+See the [reason codes reference](#reason-codes) for the full list.
 
 ```promql
-# Any new error in the last 15 minutes (the canonical "is something
-# wrong" probe)
+# Counter increases observed in the last 15 minutes
 increase(x509_source_errors_total[15m]) > 0
 
 # PKCS#12 passphrase failures specifically
@@ -778,10 +782,10 @@ metrics provider with the synthetic `source_kind="kubernetes"`,
 
 #### Transport-level (Kubernetes API)
 
-Emitted with `source_kind="kubernetes"`, `source_name="kube-api"`
-when client-go's HTTP round-trip surfaces a non-2xx response. These
-exist regardless of how many user-defined Kubernetes sources are
-configured — one synthetic series per reason code observed.
+All Kubernetes clients in one exporter share the synthetic labels
+`source_kind="kubernetes"` and `source_name="kube-api"`. The first
+response matching a reason below creates its counter. See the
+[first-sample limitation](#x509_source_errors_total).
 
 | Reason | Cause |
 | --- | --- |

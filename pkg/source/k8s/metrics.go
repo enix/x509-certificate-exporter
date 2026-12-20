@@ -63,6 +63,12 @@ type requestResult struct {
 // counter on its own is easy to miss when troubleshooting a "the
 // exporter is acting weird" report from a user without --debug.
 //
+// We intentionally create each kube-api counter on the first error.
+// Pre-initialising 401, 403, 429 and every 5xx would add 103 series per
+// exporter, most of which may never be used. Prometheus treats the first
+// sample as a baseline, so rate() and increase() miss errors already in
+// that sample. The cumulative counter and WARN logs still include them.
+//
 // The hook fires per-response, so a sustained outage produces a steady
 // stream of identical WARN lines. That's intentional: it makes the
 // problem visible. Rate-limiting could be added if the noise becomes

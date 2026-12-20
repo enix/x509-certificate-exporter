@@ -4,11 +4,58 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
+	"github.com/alecthomas/kong"
+
 	"github.com/enix/x509-certificate-exporter/v4/internal/config"
 )
+
+func TestWatchArgumentsPreservePaths(t *testing.T) {
+	configPath := filepath.Join(t.TempDir(), "config.yaml")
+	if err := os.WriteFile(configPath, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		long, short, suffix string
+	}{
+		{"--watch-file", "-f", ""},
+		{"--watch-dir", "-d", "/*"},
+		{"--watch-kubeconf", "-k", ""},
+	} {
+		t.Run(tc.long, func(t *testing.T) {
+			parse := func(args ...string) (config.Config, error) {
+				t.Helper()
+				var cli CLI
+				parser, err := kong.New(&cli)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if _, err := parser.Parse(append([]string{"--config", configPath}, args...)); err != nil {
+					t.Fatal(err)
+				}
+				return loadConfig(cli)
+			}
+			cfg, err := parse(tc.long+"=/tmp/issuer,1.pem", tc.short, "/tmp/issuer,2.pem")
+			if err != nil {
+				t.Fatal(err)
+			}
+			var paths []string
+			for _, s := range cfg.Sources {
+				paths = append(paths, s.Paths...)
+			}
+			want := []string{"/tmp/issuer,1.pem" + tc.suffix, "/tmp/issuer,2.pem" + tc.suffix}
+			if !slices.Equal(paths, want) {
+				t.Fatalf("paths=%q, want %q", paths, want)
+			}
+			if _, err := parse(tc.long, ""); err == nil || !strings.Contains(err.Error(), tc.long) {
+				t.Errorf("want an empty path error naming %s, got %v", tc.long, err)
+			}
+		})
+	}
+}
 
 func TestMissingExplicitConfigWithCLIWatch(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "missing.yaml")

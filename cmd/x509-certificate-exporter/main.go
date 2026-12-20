@@ -16,6 +16,7 @@ import (
 	"os/signal"
 	"regexp"
 	"runtime"
+	"slices"
 	"strings"
 	"syscall"
 	"time"
@@ -51,9 +52,9 @@ import (
 // CLI flags only override a few headline fields.
 type CLI struct {
 	Config           string   `name:"config" short:"C" help:"Path to YAML config. If empty, search standard locations."`
-	WatchFiles       []string `name:"watch-file" short:"f" help:"Watch a single PEM file. Repeatable."`
-	WatchDirs        []string `name:"watch-dir" short:"d" help:"Watch all files in a directory (one level)."`
-	WatchKubeconfs   []string `name:"watch-kubeconf" short:"k" help:"Watch certificates embedded in a kubeconfig file."`
+	WatchFiles       []string `name:"watch-file" short:"f" sep:"none" help:"Watch one PEM file. Repeat for each path."`
+	WatchDirs        []string `name:"watch-dir" short:"d" sep:"none" help:"Watch one directory (one level). Repeat for each path."`
+	WatchKubeconfs   []string `name:"watch-kubeconf" short:"k" sep:"none" help:"Watch certificates in one kubeconfig. Repeat for each path."`
 	WatchKubeSecrets bool     `name:"watch-kube-secrets" help:"Enable Kubernetes secrets scanning."`
 	Listen           string   `name:"listen-address" short:"b" help:"Listen address."`
 	WebConfigFile    string   `name:"web.config.file" help:"Exporter-toolkit web configuration file."`
@@ -72,6 +73,15 @@ func main() {
 }
 
 func loadConfig(cli CLI) (config.Config, error) {
+	// In particular, an empty --watch-dir would expand to the glob /*.
+	switch {
+	case slices.Contains(cli.WatchFiles, ""):
+		return config.Config{}, errors.New("--watch-file requires a non-empty path")
+	case slices.Contains(cli.WatchDirs, ""):
+		return config.Config{}, errors.New("--watch-dir requires a non-empty path")
+	case slices.Contains(cli.WatchKubeconfs, ""):
+		return config.Config{}, errors.New("--watch-kubeconf requires a non-empty path")
+	}
 	cfg, path, err := config.FindAndLoad(cli.Config)
 	if err != nil {
 		// CLI-only mode is available when discovery found no config file.

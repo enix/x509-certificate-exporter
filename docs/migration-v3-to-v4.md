@@ -318,6 +318,12 @@ not recommended** — they may be removed in a future release. The
 richer flags (`--secret-type`, `--include-namespace`, …) have no v4
 CLI equivalent: express those rules in YAML.
 
+`--watch-file`, `--watch-dir` and `--watch-kubeconf` each take one
+non-empty path per argument, as in v3. A comma is part of the filename.
+If you used the comma-separated shorthand in an earlier v4 build, change
+`-f a.pem,b.pem` to `-f a.pem -f b.pem`. For a single file named
+`issuer,1.pem`, pass `-f issuer,1.pem` without escaping the comma.
+
 For a [standalone installation](./faq.md#how-do-i-monitor-a-non-kubernetes-host),
 check the exporter's YAML file before upgrading. Unknown keys and extra
 YAML documents now stop startup. Remove `log.timing` and

@@ -67,9 +67,10 @@ base_url="https://github.com/dagger/dagger/releases/download/${version}"
 
 echo "dagger-cli: provisioning ${version} (${os}/${arch})" >&2
 
-tmp=$(mktemp -d)
-# shellcheck disable=SC2064 # expand tmp now, not at trap time
-trap "rm -rf '$tmp'" EXIT
+# Stage on the cache filesystem so the final rename is atomic.
+mkdir -p "$cache_root"
+tmp=$(mktemp -d "${cache_root}/.staging-XXXXXX")
+trap 'rm -rf "$tmp"' EXIT
 
 curl -fsSL --retry 3 -o "${tmp}/${tarball}" "${base_url}/${tarball}"
 curl -fsSL --retry 3 -o "${tmp}/checksums.txt" "${base_url}/checksums.txt"
@@ -93,12 +94,10 @@ fi
 tar -xzf "${tmp}/${tarball}" -C "$tmp" dagger
 chmod +x "${tmp}/dagger"
 
-# Publish atomically: a concurrent shell either sees no dir or a complete
-# one, never a half-extracted binary.
-mkdir -p "$cache_root"
-staging=$(mktemp -d "${cache_root}/.staging-XXXXXX")
-mv "${tmp}/dagger" "${staging}/dagger"
-mv "$staging" "$target_dir" 2>/dev/null || rm -rf "$staging"
+# Publish the file itself. Moving a staging directory to a destination
+# created by a concurrent install would nest it inside that directory.
+mkdir -p -m 700 "$target_dir"
+mv -f "${tmp}/dagger" "$target_bin"
 
 [ -x "$target_bin" ] || { echo "dagger-cli: provisioning failed" >&2; exit 1; }
 printf '%s\n' "$target_dir"

@@ -1,0 +1,5 @@
+cabundlesExporter:
+  enabled: true
+  resources:
+    mutating: false
+    validating: false

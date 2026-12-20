@@ -10,3 +10,15 @@
     {{- fail "secretsExporter.enabled requires at least one key in secretsExporter.secretTypes or secretsExporter.configMapKeys" -}}
   {{- end -}}
 {{- end -}}
+
+{{- $ca := .Values.cabundlesExporter -}}
+{{- $resources := $ca.resources | default dict -}}
+{{- if and $ca.enabled (not (or $resources.mutating $resources.validating $resources.apiservice $resources.crdConversion)) -}}
+  {{- fail "cabundlesExporter.enabled requires at least one resource in cabundlesExporter.resources" -}}
+{{- end -}}
+
+{{- /* The Deployment and a DaemonSet named secrets can target the same ConfigMap. */ -}}
+{{- $namedSecrets := hasKey (.Values.hostPathsExporter.daemonSets | default dict) "secrets" -}}
+{{- if and $namedSecrets (or $source.enabled $ca.enabled) (eq (include "x509-certificate-exporter.deploymentConfigKind" .) "ConfigMap") -}}
+  {{- fail "hostPathsExporter.daemonSets.secrets conflicts with the Deployment ConfigMap. Choose a different DaemonSet name" -}}
+{{- end -}}

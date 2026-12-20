@@ -167,7 +167,10 @@ data:
 
     cache:
       filePoll:
-        interval: {{ default "300s" (dig "refreshInterval" $.Values.hostPathsExporter.refreshInterval $dsDef) }}
+        {{- $interval := default "300s" (dig "refreshInterval" $.Values.hostPathsExporter.refreshInterval $dsDef) }}
+        {{- /* Validate the effective override with Go's duration parser. */}}
+        {{- $_ := mustDateModify $interval now }}
+        interval: {{ $interval | quote }}
         skipUnchanged: true
 
     sources:

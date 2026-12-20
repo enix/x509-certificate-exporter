@@ -1,0 +1,8 @@
+secretsExporter:
+  enabled: false
+hostPathsExporter:
+  refreshInterval: invalid-unused-default
+  watchFiles: [/etc/node.pem]
+  daemonSets:
+    secrets:
+      refreshInterval: 1m30s

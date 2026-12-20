@@ -1,0 +1,8 @@
+secretsExporter:
+  enabled: false
+cabundlesExporter:
+  enabled: true
+hostPathsExporter:
+  daemonSets:
+    secrets:
+      watchFiles: [/etc/node.pem]

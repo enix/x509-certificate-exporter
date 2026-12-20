@@ -94,7 +94,7 @@ func summarise(fams map[string]*dto.MetricFamily) string {
 		return "(no metrics scraped)"
 	}
 	out := fmt.Sprintf("scraped %d metric families\n", len(fams))
-	for _, name := range []string{"x509_source_up", "x509_source_bundles", "x509_source_errors_total", "x509_cert_not_after"} {
+	for _, name := range []string{"x509_source_up", "x509_source_bundles", "x509_source_errors_total", "x509_cert_not_after", "x509_cert_expired"} {
 		fam := fams[name]
 		if fam == nil {
 			out += fmt.Sprintf("  %s: <missing>\n", name)
@@ -134,9 +134,8 @@ func tryScrape(url string) (map[string]*dto.MetricFamily, error) {
 	return p.TextToMetricFamilies(resp.Body)
 }
 
-// The hostPath fixture deliberately includes an out-of-scope link. Wait
-// for evidence that the walker processed it and the valid files. A zero
-// health gauge alone could also just mean that the first scan is pending.
+// The hostPath fixture deliberately includes an out-of-scope link. Its
+// rejection can be counted mid-scan, so wait for every valid file too.
 func hasInitialMetrics(fams map[string]*dto.MetricFamily) bool {
 	up := fams["x509_source_up"]
 	for _, source := range []string{"cluster-secrets", "cluster-cabundles"} {
@@ -145,6 +144,10 @@ func hasInitialMetrics(fams map[string]*dto.MetricFamily) bool {
 			return false
 		}
 	}
+	file := find(up, map[string]string{"source_kind": "file", "source_name": "host-paths-nodes"})
+	if file == nil || file.GetGauge() == nil || file.GetGauge().GetValue() != 0 {
+		return false
+	}
 	rejected := find(fams["x509_source_errors_total"], map[string]string{
 		"source_kind": "file", "source_name": "host-paths-nodes", "reason": "out_of_scope_symlink",
 	})
@@ -152,27 +155,22 @@ func hasInitialMetrics(fams map[string]*dto.MetricFamily) bool {
 		return false
 	}
 
-	naFam := fams["x509_cert_not_after"]
-	if naFam == nil {
-		return false
-	}
-	hostPathSeen := false
-	k8sSeen := false
-	for _, m := range naFam.GetMetric() {
-		for _, l := range m.GetLabel() {
-			switch l.GetName() {
-			case "filepath":
-				if l.GetValue() != "" {
-					hostPathSeen = true
-				}
-			case "secret_name", "configmap_name":
-				if l.GetValue() != "" {
-					k8sSeen = true
-				}
-			}
+	notAfter := fams["x509_cert_not_after"]
+	for _, sc := range scenarios.AllHostPath() {
+		if sc.ExpectReason != "" {
+			continue
+		}
+		want := hostPathLabels(sc)
+		if find(notAfter, want) == nil || find(fams["x509_cert_expired"], want) == nil {
+			return false
 		}
 	}
-	return hostPathSeen && k8sSeen
+	for _, m := range notAfter.GetMetric() {
+		if labelValue(m, "secret_name") != "" || labelValue(m, "configmap_name") != "" {
+			return true
+		}
+	}
+	return false
 }
 
 func TestExporterCoversAllScenarios(t *testing.T) {
@@ -417,12 +415,16 @@ func sourceLabels(kind string) (ns, name, key string) {
 	return "secret_namespace", "secret_name", "secret_key"
 }
 
-func assertHostPathCert(t *testing.T, notAfter, expired *dto.MetricFamily, sc scenarios.HostPathScenario) {
-	t.Helper()
-	want := map[string]string{
+func hostPathLabels(sc scenarios.HostPathScenario) map[string]string {
+	return map[string]string{
 		"filepath":   sc.FilepathLabel,
 		"subject_CN": sc.SubjectCN,
 	}
+}
+
+func assertHostPathCert(t *testing.T, notAfter, expired *dto.MetricFamily, sc scenarios.HostPathScenario) {
+	t.Helper()
+	want := hostPathLabels(sc)
 	if find(notAfter, want) == nil {
 		t.Fatalf("no x509_cert_not_after series with %v", want)
 	}

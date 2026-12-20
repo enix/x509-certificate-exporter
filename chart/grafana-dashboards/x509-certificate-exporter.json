@@ -576,7 +576,7 @@
             "type": "prometheus"
           },
           "editorMode": "code",
-          "expr": "(count((((x509_cert_not_after{cluster=~\"$cluster\",job=~\"$job\",instance=~\"$instance\"} - time()) >= $list_start) < ($list_threshold * 86400))) or (0 * count(x509_cert_not_after{cluster=~\"$cluster\",job=~\"$job\",instance=~\"$instance\"})))",
+          "expr": "(count((((x509_cert_not_after{cluster=~\"$cluster\",job=~\"$job\",instance=~\"$instance\"} - time()) >= $list_start) < ($list_threshold * 86400))) or (0 * count(x509_cert_not_after{cluster=~\"$cluster\",job=~\"$job\",instance=~\"$instance\"})) or (0 * count(x509_exporter_build_info{cluster=~\"$cluster\",job=~\"$job\",instance=~\"$instance\"})))",
           "refId": "A",
           "instant": true,
           "range": false,
@@ -649,7 +649,7 @@
             "type": "prometheus"
           },
           "editorMode": "code",
-          "expr": "clamp_min((count((((x509_cert_not_after{cluster=~\"$cluster\",job=~\"$job\",instance=~\"$instance\"} - time()) >= $list_start) < ($list_threshold * 86400))) or (0 * count(x509_cert_not_after{cluster=~\"$cluster\",job=~\"$job\",instance=~\"$instance\"}))) - $list_limit, 0)",
+          "expr": "clamp_min((count((((x509_cert_not_after{cluster=~\"$cluster\",job=~\"$job\",instance=~\"$instance\"} - time()) >= $list_start) < ($list_threshold * 86400))) or (0 * count(x509_cert_not_after{cluster=~\"$cluster\",job=~\"$job\",instance=~\"$instance\"})) or (0 * count(x509_exporter_build_info{cluster=~\"$cluster\",job=~\"$job\",instance=~\"$instance\"}))) - $list_limit, 0)",
           "refId": "A",
           "instant": true,
           "range": false,

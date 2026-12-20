@@ -8,9 +8,12 @@ sum(max by (cluster, job, instance) (x509_source_errors_total{cluster=~\\\"$clus
 topk(10, sum by (cluster, job, instance) (rate(x509_source_errors_total{cluster=~\\\"$cluster\\\",job=~\\\"$job\\\",instance=~\\\"$instance\\\"}[6h])))
 topk(10, sum by (cluster, job, instance) (x509_source_errors_total{cluster=~\\\"$cluster\\\",job=~\\\"$job\\\",instance=~\\\"$instance\\\"}))
 ^(cluster|job|instance|Value)$
-# Filter the list before applying the row limit. Check both validity quantiles.
+# Filter the list before applying the row limit.
 bottomk($list_limit, (((x509_cert_not_after{cluster=~\\\"$cluster\\\",job=~\\\"$job\\\",instance=~\\\"$instance\\\"} - time()) \u003e= $list_start) \u003c ($list_threshold * 86400)))
-- $list_limit, 0)
+# Matches and Omitted show zero for an empty inventory only if the target reports.
+or (0 * count(x509_cert_not_after{cluster=~\\\"$cluster\\\",job=~\\\"$job\\\",instance=~\\\"$instance\\\"})) or (0 * count(x509_exporter_build_info{cluster=~\\\"$cluster\\\",job=~\\\"$job\\\",instance=~\\\"$instance\\\"})))\"
+or (0 * count(x509_cert_not_after{cluster=~\\\"$cluster\\\",job=~\\\"$job\\\",instance=~\\\"$instance\\\"})) or (0 * count(x509_exporter_build_info{cluster=~\\\"$cluster\\\",job=~\\\"$job\\\",instance=~\\\"$instance\\\"}))) - $list_limit, 0)
+# Check both validity quantiles.
 count by (issuer_CN, issuer_O)
 quantile(0.5, (x509_cert_not_after{
 quantile(0.95, (x509_cert_not_after{

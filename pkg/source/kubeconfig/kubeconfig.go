@@ -230,6 +230,14 @@ func (s *Source) emit(id entryID, b64Data, refPath string, sink cert.Sink, seen 
 }
 
 func (s *Source) readReference(configPath, ref string) ([]byte, error) {
+	// Compare against absolute mounts without changing the source label.
+	if len(s.opts.PathMappings) > 0 && !filepath.IsAbs(configPath) {
+		abs, err := filepath.Abs(configPath)
+		if err != nil {
+			return nil, err
+		}
+		configPath = abs
+	}
 	absolute := filepath.IsAbs(ref)
 	if !absolute {
 		ref = filepath.Join(filepath.Dir(configPath), ref)

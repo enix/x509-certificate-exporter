@@ -178,28 +178,30 @@ users:
     client-certificate-data: %s
 `, filepath.Join(host, "pki", "ca.pem"), filepath.Join(host, "pki-user.pem"), base64.StdEncoding.EncodeToString(makeCert(t, "embedded")))
 	write(own, "admin.conf", []byte(cfg))
-	path := filepath.Join(own, "admin.conf")
-	var healthy bool
-	src := New(Options{
-		Name: "kc", Paths: []string{path},
-		PathMappings: []fileglob.PathMapping{
-			{From: host, To: first},
-			{From: filepath.Join(host, "pki"), To: pki},
-			{From: host, To: own},
-		},
-		OnHealth: func(up bool) { healthy = up },
-	}, nopLogger())
-	sink := &fakeSink{}
-	src.runOnce(t.Context(), sink, true)
-	want := map[string]string{"cluster/web": "ca", "cluster/local": "local", "user/admin": "user", "user/embedded": "embedded"}
-	for _, b := range sink.upsert {
-		if b.Source.Location != path || len(b.Items) != 1 || b.Items[0].Cert == nil || b.Items[0].Cert.Subject.CommonName != want[b.Source.Key] {
-			t.Errorf("unexpected certificate for %s: items=%v errors=%v", b.Source, b.Items, b.Errors)
+	t.Chdir(filepath.Dir(own))
+	for _, path := range []string{filepath.Join(own, "admin.conf"), filepath.Join(filepath.Base(own), "admin.conf")} {
+		var healthy bool
+		src := New(Options{
+			Name: "kc", Paths: []string{path},
+			PathMappings: []fileglob.PathMapping{
+				{From: host, To: first},
+				{From: filepath.Join(host, "pki"), To: pki},
+				{From: host, To: own},
+			},
+			OnHealth: func(up bool) { healthy = up },
+		}, nopLogger())
+		sink := &fakeSink{}
+		src.runOnce(t.Context(), sink, true)
+		want := map[string]string{"cluster/web": "ca", "cluster/local": "local", "user/admin": "user", "user/embedded": "embedded"}
+		for _, b := range sink.upsert {
+			if b.Source.Location != path || len(b.Items) != 1 || b.Items[0].Cert == nil || b.Items[0].Cert.Subject.CommonName != want[b.Source.Key] {
+				t.Errorf("unexpected certificate for %s: items=%v errors=%v", b.Source, b.Items, b.Errors)
+			}
+			delete(want, b.Source.Key)
 		}
-		delete(want, b.Source.Key)
-	}
-	if !healthy || len(want) != 0 {
-		t.Fatalf("healthy=%t missing=%v", healthy, want)
+		if !healthy || len(want) != 0 {
+			t.Fatalf("config=%s healthy=%t missing=%v", path, healthy, want)
+		}
 	}
 }
 
@@ -223,7 +225,11 @@ func TestKubeconfigMappingBoundaries(t *testing.T) {
 	if _, err := src.readReference(config, local); err != nil {
 		t.Errorf("already mounted reference: %v", err)
 	}
-	for _, ref := range []string{outside, filepath.Join("..", "pki-other.pem")} {
+	escape := filepath.Join("..", "pki-other.pem")
+	if err := os.Symlink(escape, filepath.Join(mount, "link.pem")); err != nil {
+		t.Fatal(err)
+	}
+	for _, ref := range []string{outside, escape, "link.pem"} {
 		if _, err := src.readReference(config, ref); err == nil {
 			t.Errorf("reference outside the mount was read: %s", ref)
 		}

@@ -8,6 +8,40 @@ import (
 	"time"
 )
 
+func TestLoadFileStrictYAML(t *testing.T) {
+	for _, tc := range []struct {
+		name, data, wantErr string
+	}{
+		{"empty", "", ""},
+		{"comment only", "# CLI supplies the sources\n", ""},
+		{"single document", "---\nserver: {systemdSocket: true}\n...\n# end\n", ""},
+		{"unknown key", "sorces: []", "sorces"},
+		{"nested typo", "server: {listne: ':9911'}", "listne"},
+		{"removed timing", "log: {timing: false}", "timing"},
+		{"removed workers", "sources: [{kind: file, name: host, paths: [cert.pem], workers: 4}]", "workers"},
+		{"second document", "{}\n---\nsources: []", "single YAML document"},
+		{"empty second document", "{}\n---\n", "single YAML document"},
+		{"malformed second document", "{}\n---\nsources: [", "yaml:"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "config.yaml")
+			if err := os.WriteFile(path, []byte(tc.data), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			cfg, err := LoadFile(path)
+			if tc.wantErr != "" {
+				if err == nil || !strings.Contains(err.Error(), path) || !strings.Contains(err.Error(), tc.wantErr) {
+					t.Fatalf("want error identifying %q and %q, got %v", path, tc.wantErr, err)
+				}
+				return
+			}
+			if err != nil || cfg.Server.Listen != DefaultListenAddress {
+				t.Fatalf("listen = %q, err = %v", cfg.Server.Listen, err)
+			}
+		})
+	}
+}
+
 func TestDefaultsApplied(t *testing.T) {
 	c := Default()
 	if c.Server.Listen != ":9793" {

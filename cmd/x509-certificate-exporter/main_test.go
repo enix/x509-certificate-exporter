@@ -18,6 +18,17 @@ func TestMissingExplicitConfigWithCLIWatch(t *testing.T) {
 	}
 }
 
+func TestInvalidConfigWithCLIWatch(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "config.yaml")
+	if err := os.WriteFile(path, []byte("sorces: []\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	_, err := loadConfig(CLI{Config: path, WatchFiles: []string{"cert.pem"}})
+	if err == nil || !strings.Contains(err.Error(), "sorces") {
+		t.Fatalf("CLI watch must preserve configuration errors, got %v", err)
+	}
+}
+
 func TestSourceNameLabelSelection(t *testing.T) {
 	for _, tc := range []struct {
 		name  string

@@ -312,24 +312,23 @@ v3 was driven entirely by CLI flags (`--watch-dir`, `--secret-type`,
 truth (`--config /etc/x509-exporter/config.yaml`). A subset of the v3
 flags (`--watch-file`, `--watch-dir`, `--watch-kubeconf`,
 `--watch-kube-secrets`, `--listen-address`, `--web.config.file`,
-`--debug`, `--profile`) still works as ergonomic shortcuts mapped
+`--web.systemd-socket` on Linux, `--debug`, `--profile`) still works as shortcuts mapped
 onto the YAML schema at parse time, but **their use is deprecated and
 not recommended** — they may be removed in a future release. The
 richer flags (`--secret-type`, `--include-namespace`, …) have no v4
 CLI equivalent: express those rules in YAML.
 
-If you deploy via the Helm chart, **you don't see this**: the chart
-generates the YAML config from the same `values.yaml` you've always
-edited and ships it as a `ConfigMap`. The break applies only to:
+For a [standalone installation](./faq.md#how-do-i-monitor-a-non-kubernetes-host),
+check the exporter's YAML file before upgrading. Unknown keys and extra
+YAML documents now stop startup. Remove `log.timing` and
+`sources[].workers` from existing files. Neither option had any effect.
+On Linux, `server.systemdSocket: true` now requires a listener passed by
+systemd. Omit it for a service that binds its own address.
 
-1. Custom CLI invocations (systemd units, dev environments running the
-   binary directly).
-2. Forks of the chart that assemble flags by hand instead of going
-   through the official chart's templates.
-
-For standalone use, see [`docs/faq.md`](./faq.md) (the
-"non-Kubernetes host" entry) and the exhaustive `dev/values.yaml` for
-every supported source kind.
+The Helm chart generates this file from the chart values and mounts it
+from a ConfigMap or, for literal passphrases, a Secret. Keep passing
+`values.yaml` to Helm. Only the generated exporter configuration belongs
+in `--config`.
 
 ---
 

@@ -8,8 +8,10 @@
 package config
 
 import (
+	"bytes"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path"
 	"path/filepath"
@@ -86,7 +88,6 @@ type Server struct {
 type Log struct {
 	Level  string `yaml:"level"`
 	Format string `yaml:"format"`
-	Timing bool   `yaml:"timing"`
 }
 
 type Diagnostics struct {
@@ -122,7 +123,6 @@ type Source struct {
 	Namespaces *Namespaces    `yaml:"namespaces,omitempty"`
 	Secrets    *SecretsCfg    `yaml:"secrets,omitempty"`
 	ConfigMaps *ConfigMapsCfg `yaml:"configMaps,omitempty"`
-	Workers    int            `yaml:"workers,omitempty"`
 
 	// cabundle-only
 	CABundles *CABundlesCfg `yaml:"cabundles,omitempty"`
@@ -280,7 +280,7 @@ func Default() Config {
 			ReadTimeout:  DefaultReadTimeout,
 			WriteTimeout: DefaultWriteTimeout,
 		},
-		Log:         Log{Level: DefaultLogLevel, Format: DefaultLogFormat, Timing: true},
+		Log:         Log{Level: DefaultLogLevel, Format: DefaultLogFormat},
 		Diagnostics: Diagnostics{Pprof: Pprof{Listen: DefaultPprofAddress}},
 		Metrics: Metrics{
 			ExposeExpired:                true,
@@ -291,15 +291,25 @@ func Default() Config {
 	}
 }
 
-// LoadFile loads a YAML config from path.
+// LoadFile reads at most one YAML document. An empty file keeps the
+// defaults so that CLI flags can still supply the sources.
 func LoadFile(path string) (Config, error) {
 	data, err := os.ReadFile(path)
 	if err != nil {
 		return Config{}, fmt.Errorf("read config: %w", err)
 	}
 	cfg := Default()
-	if err := yaml.Unmarshal(data, &cfg); err != nil {
+	dec := yaml.NewDecoder(bytes.NewReader(data))
+	dec.KnownFields(true)
+	if err := dec.Decode(&cfg); err != nil && !errors.Is(err, io.EOF) {
 		return Config{}, fmt.Errorf("parse config %s: %w", path, err)
+	}
+	var extra yaml.Node
+	if err := dec.Decode(&extra); !errors.Is(err, io.EOF) {
+		if err != nil {
+			return Config{}, fmt.Errorf("parse config %s: %w", path, err)
+		}
+		return Config{}, fmt.Errorf("parse config %s: expected a single YAML document", path)
 	}
 	mergeDefaults(&cfg)
 	if err := Validate(cfg); err != nil {

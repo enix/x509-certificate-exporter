@@ -1,0 +1,4 @@
+# The loopback upstream and the wildcard probe listener share a Pod.
+rbacProxy:
+  enabled: true
+  upstreamListenPort: 8080

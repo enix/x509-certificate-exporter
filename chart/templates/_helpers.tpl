@@ -18,13 +18,25 @@ auth-gated (webConfiguration set or rbacProxy.enabled). User-set
 probeListenPort > 0 takes precedence.
 */}}
 {{- define "x509-certificate-exporter.probeListenPort" -}}
-{{- if gt (int .Values.probeListenPort) 0 -}}
-{{- .Values.probeListenPort -}}
-{{- else if or .Values.webConfiguration .Values.webConfigurationExistingSecret .Values.rbacProxy.enabled -}}
-8080
-{{- else -}}
-0
+{{- $probe := int .Values.probeListenPort -}}
+{{- if and (eq $probe 0) (or .Values.webConfiguration .Values.webConfigurationExistingSecret .Values.rbacProxy.enabled) -}}
+  {{- $probe = 8080 -}}
 {{- end -}}
+{{/* Check the actual listeners after applying the automatic probe port. */}}
+{{- $metrics := int .Values.podListenPort -}}
+{{- if eq $probe $metrics -}}
+  {{- fail (printf "probeListenPort (%d) conflicts with podListenPort. Set probeListenPort to a different port" $probe) -}}
+{{- end -}}
+{{- if .Values.rbacProxy.enabled -}}
+  {{- $upstream := int .Values.rbacProxy.upstreamListenPort -}}
+  {{- if eq $upstream $metrics -}}
+    {{- fail (printf "rbacProxy.upstreamListenPort (%d) conflicts with podListenPort" $upstream) -}}
+  {{- end -}}
+  {{- if eq $probe $upstream -}}
+    {{- fail (printf "probeListenPort (%d) conflicts with rbacProxy.upstreamListenPort. Set probeListenPort to a different port" $probe) -}}
+  {{- end -}}
+{{- end -}}
+{{- $probe -}}
 {{- end -}}
 
 {{/*

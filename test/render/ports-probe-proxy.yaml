@@ -1,0 +1,9 @@
+secretsExporter:
+  enabled: false
+hostPathsExporter:
+  daemonSets:
+    nodes:
+      watchDirectories: [/etc/ssl]
+rbacProxy:
+  enabled: true
+podListenPort: 8080

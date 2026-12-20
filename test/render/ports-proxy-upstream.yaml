@@ -1,0 +1,3 @@
+rbacProxy:
+  enabled: true
+  upstreamListenPort: 9793

@@ -476,8 +476,6 @@ func (s *Source) setWatching(kind string, active bool) {
 func (s *Source) runSecretsDirect(ctx context.Context, sink cert.Sink, firstSyncDone chan<- struct{}) {
 	listBackoff := InitialBackoff
 	watchBackoff := InitialBackoff
-	resync := time.NewTicker(s.opts.ResyncEvery)
-	defer resync.Stop()
 	firstSync := true
 
 	for {
@@ -507,7 +505,7 @@ func (s *Source) runSecretsDirect(ctx context.Context, sink cert.Sink, firstSync
 			close(firstSyncDone)
 		}
 
-		needResync, flap := s.watchSecretLoop(ctx, sink, rv, resync.C)
+		needResync, flap := s.watchSecretLoop(ctx, sink, rv)
 		if !needResync {
 			return // ctx cancelled
 		}
@@ -603,7 +601,7 @@ func (s *Source) listSecretPages(ctx context.Context, sink cert.Sink) (rv string
 //     extra backoff on top of any LIST retry, so an auth-token-expiry or
 //     network blip that re-establishes a watch only to immediately drop
 //     it doesn't translate into a tight LIST/WATCH loop.
-func (s *Source) watchSecretLoop(ctx context.Context, sink cert.Sink, rv string, resyncC <-chan time.Time) (needResync, flap bool) {
+func (s *Source) watchSecretLoop(ctx context.Context, sink cert.Sink, rv string) (needResync, flap bool) {
 	watcher, err := s.opts.Client.CoreV1().Secrets(s.opts.Namespace).Watch(ctx, metav1.ListOptions{
 		LabelSelector:       s.opts.SecretSelector.LabelSelector,
 		FieldSelector:       s.opts.SecretSelector.FieldSelector,
@@ -619,6 +617,9 @@ func (s *Source) watchSecretLoop(ctx context.Context, sink cert.Sink, rv string,
 		return true, true // failed to even open the stream — treat like a flap
 	}
 	defer watcher.Stop()
+	// A slow LIST or reconnect must not consume the next WATCH interval.
+	resync := time.NewTimer(s.opts.ResyncEvery)
+	defer resync.Stop()
 	s.setWatching(cert.KindKubeSecret, true)
 	defer s.setWatching(cert.KindKubeSecret, false)
 	started := time.Now()
@@ -628,7 +629,7 @@ func (s *Source) watchSecretLoop(ctx context.Context, sink cert.Sink, rv string,
 		select {
 		case <-ctx.Done():
 			return false, false
-		case <-resyncC:
+		case <-resync.C:
 			s.log.Debug("resync timer fired")
 			return true, false
 		case <-s.relistSecrets:
@@ -693,8 +694,6 @@ func (s *Source) deleteAbsentRefs(sink cert.Sink, kind string, seen map[string]s
 func (s *Source) runConfigMapsDirect(ctx context.Context, sink cert.Sink, firstSyncDone chan<- struct{}) {
 	listBackoff := InitialBackoff
 	watchBackoff := InitialBackoff
-	resync := time.NewTicker(s.opts.ResyncEvery)
-	defer resync.Stop()
 	firstSync := true
 
 	for {
@@ -721,7 +720,7 @@ func (s *Source) runConfigMapsDirect(ctx context.Context, sink cert.Sink, firstS
 			close(firstSyncDone)
 		}
 
-		needResync, flap := s.watchConfigMapLoop(ctx, sink, rv, resync.C)
+		needResync, flap := s.watchConfigMapLoop(ctx, sink, rv)
 		if !needResync {
 			return // ctx cancelled
 		}
@@ -794,7 +793,7 @@ func (s *Source) listConfigMapPages(ctx context.Context, sink cert.Sink) (rv str
 
 // watchConfigMapLoop is the WATCH counterpart to watchSecretLoop. See
 // that function's doc-comment for the meaning of needResync and flap.
-func (s *Source) watchConfigMapLoop(ctx context.Context, sink cert.Sink, rv string, resyncC <-chan time.Time) (needResync, flap bool) {
+func (s *Source) watchConfigMapLoop(ctx context.Context, sink cert.Sink, rv string) (needResync, flap bool) {
 	watcher, err := s.opts.Client.CoreV1().ConfigMaps(s.opts.Namespace).Watch(ctx, metav1.ListOptions{
 		LabelSelector:       s.opts.ConfigMapSelector.LabelSelector,
 		FieldSelector:       s.opts.ConfigMapSelector.FieldSelector,
@@ -810,6 +809,9 @@ func (s *Source) watchConfigMapLoop(ctx context.Context, sink cert.Sink, rv stri
 		return true, true
 	}
 	defer watcher.Stop()
+	// As for Secrets, start a fresh resync deadline once the WATCH opens.
+	resync := time.NewTimer(s.opts.ResyncEvery)
+	defer resync.Stop()
 	s.setWatching(cert.KindKubeConfigMap, true)
 	defer s.setWatching(cert.KindKubeConfigMap, false)
 	started := time.Now()
@@ -819,7 +821,7 @@ func (s *Source) watchConfigMapLoop(ctx context.Context, sink cert.Sink, rv stri
 		select {
 		case <-ctx.Done():
 			return false, false
-		case <-resyncC:
+		case <-resync.C:
 			s.log.Debug("resync timer fired (configmaps)")
 			return true, false
 		case <-s.relistConfigMaps:

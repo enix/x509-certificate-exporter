@@ -338,7 +338,7 @@ func LoadFile(path string) (Config, error) {
 
 // FindAndLoad locates the config file using the documented search order.
 // Returns (cfg, path, error). If path is set on input, only that path is
-// considered. If empty, fall back to default locations.
+// considered. If empty, try default locations, skipping only missing files.
 func FindAndLoad(path string) (Config, string, error) {
 	if path != "" {
 		c, err := LoadFile(path)
@@ -352,10 +352,14 @@ func FindAndLoad(path string) (Config, string, error) {
 	}
 	candidates = append(candidates, "/etc/x509-certificate-exporter/config.yaml")
 	for _, p := range candidates {
-		if _, err := os.Stat(p); err == nil {
-			c, err := LoadFile(p)
-			return c, p, err
+		if _, err := os.Stat(p); err != nil {
+			if errors.Is(err, os.ErrNotExist) {
+				continue
+			}
+			return Config{}, p, err
 		}
+		c, err := LoadFile(p)
+		return c, p, err
 	}
 	return Config{}, "", os.ErrNotExist
 }
@@ -399,6 +403,9 @@ func mergeDefaults(c *Config) {
 // Validate runs structural checks and returns the first error. Field paths
 // are reported with json-pointer-like locations.
 func Validate(c Config) error {
+	if c.Cache.FilePoll.Interval < 0 {
+		return errors.New("cache.filePoll.interval: must be non-negative")
+	}
 	switch c.Metrics.CollisionDiscriminator {
 	case "auto", "always", "never":
 	default:
@@ -422,6 +429,12 @@ func validateSource(i int, s Source) error {
 	if s.Name == "" {
 		return fmt.Errorf("%s.name: required", prefix)
 	}
+	if s.Interval() < 0 {
+		if s.Kind == KindKubernetes {
+			return fmt.Errorf("%s.refreshInterval: must be non-negative (use 0s to disable periodic re-lists)", prefix)
+		}
+		return fmt.Errorf("%s.refreshInterval: must be non-negative", prefix)
+	}
 	switch s.Kind {
 	case KindFile:
 		if len(s.Paths) == 0 {
@@ -439,9 +452,6 @@ func validateSource(i int, s Source) error {
 			return fmt.Errorf("%s.paths: required for kubeconfig sources", prefix)
 		}
 	case KindKubernetes:
-		if s.Interval() < 0 {
-			return fmt.Errorf("%s.refreshInterval: must be non-negative (use 0s to disable periodic re-lists)", prefix)
-		}
 		if s.Namespaces != nil {
 			if err := validateGlobs(prefix+".namespaces.include", s.Namespaces.Include); err != nil {
 				return err

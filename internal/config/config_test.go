@@ -1,6 +1,7 @@
 package config
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -77,6 +78,51 @@ func TestFilePollIntervalOnlyAppliesToPolledSources(t *testing.T) {
 	}
 }
 
+func TestLoadFileIntervals(t *testing.T) {
+	const file = "sources: [{kind: file, name: host, paths: [cert.pem]}]"
+	for _, tt := range []struct {
+		name, data, wantErr string
+	}{
+		{"zero cache interval", "cache: {filePoll: {interval: 0s}}\n" + file, ""},
+		{"negative cache interval", "cache: {filePoll: {interval: -2m}}\n" + file, "cache.filePoll.interval"},
+		{
+			"negative file interval",
+			"sources: [{kind: file, name: host, paths: [cert.pem], refreshInterval: -1s}]",
+			"sources[0].refreshInterval",
+		},
+		{
+			"negative kubeconfig interval",
+			"sources: [{kind: kubeconfig, name: cluster, paths: [config], refreshInterval: -1s}]",
+			"sources[0].refreshInterval",
+		},
+		{
+			"negative cabundle interval",
+			"sources: [{kind: cabundle, name: ca, cabundles: {resources: {mutating: true}}, refreshInterval: -1s}]",
+			"sources[0].refreshInterval",
+		},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "config.yaml")
+			if err := os.WriteFile(path, []byte(tt.data), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			cfg, err := LoadFile(path)
+			if tt.wantErr != "" {
+				if err == nil || !strings.Contains(err.Error(), tt.wantErr) || strings.Contains(err.Error(), "disable periodic re-lists") {
+					t.Fatalf("want interval error for %s, got %v", tt.wantErr, err)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := cfg.Sources[0].Interval(); got != DefaultFilePollInterval {
+				t.Fatalf("file interval = %v, want %v", got, DefaultFilePollInterval)
+			}
+		})
+	}
+}
+
 func TestKubernetesRefreshInterval(t *testing.T) {
 	const base = `sources:
   - kind: kubernetes
@@ -102,7 +148,8 @@ func TestKubernetesRefreshInterval(t *testing.T) {
 			}
 			cfg, err := LoadFile(path)
 			if tt.want < 0 {
-				if err == nil || !strings.Contains(err.Error(), "sources[0].refreshInterval") {
+				if err == nil || !strings.Contains(err.Error(), "sources[0].refreshInterval") ||
+					!strings.Contains(err.Error(), "use 0s to disable periodic re-lists") {
 					t.Fatalf("want refreshInterval error, got %v", err)
 				}
 				return
@@ -428,8 +475,27 @@ func TestFindAndLoadExplicit(t *testing.T) {
 func TestFindAndLoadMissing(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	t.Setenv("XDG_CONFIG_HOME", "")
-	if _, _, err := FindAndLoad(""); err == nil {
-		t.Fatal("expected error")
+	if _, path, err := FindAndLoad(""); path != "" || !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("want no candidate and os.ErrNotExist, got %q and %v", path, err)
+	}
+}
+
+func TestFindAndLoadInvalidConfigDirectory(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("XDG_CONFIG_HOME", home)
+	// A regular file in place of the directory makes Stat fail even as root.
+	dir := filepath.Join(home, "x509-certificate-exporter")
+	if err := os.WriteFile(dir, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	want := filepath.Join(dir, "config.yaml")
+	if _, err := os.Stat(want); errors.Is(err, os.ErrNotExist) {
+		t.Skip("platform reports a missing file for a non-directory path component")
+	}
+	_, path, err := FindAndLoad("")
+	var pathErr *os.PathError
+	if path != want || !errors.As(err, &pathErr) || pathErr.Path != want || errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("want discovery error at %q, got %q and %v", want, path, err)
 	}
 }
 

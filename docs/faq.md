@@ -244,6 +244,16 @@ sources:
 x509-certificate-exporter --config /etc/x509-exporter.yaml
 ```
 
+Without `--config`, the exporter looks for `x509-certificate-exporter/config.yaml`
+under `$XDG_CONFIG_HOME` (or `$HOME/.config` if unset or empty), then
+under `/etc`. A missing file lets the search continue. Other filesystem
+errors stop startup, even when CLI flags also specify sources.
+
+File and kubeconfig sources inherit `cache.filePoll.interval` (default
+`30s`) when their `refreshInterval` is omitted or zero. The exporter
+rejects negative values for either setting. Only Kubernetes watches use
+an explicit `0s` to disable periodic re-lists.
+
 The default `cache.filePoll.skipUnchanged: true` short-circuits unchanged
 files between polls — meaningful when watching dense PKI trees (hundreds
 of `live/*/fullchain.pem` entries). It compares the mtime, the size and,

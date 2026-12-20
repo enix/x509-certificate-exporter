@@ -71,6 +71,10 @@ def _read_event(stream) -> dict[str, Any] | None:
         except json.JSONDecodeError:
             continue
         if obj.get("msg") == "packageFiles with updates":
+            # Keep only the first plan, but let Renovate finish writing.
+            # Closing the pipe early makes renovate:patch fail under pipefail.
+            for _ in stream:
+                pass
             return obj
     return None
 
@@ -128,14 +132,16 @@ def _apply_first_update(path: Path, dep: dict[str, Any]) -> tuple[bool, str | No
     if not path.is_file():
         return False, f"file does not exist: {path}"
 
-    content = path.read_text()
-    occurrences = content.count(old)
+    # Text mode would normalise CRLF and mixed line endings on every edit.
+    content = path.read_bytes()
+    old_bytes = old.encode("utf-8")
+    occurrences = content.count(old_bytes)
     if occurrences == 0:
         return False, "replaceString not found in file (already edited?)"
     if occurrences > 1:
         return False, f"replaceString appears {occurrences}× in file, ambiguous"
 
-    path.write_text(content.replace(old, new, 1))
+    path.write_bytes(content.replace(old_bytes, new.encode("utf-8"), 1))
     return True, f"{dep.get('depName', '?')} {_snippet(old)} -> {_snippet(new)}"
 
 

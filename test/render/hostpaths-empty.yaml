@@ -1,0 +1,6 @@
+hostPathsExporter:
+  watchFiles: [/etc/ca.pem]
+  daemonSets:
+    inherited: {}
+    cleared:
+      watchFiles: []

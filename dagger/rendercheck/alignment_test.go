@@ -22,8 +22,18 @@ data:
           - /mnt/dir-certs/*.pem
           - /mnt/dir-pods/*.cer
           - /mnt/file-admin/admin-cert.pem
+          - "/mnt/file-site/cert: node.pem"
+        pathMappings:
+          - {from: /etc/kubernetes/pki, to: /mnt/dir-pki}
+          - {from: /var/lib/kubelet/pods, to: /mnt/dir-pods}
+          - {from: /etc/ssl/certs, to: /mnt/dir-certs}
+          - {from: /etc/kubernetes, to: /mnt/file-admin}
+          - {from: "/etc/pki #1", to: /mnt/file-site}
       - kind: kubeconfig
-        paths: [/mnt/kube-admin/admin.conf]
+        paths: [/mnt/kube-admin/admin.conf, "/mnt/kube-site/client #2.conf"]
+        pathMappings:
+          - {from: /etc/kubernetes, to: /mnt/kube-admin}
+          - {from: "/etc/site: west", to: /mnt/kube-site}
 `
 	const daemonSet = `
 kind: DaemonSet
@@ -38,6 +48,8 @@ spec:
         - {name: dir-certs, hostPath: {path: /etc/ssl/certs}}
         - {name: file-admin, hostPath: {path: /etc/kubernetes}}
         - {name: kube-admin, hostPath: {path: /etc/kubernetes}}
+        - {name: file-site, hostPath: {path: "/etc/pki #1"}}
+        - {name: kube-site, hostPath: {path: "/etc/site: west"}}
       containers:
         - name: x509-certificate-exporter
           volumeMounts:
@@ -47,6 +59,8 @@ spec:
             - {name: dir-certs, mountPath: /mnt/dir-certs}
             - {name: file-admin, mountPath: /mnt/file-admin}
             - {name: kube-admin, mountPath: /mnt/kube-admin}
+            - {name: file-site, mountPath: /mnt/file-site}
+            - {name: kube-site, mountPath: /mnt/kube-site}
 `
 	const rendered = config + "---\n" + daemonSet
 	const unrelated = `---
@@ -57,7 +71,7 @@ data:
     sources: [{kind: cabundle}]
 `
 	report, err := ValidateMountAlignment(rendered + unrelated)
-	if err != nil || !strings.Contains(report, "8 scan path(s) aligned in DaemonSet release-name-x509-certificate-exporter-all-modes") {
+	if err != nil || !strings.Contains(report, "10 scan path(s) aligned in DaemonSet release-name-x509-certificate-exporter-all-modes") {
 		t.Errorf("unexpected report %q, err %v", report, err)
 	}
 
@@ -71,7 +85,7 @@ data:
 		{"missing exporter", strings.Replace(rendered, "- name: x509-certificate-exporter", "- name: sidecar", 1), "missing exporter"},
 		{"duplicate daemonset", rendered + "---\n" + daemonSet, "duplicate DaemonSet"},
 		{"duplicate config", rendered + "---\n" + config, "duplicate ConfigMap"},
-		{"empty paths", strings.Replace(rendered, "[/mnt/kube-admin/admin.conf]", "[]", 1), "admin.conf"},
+		{"empty paths", strings.Replace(rendered, `[/mnt/kube-admin/admin.conf, "/mnt/kube-site/client #2.conf"]`, "[]", 1), "path mapping"},
 		{"wrong pair", strings.ReplaceAll(rendered, "-all-modes", "-other"), "ConfigMap"},
 		{"missing data", strings.Replace(rendered, "config.yaml", "other.yaml", 1), "config.yaml"},
 		{"wrong config volume", strings.Replace(rendered, "configMap: {name: release-name", "configMap: {name: other", 1), "ConfigMap"},
@@ -82,7 +96,11 @@ data:
 		{"wrong source type", strings.Replace(rendered, "kind: kubeconfig", "kind: file", 1), "kubeconfig"},
 		{"missing scan on shared mount", strings.Replace(rendered, "- /mnt/dir-pods/**/tls/*.crt", "", 1), "**/tls/*.crt"},
 		{"duplicate scan", strings.Replace(rendered, "/mnt/dir-certs/*.pem", "/mnt/dir-certs/*.crt", 1), "duplicate scan"},
-		{"wrong host path", strings.Replace(rendered, "/etc/ssl/certs", "/etc/wrong", 1), "/etc/wrong"},
+		{"wrong host path", strings.Replace(rendered, "path: /etc/ssl/certs", "path: /etc/wrong", 1), "/etc/wrong"},
+		{"duplicate volume", strings.Replace(rendered, "name: file-site, hostPath", "name: file-admin, hostPath", 1), "duplicate host-path volume"},
+		{"duplicate mapping", strings.Replace(rendered, "to: /mnt/file-site", "to: /mnt/file-admin", 1), "duplicate file path mapping"},
+		{"missing mapping", strings.Replace(rendered, "- {from: /etc/kubernetes, to: /mnt/kube-admin}", "", 1), "missing kubeconfig path mappings"},
+		{"wrong mapping", strings.Replace(rendered, "from: /etc/kubernetes", "from: /wrong", 1), "invalid or duplicate"},
 		{"misaligned", strings.Replace(rendered, "mountPath: /mnt/dir-pki", "mountPath: /mnt", 1), "/mnt/dir-pki"},
 		{"duplicate mount", strings.Replace(rendered, "mountPath: /mnt/dir-pki", "mountPath: /mnt/dir-pods", 1), "duplicate"},
 	} {

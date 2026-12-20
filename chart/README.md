@@ -254,6 +254,13 @@ its own `nodeSelector`, `tolerations` and watch list.
 * `watchFiles` — explicit paths (recommended when paths are predictable)
 * `watchKubeconfFiles` — kubeconfigs with embedded or referenced PEMs
 
+Use absolute host paths. Each DaemonSet must have at least one path
+after applying overrides. An empty list clears the corresponding
+inherited list. Within `watchFiles` or `watchKubeconfFiles`, paths
+such as `/etc/pki/ca.pem` and `/etc/pki/./ca.pem` produce a single
+mount and scan. Quote paths containing YAML punctuation in your values
+file, for example `"/etc/site: west/client #2.conf"`.
+
 Overlapping file rules in the same DaemonSet collect each host path once
 per scan. Two different filenames containing the same certificate still
 produce separate observations. In patterns, `?` and character classes each

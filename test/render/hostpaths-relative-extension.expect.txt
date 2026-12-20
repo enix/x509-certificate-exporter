@@ -1,0 +1,2 @@
+invalid watchSpecificExtensionDirectories directory
+expected an absolute host path

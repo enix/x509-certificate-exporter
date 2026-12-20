@@ -51,6 +51,9 @@ func (pod *watchPod) exporterMounts(configKind, configName string) (map[string]s
 			configVolume = v.Name
 		}
 		if v.HostPath.Path != "" {
+			if _, exists := hostPaths[v.Name]; exists {
+				return nil, fmt.Errorf("duplicate host-path volume %q", v.Name)
+			}
 			hostPaths[v.Name] = v.HostPath.Path
 		}
 	}
@@ -125,8 +128,9 @@ func ValidateMountAlignment(rendered string) (string, error) {
 	}
 	var cfg struct {
 		Sources []struct {
-			Kind  string
-			Paths []string
+			Kind         string
+			Paths        []string
+			PathMappings []struct{ From, To string } `yaml:"pathMappings"`
 		}
 	}
 	if err := yaml.Unmarshal([]byte(config), &cfg); err != nil {
@@ -144,12 +148,15 @@ func ValidateMountAlignment(rendered string) (string, error) {
 		"/var/lib/kubelet/pods/*.cer":        "file",
 		"/etc/kubernetes/admin-cert.pem":     "file",
 		"/etc/kubernetes/admin.conf":         "kubeconfig",
+		"/etc/pki #1/cert: node.pem":         "file",
+		"/etc/site: west/client #2.conf":     "kubeconfig",
 	}
 	total := len(want)
 	for _, source := range cfg.Sources {
 		if source.Kind != "file" && source.Kind != "kubeconfig" {
 			continue
 		}
+		needed := make(map[string]string)
 		for _, scan := range source.Paths {
 			scan = path.Clean(scan)
 			req := requiredMount(scan)
@@ -165,7 +172,18 @@ func ValidateMountAlignment(rendered string) (string, error) {
 			if kind != source.Kind {
 				return "", fmt.Errorf("%s: host path %q has source kind %q, want %q", name, p, source.Kind, kind)
 			}
+			needed[req] = host
 			delete(want, p)
+		}
+		for _, mapping := range source.PathMappings {
+			host, ok := needed[mapping.To]
+			if !ok || host != mapping.From {
+				return "", fmt.Errorf("%s: invalid or duplicate %s path mapping %q to %q", name, source.Kind, mapping.From, mapping.To)
+			}
+			delete(needed, mapping.To)
+		}
+		if len(needed) != 0 {
+			return "", fmt.Errorf("%s: missing %s path mappings for %v", name, source.Kind, slices.Sorted(maps.Keys(needed)))
 		}
 	}
 	if len(want) > 0 {

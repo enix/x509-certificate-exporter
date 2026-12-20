@@ -1,6 +1,8 @@
 # Lock-down: daemonSets values are free-form override objects — any
 # subset of the hostPathsExporter knobs must be accepted per entry.
 hostPathsExporter:
+  # The edge DaemonSet inherits this path without overriding the watches.
+  watchFiles: [/etc/node.pem]
   daemonSets:
     nodes:
       debugMode: true

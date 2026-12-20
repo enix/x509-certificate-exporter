@@ -35,7 +35,7 @@ spec:
 {{- end }}
 {{- with .Values.hostPathsExporter.daemonSets }}
 {{- range $dsName, $dsDef := . }}
-{{- $watchDirPrefixes := include "x509-certificate-exporter.watchDirPrefixes" (dict "defaults" $.Values.hostPathsExporter "ds" $dsDef) | fromJsonArray }}
+{{- $paths := include "x509-certificate-exporter.watchPaths" (dict "defaults" $.Values.hostPathsExporter "ds" $dsDef "name" $dsName) | fromJson }}
 ---
 apiVersion: policy/v1beta1
 kind: PodSecurityPolicy
@@ -52,16 +52,16 @@ spec:
   - 'hostPath'
   - 'secret'
   allowedHostPaths:
-  {{- range $prefix := $watchDirPrefixes }}
-  - pathPrefix: "{{ $prefix }}"
+  {{- range $prefix := $paths.prefixes }}
+  - pathPrefix: {{ $prefix | quote }}
     readOnly: true
   {{- end }}
-  {{- range dig "watchFiles" $.Values.hostPathsExporter.watchFiles $dsDef }}
-  - pathPrefix: "{{ . | clean | dir }}"
+  {{- range $paths.watchFiles }}
+  - pathPrefix: {{ . | dir | quote }}
     readOnly: true
   {{- end }}
-  {{- range dig "watchKubeconfFiles" $.Values.hostPathsExporter.watchKubeconfFiles $dsDef }}
-  - pathPrefix: "{{ . | clean | dir }}"
+  {{- range $paths.watchKubeconfFiles }}
+  - pathPrefix: {{ . | dir | quote }}
     readOnly: true
   {{- end }}
   hostNetwork: false

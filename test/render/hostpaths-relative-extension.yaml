@@ -1,0 +1,6 @@
+hostPathsExporter:
+  daemonSets:
+    node:
+      watchSpecificExtensionDirectories:
+        - directory: etc/pki
+          extension: crt

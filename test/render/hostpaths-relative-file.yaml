@@ -1,0 +1,4 @@
+hostPathsExporter:
+  watchFiles: [etc/ca.pem]
+  daemonSets:
+    node: {}

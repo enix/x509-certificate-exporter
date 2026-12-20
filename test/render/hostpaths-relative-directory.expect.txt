@@ -1,0 +1,2 @@
+invalid watchDirectories entry
+expected an absolute host path

@@ -125,7 +125,7 @@ data:
   {{- end }}
 {{- end }}
 {{- range $dsName, $dsDef := .Values.hostPathsExporter.daemonSets }}
-{{- $watchDirPrefixes := include "x509-certificate-exporter.watchDirPrefixes" (dict "defaults" $.Values.hostPathsExporter "ds" $dsDef) | fromJsonArray }}
+{{- $paths := include "x509-certificate-exporter.watchPaths" (dict "defaults" $.Values.hostPathsExporter "ds" $dsDef "name" $dsName) | fromJson }}
 ---
 apiVersion: v1
 kind: ConfigMap
@@ -171,7 +171,7 @@ data:
         skipUnchanged: true
 
     sources:
-      {{- if or (dig "watchDirectories" $.Values.hostPathsExporter.watchDirectories $dsDef) (dig "watchSpecificExtensionDirectories" $.Values.hostPathsExporter.watchSpecificExtensionDirectories $dsDef) (dig "watchFiles" $.Values.hostPathsExporter.watchFiles $dsDef) }}
+      {{- if or $paths.prefixes $paths.watchFiles }}
       - kind: file
         name: host-paths-{{ $dsName }}
         followSymlinks: {{ not (dig "skipSymlinks" $.Values.hostPathsExporter.skipSymlinks $dsDef) }}
@@ -181,16 +181,16 @@ data:
           {{- $prefix := include "x509-certificate-exporter.watchDirStaticPrefix" $entry }}
           {{- $mountBase := printf "/mnt/watch/dir-%s/%s" ($prefix | sha1sum) $prefix | clean }}
           {{- if eq $prefix $cleaned }}
-          - {{ printf "%s/*" $mountBase }}
+          - {{ printf "%s/*" $mountBase | quote }}
           {{- else }}
-          - {{ printf "%s%s" $mountBase (trimPrefix $prefix $cleaned) }}
+          - {{ printf "%s%s" $mountBase (trimPrefix $prefix $cleaned) | quote }}
           {{- end }}
           {{- end }}
           {{- range dig "watchSpecificExtensionDirectories" $.Values.hostPathsExporter.watchSpecificExtensionDirectories $dsDef }}
-          - {{ printf "/mnt/watch/dir-%s/%s/*.%s" (.directory | clean | sha1sum) (.directory | clean) (.extension | clean) | clean }}
+          - {{ printf "/mnt/watch/dir-%s/%s/*.%s" (.directory | clean | sha1sum) (.directory | clean) (.extension | clean) | clean | quote }}
           {{- end }}
-          {{- range dig "watchFiles" $.Values.hostPathsExporter.watchFiles $dsDef }}
-          - {{ printf "/mnt/watch/file-%s%s" (. | clean | sha1sum) (. | clean) | clean }}
+          {{- range $paths.watchFiles }}
+          - {{ printf "/mnt/watch/file-%s%s" (. | sha1sum) . | clean | quote }}
           {{- end }}
         # Map host-namespace path prefixes (where symlink targets are
         # recorded) to the paths the exporter actually sees inside the pod.
@@ -198,27 +198,27 @@ data:
         # list also confines symlink resolution to these scopes — anything
         # that escapes raises x509_source_errors_total{reason="out_of_scope_symlink"}.
         pathMappings:
-          {{- range $prefix := $watchDirPrefixes }}
+          {{- range $prefix := $paths.prefixes }}
           - from: {{ $prefix | quote }}
             to: {{ printf "/mnt/watch/dir-%s/%s" ($prefix | sha1sum) $prefix | clean | quote }}
           {{- end }}
-          {{- range dig "watchFiles" $.Values.hostPathsExporter.watchFiles $dsDef }}
-          - from: {{ . | clean | dir | quote }}
-            to: {{ printf "/mnt/watch/file-%s%s" (. | clean | sha1sum) (. | clean | dir) | clean | quote }}
+          {{- range $paths.watchFiles }}
+          - from: {{ . | dir | quote }}
+            to: {{ printf "/mnt/watch/file-%s%s" (. | sha1sum) (. | dir) | clean | quote }}
           {{- end }}
         formats: [pem]
       {{- end }}
-      {{- if dig "watchKubeconfFiles" $.Values.hostPathsExporter.watchKubeconfFiles $dsDef }}
+      {{- if $paths.watchKubeconfFiles }}
       - kind: kubeconfig
         name: host-kubeconfigs-{{ $dsName }}
         paths:
-          {{- range dig "watchKubeconfFiles" $.Values.hostPathsExporter.watchKubeconfFiles $dsDef }}
-          - {{ printf "/mnt/watch/kube-%s%s" (. | clean | sha1sum) (. | clean) | clean }}
+          {{- range $paths.watchKubeconfFiles }}
+          - {{ printf "/mnt/watch/kube-%s%s" (. | sha1sum) . | clean | quote }}
           {{- end }}
         pathMappings:
-          {{- range dig "watchKubeconfFiles" $.Values.hostPathsExporter.watchKubeconfFiles $dsDef }}
-          - from: {{ . | clean | dir | quote }}
-            to: {{ printf "/mnt/watch/kube-%s%s" (. | clean | sha1sum) (. | clean | dir) | clean | quote }}
+          {{- range $paths.watchKubeconfFiles }}
+          - from: {{ . | dir | quote }}
+            to: {{ printf "/mnt/watch/kube-%s%s" (. | sha1sum) (. | dir) | clean | quote }}
           {{- end }}
       {{- end }}
 {{- end }}

@@ -48,6 +48,12 @@ hostPathsExporter:
       # Single-file watch — mountPath is the parent dir.
       watchFiles:
         - /etc/kubernetes/admin-cert.pem
+        # Equivalent spellings need one scan and one mount. Preserve the
+        # hash and colon in both the manifest and the embedded config.
+        - "/etc/pki #1/cert: node.pem"
+        - "/etc/pki #1/./cert: node.pem"
       # Kubeconfig watch — same shape as watchFiles.
       watchKubeconfFiles:
         - /etc/kubernetes/admin.conf
+        - "/etc/site: west/client #2.conf"
+        - "/etc/site: west//client #2.conf"

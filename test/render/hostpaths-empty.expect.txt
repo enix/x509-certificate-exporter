@@ -1,0 +1,1 @@
+hostPathsExporter.daemonSets.cleared requires at least one watched path

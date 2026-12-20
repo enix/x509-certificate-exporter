@@ -298,27 +298,47 @@ recursive pattern under a concrete directory.
 {{- $stripped := regexReplaceAll "(?:^|/)[^/]*[*?\\[].*$" $cleaned "" -}}
 {{- if eq $stripped "" -}}
 {{- fail (printf "invalid watchDirectories entry %q: must be anchored at a non-glob static prefix (e.g. /var/lib/.../**/*.pem); refusing to widen to /" .) -}}
+{{- else if not (isAbs $stripped) -}}
+{{- fail (printf "invalid watchDirectories entry %q: expected an absolute host path" .) -}}
 {{- else -}}
 {{- $stripped -}}
 {{- end -}}
 {{- end -}}
 
 {{/*
-Directory watches and extension filters share a volume per static prefix.
-Keep the individual patterns in the scan config, even for shared mounts.
+Resolve each DaemonSet's inherited watches once per template. Directory
+patterns share mounts by static prefix but keep their separate scan rules.
+Literal files share a mount only when their cleaned paths coincide.
 */}}
-{{- define "x509-certificate-exporter.watchDirPrefixes" -}}
+{{- define "x509-certificate-exporter.watchPaths" -}}
 {{- $prefixes := list -}}
 {{- range $entry := dig "watchDirectories" .defaults.watchDirectories .ds -}}
   {{- $prefixes = append $prefixes (include "x509-certificate-exporter.watchDirStaticPrefix" $entry) -}}
 {{- end -}}
 {{- range $entry := dig "watchSpecificExtensionDirectories" .defaults.watchSpecificExtensionDirectories .ds -}}
-  {{- if not (kindIs "map" $entry) -}}
+  {{- if not (and (kindIs "map" $entry) (kindIs "string" $entry.directory) (kindIs "string" $entry.extension)) -}}
     {{- fail "watchSpecificExtensionDirectories entries must specify directory and extension" -}}
+  {{- end -}}
+  {{- if not (isAbs $entry.directory) -}}
+    {{- fail (printf "invalid watchSpecificExtensionDirectories directory %q: expected an absolute host path" $entry.directory) -}}
   {{- end -}}
   {{- $prefixes = append $prefixes ($entry.directory | clean) -}}
 {{- end -}}
-{{- $prefixes | uniq | toJson -}}
+{{- $paths := dict "prefixes" ($prefixes | uniq) -}}
+{{- range $key := list "watchFiles" "watchKubeconfFiles" -}}
+  {{- $files := list -}}
+  {{- range $file := dig $key (index $.defaults $key) $.ds -}}
+    {{- if not (and (kindIs "string" $file) (isAbs $file)) -}}
+      {{- fail (printf "invalid %s entry %q: expected an absolute host path" $key $file) -}}
+    {{- end -}}
+    {{- $files = append $files (clean $file) -}}
+  {{- end -}}
+  {{- $_ := set $paths $key ($files | uniq) -}}
+{{- end -}}
+{{- if not (or $paths.prefixes $paths.watchFiles $paths.watchKubeconfFiles) -}}
+  {{- fail (printf "hostPathsExporter.daemonSets.%s requires at least one watched path after applying overrides" .name) -}}
+{{- end -}}
+{{- $paths | toJson -}}
 {{- end -}}
 
 {{/*

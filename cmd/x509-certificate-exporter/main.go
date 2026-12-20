@@ -15,6 +15,7 @@ import (
 	"os"
 	"os/signal"
 	"regexp"
+	"runtime"
 	"strings"
 	"syscall"
 	"time"
@@ -56,6 +57,7 @@ type CLI struct {
 	WatchKubeSecrets bool     `name:"watch-kube-secrets" help:"Enable Kubernetes secrets scanning."`
 	Listen           string   `name:"listen-address" short:"b" help:"Listen address."`
 	WebConfigFile    string   `name:"web.config.file" help:"Exporter-toolkit web configuration file."`
+	SystemdSocket    *bool    `name:"web.systemd-socket" help:"Use systemd socket activation for the main HTTP listener (Linux only)."`
 	ProbeListen      string   `name:"probe.listen-address" help:"Listen address for a separate plain-HTTP server exposing only /healthz and /readyz. Useful when --web.config.file gates the main port with TLS / mTLS / basic_auth and kubelet probes can't reach it."`
 	Debug            bool     `name:"debug" help:"Enable debug logging."`
 	Profile          bool     `name:"profile" help:"Enable pprof endpoint on :6060."`
@@ -82,9 +84,12 @@ func loadConfig(cli CLI) (config.Config, error) {
 		WatchFiles: cli.WatchFiles, WatchDirs: cli.WatchDirs,
 		WatchKubeconf: cli.WatchKubeconfs, WatchKubeSecrets: cli.WatchKubeSecrets,
 		Listen: cli.Listen, WebConfigFile: cli.WebConfigFile,
-		ProbeListen: cli.ProbeListen,
-		Debug:       cli.Debug, Profile: cli.Profile,
+		SystemdSocket: cli.SystemdSocket, ProbeListen: cli.ProbeListen,
+		Debug: cli.Debug, Profile: cli.Profile,
 	})
+	if cfg.Server.SystemdSocket && runtime.GOOS != "linux" {
+		return config.Config{}, errors.New("server.systemdSocket requires Linux")
+	}
 	// Legacy flags can add sources whose generated names conflict with
 	// each other or with a name already present in the YAML file.
 	if err := config.Validate(cfg); err != nil {
@@ -266,6 +271,7 @@ func run() error {
 		listenAddrs := []string{cfg.Server.Listen}
 		webFlags := &web.FlagConfig{
 			WebListenAddresses: &listenAddrs,
+			WebSystemdSocket:   &cfg.Server.SystemdSocket,
 			WebConfigFile:      &cfg.Server.WebConfigFile,
 		}
 		err := web.ListenAndServe(srv, webFlags, logger)

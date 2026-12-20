@@ -492,6 +492,7 @@ type CLIOverrides struct {
 	WatchKubeSecrets bool
 	Listen           string
 	WebConfigFile    string
+	SystemdSocket    *bool
 	ProbeListen      string
 	Debug            bool
 	Profile          bool
@@ -509,6 +510,9 @@ func ApplyCLI(base Config, ov CLIOverrides) Config {
 	}
 	if ov.WebConfigFile != "" {
 		base.Server.WebConfigFile = ov.WebConfigFile
+	}
+	if ov.SystemdSocket != nil {
+		base.Server.SystemdSocket = *ov.SystemdSocket
 	}
 	if ov.ProbeListen != "" {
 		base.Server.ProbeListen = ov.ProbeListen

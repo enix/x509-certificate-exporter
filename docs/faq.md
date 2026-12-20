@@ -285,3 +285,23 @@ Restart=on-failure
 [Install]
 WantedBy=multi-user.target
 ```
+
+For socket activation on Linux, set `server.systemdSocket: true` in the
+exporter configuration or add `--web.systemd-socket` to `ExecStart`.
+Give the socket and service units the same base name (for example,
+`x509-certificate-exporter.socket` and `x509-certificate-exporter.service`).
+Enable and start the socket unit so that systemd starts the service on
+the first connection.
+
+```ini
+[Socket]
+ListenStream=9793
+
+[Install]
+WantedBy=sockets.target
+```
+
+With activation enabled, the main HTTP server uses the listeners passed
+by systemd and ignores `server.listen`. Startup fails if no listener is
+passed. A separate `server.probeListen` still binds its own address.
+Leave activation disabled for an ordinary service like the one above.

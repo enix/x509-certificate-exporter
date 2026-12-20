@@ -54,6 +54,7 @@ import (
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	kruntime "k8s.io/apimachinery/pkg/runtime"
+	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/apimachinery/pkg/watch"
 	"k8s.io/client-go/informers"
 	"k8s.io/client-go/kubernetes"
@@ -116,7 +117,7 @@ type SecretTypeRule struct {
 }
 
 // PassphraseSecretRef points at a Secret key holding a passphrase, used
-// by the PKCS#12 rule path. An empty Namespace defaults to the cert
+// by the PKCS#12 and JKS rules. An empty Namespace defaults to the cert
 // Secret's own namespace at resolution time.
 type PassphraseSecretRef struct {
 	Namespace string
@@ -218,8 +219,9 @@ type Source struct {
 	opts Options
 	log  *slog.Logger
 
-	mu      sync.Mutex
-	tracked map[objectID]map[string]string // data key -> format, never the object payload
+	mu         sync.Mutex
+	tracked    map[objectID]trackedObject
+	dependents map[types.NamespacedName]map[objectID]referenceVersion // guarded by mu
 
 	// Only the label selection result matters. Unknown namespaces stay
 	// excluded until the informer has evaluated their labels.
@@ -257,7 +259,8 @@ func New(opts Options, logger *slog.Logger) *Source {
 	return &Source{
 		opts:              opts,
 		log:               logger.With("source_name", opts.Name),
-		tracked:           make(map[objectID]map[string]string),
+		tracked:           make(map[objectID]trackedObject),
+		dependents:        make(map[types.NamespacedName]map[objectID]referenceVersion),
 		allowedNamespaces: make(map[string]bool),
 		relistSecrets:     make(chan struct{}, 1),
 		relistConfigMaps:  make(chan struct{}, 1),
@@ -644,11 +647,11 @@ func (s *Source) watchSecretLoop(ctx context.Context, sink cert.Sink, rv string)
 			switch event.Type {
 			case watch.Added, watch.Modified:
 				if sec, ok := event.Object.(*corev1.Secret); ok {
-					s.onSecret(ctx, sink, sec, false)
+					s.onSecretEvent(ctx, sink, sec, false)
 				}
 			case watch.Deleted:
 				if sec, ok := event.Object.(*corev1.Secret); ok {
-					s.onSecret(ctx, sink, sec, true)
+					s.onSecretEvent(ctx, sink, sec, true)
 				}
 			case watch.Bookmark:
 				// Bookmarks advance the API server's notion of the watch
@@ -861,12 +864,17 @@ func (s *Source) onSecret(ctx context.Context, sink cert.Sink, obj any, deleted 
 	if sec == nil {
 		return
 	}
-	id := objectID{kind: cert.KindKubeSecret, location: sec.Namespace + "/" + sec.Name}
 	if deleted {
+		id := objectID{kind: cert.KindKubeSecret, location: sec.Namespace + "/" + sec.Name}
 		s.reconcile(sink, id, nil)
 		s.log.Debug("secret deleted", "namespace", sec.Namespace, "name", sec.Name)
 		return
 	}
+	s.processSecret(ctx, sink, sec, nil)
+}
+
+func (s *Source) processSecret(ctx context.Context, sink cert.Sink, sec *corev1.Secret, changed *referenceRead) {
+	id := objectID{kind: cert.KindKubeSecret, location: sec.Namespace + "/" + sec.Name}
 	if !s.acceptName(sec.Name, s.opts.SecretFilter) {
 		s.reconcile(sink, id, nil)
 		s.log.Debug("secret rejected", "namespace", sec.Namespace, "name", sec.Name, "reason", cert.ReasonNameFilter)
@@ -878,6 +886,7 @@ func (s *Source) onSecret(ctx context.Context, sink cert.Sink, obj any, deleted 
 		return
 	}
 	var bundles []cert.Bundle
+	var reads referenceReads
 	for _, rule := range s.opts.SecretRules {
 		if rule.Type != "" && string(sec.Type) != rule.Type {
 			continue
@@ -889,7 +898,10 @@ func (s *Source) onSecret(ctx context.Context, sink cert.Sink, obj any, deleted 
 			ref := s.refSecret(sec, k, rule.Parser.Format())
 			po := rule.ParseOpts
 			resolveRef := func(secretRef *PassphraseSecretRef, dest *string) error {
-				pp, err := s.fetchPassphrase(ctx, secretRef, sec.Namespace)
+				if reads == nil {
+					reads = make(referenceReads)
+				}
+				pp, err := reads.resolve(ctx, s, secretRef, sec.Namespace, changed)
 				if err != nil {
 					s.log.Info("passphraseSecretRef lookup failed",
 						"namespace", sec.Namespace, "name", sec.Name, "format", ref.Format,
@@ -964,7 +976,7 @@ func (s *Source) onSecret(ctx context.Context, sink cert.Sink, obj any, deleted 
 			bundles = append(bundles, b)
 		}
 	}
-	s.reconcile(sink, id, bundles)
+	s.reconcileWithReferences(sink, id, bundles, reads)
 	if len(bundles) == 0 {
 		s.log.Debug("secret matched no rule",
 			"namespace", sec.Namespace, "name", sec.Name, "type", string(sec.Type))
@@ -1025,35 +1037,6 @@ func (s *Source) onConfigMap(sink cert.Sink, obj any, deleted bool) {
 	}
 }
 
-// fetchPassphrase resolves a passphraseSecretRef to its raw value. ref.Key
-// is read from data; an empty ref.Namespace falls back to the cert
-// Secret's own namespace (the common case for in-cluster wiring). A
-// one-shot Get request is used — the source has no general-purpose Secret
-// lister, and Secret events fire at object-change frequency, not scrape
-// frequency, so the extra API call is bounded by cluster activity rather
-// than scrape rate.
-//
-// The CR/LF trim mirrors PassphraseKey/JksPassphraseKey handling so that
-// `kubectl create secret --from-literal=...` (which appends no newline)
-// and `--from-file=...` (which preserves whatever is on disk) both work.
-func (s *Source) fetchPassphrase(ctx context.Context, ref *PassphraseSecretRef, fallbackNS string) (string, error) {
-	ns := ref.Namespace
-	if ns == "" {
-		ns = fallbackNS
-	}
-	ctx, cancel := context.WithTimeout(ctx, ListRequestTimeout)
-	defer cancel()
-	sec, err := s.opts.Client.CoreV1().Secrets(ns).Get(ctx, ref.Name, metav1.GetOptions{})
-	if err != nil {
-		return "", fmt.Errorf("get secret %s/%s: %w", ns, ref.Name, err)
-	}
-	v, ok := sec.Data[ref.Key]
-	if !ok {
-		return "", fmt.Errorf("key %q not found in secret %s/%s", ref.Key, ns, ref.Name)
-	}
-	return strings.TrimRight(string(v), "\r\n"), nil
-}
-
 func (s *Source) refSecret(sec *corev1.Secret, key, format string) cert.SourceRef {
 	attrs := map[string]string{}
 	for _, l := range s.opts.ExposedSecretLabels {
@@ -1089,6 +1072,10 @@ func (s *Source) refConfigMap(cm *corev1.ConfigMap, key, format string) cert.Sou
 // the lock. Serialize publication with namespace eviction so the tracking
 // index and the sink always agree on which keys are live.
 func (s *Source) reconcile(sink cert.Sink, id objectID, bundles []cert.Bundle) {
+	s.reconcileWithReferences(sink, id, bundles, nil)
+}
+
+func (s *Source) reconcileWithReferences(sink cert.Sink, id objectID, bundles []cert.Bundle, reads referenceReads) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
@@ -1109,10 +1096,31 @@ func (s *Source) reconcile(sink cert.Sink, id objectID, bundles []cert.Bundle) {
 		next[b.Source.Key] = b.Source.Format
 	}
 	s.replaceKeysLocked(sink, id, next)
+	if len(reads) != 0 {
+		tracked := s.tracked[id]
+		for name, read := range reads {
+			if name.String() == id.location {
+				continue // A self-reference already follows the keystore WATCH.
+			}
+			if s.dependents[name] == nil {
+				s.dependents[name] = make(map[objectID]referenceVersion)
+			}
+			s.dependents[name][id] = read.version()
+			tracked.refs = append(tracked.refs, name)
+		}
+		s.tracked[id] = tracked
+	}
 }
 
 func (s *Source) replaceKeysLocked(sink cert.Sink, id objectID, keep map[string]string) {
-	for key, format := range s.tracked[id] {
+	prev := s.tracked[id]
+	for _, name := range prev.refs {
+		delete(s.dependents[name], id)
+		if len(s.dependents[name]) == 0 {
+			delete(s.dependents, name)
+		}
+	}
+	for key, format := range prev.keys {
 		if _, ok := keep[key]; !ok {
 			sink.Delete(cert.SourceRef{
 				Kind: id.kind, Location: id.location, SourceName: s.opts.Name,
@@ -1123,7 +1131,7 @@ func (s *Source) replaceKeysLocked(sink cert.Sink, id objectID, keep map[string]
 	if len(keep) == 0 {
 		delete(s.tracked, id)
 	} else {
-		s.tracked[id] = keep
+		s.tracked[id] = trackedObject{keys: keep}
 	}
 }
 

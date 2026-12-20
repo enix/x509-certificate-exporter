@@ -698,32 +698,27 @@ func (w *walker) translateAbsoluteTarget(target string) string {
 	if len(w.opts.PathMappings) == 0 {
 		return target
 	}
-	bestFromLen := -1
-	var bestTo string
-	var bestFrom string
+	clean := path.Clean(target)
+	var bestFrom, bestTo string
 	for _, m := range w.opts.PathMappings {
-		from := strings.TrimRight(m.From, "/")
-		if from == "" {
+		if m.From == "" || m.To == "" {
 			continue
 		}
-		if !strings.HasPrefix(target, from) {
-			continue
-		}
-		// Boundary check: avoid /var matching /var2/foo.
-		if len(target) > len(from) && target[len(from)] != '/' {
-			continue
-		}
-		if len(from) > bestFromLen {
-			bestFromLen = len(from)
-			bestFrom = from
-			bestTo = strings.TrimRight(m.To, "/")
+		from := path.Clean(m.From)
+		if len(from) > len(bestFrom) && hasPathPrefix(clean, from) {
+			bestFrom, bestTo = from, m.To
 		}
 	}
-	if bestFromLen < 0 {
+	if bestFrom == "" {
 		return target
 	}
-	suffix := target[len(bestFrom):]
-	return bestTo + suffix
+	return path.Join(bestTo, clean[len(bestFrom):])
+}
+
+// For clean paths, the root already includes the component separator.
+func hasPathPrefix(name, dir string) bool {
+	rest, ok := strings.CutPrefix(name, dir)
+	return ok && (dir == "/" || rest == "" || rest[0] == '/')
 }
 
 // inAllowedScope returns true iff p (already Clean'd, absolute) is equal to
@@ -734,11 +729,7 @@ func (w *walker) inAllowedScope(p string) bool {
 		return true
 	}
 	for _, m := range w.opts.PathMappings {
-		to := strings.TrimRight(m.To, "/")
-		if to == "" {
-			continue
-		}
-		if p == to || strings.HasPrefix(p, to+"/") {
+		if m.To != "" && hasPathPrefix(p, path.Clean(m.To)) {
 			return true
 		}
 	}

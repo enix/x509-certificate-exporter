@@ -48,6 +48,39 @@ func gatherDiscriminators(t *testing.T, g prometheus.Gatherer, policy CollisionP
 	return out
 }
 
+func TestCollisionCountersIncludeCurrentScrape(t *testing.T) {
+	r := New(Config{Collision: CollisionNever}, nopLogger())
+	c := mkCert(t, "same", 1)
+	b := bundleFile(c, "/bundle.pem")
+	b.Items = append(b.Items, cert.Item{Index: 1, Cert: c})
+	r.PreInitBundleSource(b.Source.Kind, b.Source.SourceName)
+	r.Upsert(b)
+	detected := r.collisionTotal.WithLabelValues(b.Source.Kind)
+	dropped := r.collisionDropped.WithLabelValues(b.Source.Kind)
+
+	for scrape := 1; scrape <= 2; scrape++ {
+		// Read each counter on delivery. A buffered Gather may read the
+		// live counter after Collect has already processed the bundle.
+		ch := make(chan prometheus.Metric)
+		go func() {
+			defer close(ch)
+			r.Collect(ch)
+		}()
+		gotDetected, gotDropped := -1.0, -1.0
+		for metric := range ch {
+			switch metric {
+			case detected:
+				gotDetected = testutil.ToFloat64(detected)
+			case dropped:
+				gotDropped = testutil.ToFloat64(dropped)
+			}
+		}
+		if gotDetected != float64(scrape) || gotDropped != float64(scrape) {
+			t.Errorf("scrape %d: detected %v, dropped %v, want %d each", scrape, gotDetected, gotDropped, scrape)
+		}
+	}
+}
+
 func TestShortestUniqueDiscriminators(t *testing.T) {
 	full := map[string]string{
 		"east": "ab12c0", "west": "ab12c1", "south": "ab12f0", "north": "ef4501",

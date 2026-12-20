@@ -139,8 +139,6 @@ func (r *Registry) Collect(ch chan<- prometheus.Metric) {
 	r.sourceUp.Collect(ch)
 	r.sourceErrors.Collect(ch)
 	r.sourceBundles.Collect(ch)
-	r.collisionTotal.Collect(ch)
-	r.collisionDropped.Collect(ch)
 	r.panicTotal.Collect(ch)
 	r.watchResyncs.Collect(ch)
 	r.transportErrors.Collect(ch)
@@ -165,6 +163,9 @@ func (r *Registry) Collect(ch chan<- prometheus.Metric) {
 	ch <- r.buildInfo
 
 	r.emitBundleMetrics(ch, r.snapshot())
+	// Report collisions after resolving this scrape's certificate labels.
+	r.collisionTotal.Collect(ch)
+	r.collisionDropped.Collect(ch)
 }
 
 // A row represents all the gauges for one item. Resolve its labels once so
@@ -285,6 +286,12 @@ func (row metricRow) earlierThan(other metricRow) bool {
 	}
 }
 
+// secondsBetween returns end - start without time.Duration's 292-year
+// limit. Certificates can have a NotAfter as late as 9999-12-31.
+func secondsBetween(end, start time.Time) float64 {
+	return float64(end.Unix()-start.Unix()) + float64(end.Nanosecond()-start.Nanosecond())/1e9
+}
+
 func (r *Registry) emitCertificate(ch chan<- prometheus.Metric, row metricRow, now time.Time) {
 	c := row.certificate
 	emit := func(d *prometheus.Desc, v float64) {
@@ -299,8 +306,8 @@ func (r *Registry) emitCertificate(ch chan<- prometheus.Metric, row metricRow, n
 		expired = 1
 	}
 	emit(r.descs.expired, expired)
-	emit(r.descs.expiresIn, c.NotAfter.Sub(now).Seconds())
-	emit(r.descs.validSince, now.Sub(c.NotBefore).Seconds())
+	emit(r.descs.expiresIn, secondsBetween(c.NotAfter, now))
+	emit(r.descs.validSince, secondsBetween(now, c.NotBefore))
 	emit(r.descs.certError, 0)
 }
 
@@ -324,6 +331,6 @@ func (r *Registry) emitCRL(ch chan<- prometheus.Metric, row metricRow, now time.
 		stale = 1
 	}
 	emit(r.descs.crlStale, stale)
-	emit(r.descs.crlStaleIn, crl.NextUpdate.Sub(now).Seconds())
-	emit(r.descs.crlFreshSince, now.Sub(crl.ThisUpdate).Seconds())
+	emit(r.descs.crlStaleIn, secondsBetween(crl.NextUpdate, now))
+	emit(r.descs.crlFreshSince, secondsBetween(now, crl.ThisUpdate))
 }

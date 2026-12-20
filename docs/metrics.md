@@ -590,12 +590,11 @@ key wasn't, or a `passphraseFile` was stale.
 
 ### `x509_cert_collision_total`
 
-Number of times the registry detected two distinct certificates that
-would have produced the same Prometheus label set. This counter ticks
-on **every scrape** while the collision persists, regardless of how
-the registry resolves it — discriminator label, never-emit drop, or
-unconditional discriminator. Use it as a diagnostic that "your config
-has overlapping rules", not as a data-loss alarm.
+Each group of N certificate observations with identical labels before
+disambiguation adds N−1 to this counter on **every scrape**, starting
+with the scrape that detects the collision. Repeated copies of the
+same certificate also count. This diagnostic applies to all collision
+policies.
 
 For the data-loss-only signal, see [`x509_cert_collision_dropped_total`](#x509_cert_collision_dropped_total).
 
@@ -612,10 +611,9 @@ rather than rely on the auto-discriminator.
 
 ### `x509_cert_collision_dropped_total`
 
-Number of certificate items that were **actually thrown away** because
-of a label collision and the registry's `Collision=Never` policy. Each
-increment means one certificate is no longer reported and its
-expiration will not trigger any alert. Stays at 0 under the default
+Number of certificate observations dropped because of a label collision
+under the `never` policy. Each scrape reports N−1 drops per group of N
+colliding observations. The earliest expiry remains visible. Stays at 0 under the default
 `CollisionAuto` and under `CollisionAlways`, where the discriminator
 disambiguates colliding rows instead of dropping them.
 

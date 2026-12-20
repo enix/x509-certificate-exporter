@@ -15,6 +15,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/prometheus/client_golang/prometheus"
@@ -168,6 +169,41 @@ func TestEmitsCertMetrics(t *testing.T) {
 			t.Errorf("missing metric %s", want)
 		}
 	}
+}
+
+func TestRelativeGaugesBeyondDurationRange(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		time.Sleep(250 * time.Millisecond) // Preserve fractional seconds too.
+		now := time.Now()
+		start := time.Date(1500, 1, 1, 0, 0, 0, 0, time.UTC)
+		end := time.Date(9999, 12, 31, 23, 59, 59, 0, time.UTC)
+		b := bundleFile(&x509.Certificate{SerialNumber: big.NewInt(1), NotBefore: start, NotAfter: end}, "/bundle.pem")
+		b.RevocationItems = []cert.RevocationItem{{CRL: &x509.RevocationList{ThisUpdate: start, NextUpdate: end}}}
+		r := New(Config{ExposeRelative: true}, nopLogger())
+		r.Upsert(b)
+		g := prometheus.NewPedanticRegistry()
+		g.MustRegister(r)
+		families, err := g.Gather()
+		if err != nil {
+			t.Fatal(err)
+		}
+		gauges := map[string]float64{}
+		for _, family := range families {
+			gauges[family.GetName()] = family.Metric[0].GetGauge().GetValue()
+		}
+		until := float64(end.Unix()-now.Unix()) - 0.25
+		since := float64(now.Unix()-start.Unix()) + 0.25
+		for name, want := range map[string]float64{
+			"x509_cert_expires_in_seconds":  until,
+			"x509_cert_valid_since_seconds": since,
+			"x509_crl_stale_in_seconds":     until,
+			"x509_crl_fresh_since_seconds":  since,
+		} {
+			if got := gauges[name]; got != want {
+				t.Errorf("%s = %v, want %v", name, got, want)
+			}
+		}
+	})
 }
 
 func mkCRL(t *testing.T, issuerCN string, number int64, nextUpdate time.Time) *x509.RevocationList {

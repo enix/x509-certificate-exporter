@@ -148,6 +148,9 @@ func (m *X509Ce) TestHelmRender(ctx context.Context) (string, error) {
 		if err != nil {
 			return report.String(), fmt.Errorf("%s: expected helm template to succeed, got error: %w", yamlPath, err)
 		}
+		if err := checkProxyFixture(name, stdout); err != nil {
+			return report.String(), fmt.Errorf("%s: %w", yamlPath, err)
+		}
 		var missing []string
 		for _, e := range expects {
 			if !strings.Contains(stdout, e) {

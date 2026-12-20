@@ -4,12 +4,15 @@
 // EXPERIMENTAL: this package was promoted from internal/ to enable external
 // reuse but its API surface may still change without notice in v5.
 //
-// Supported pattern tokens:
+// Supported pattern tokens
 //
-//   - match within a single segment, never across "/"
-//     ?                match exactly one character within a segment
-//     [abc] [a-z] [!a-z]   character class
-//     **               match zero or more whole segments (recursive)
+//	"*"                      match any characters within a segment
+//	"?"                      match exactly one character within a segment
+//	"[abc]" "[a-z]" "[!a-z]" character class
+//	"**"                     match zero or more whole segments (recursive)
+//
+// A character is one Unicode code point. Each invalid UTF-8 byte in a
+// filename or pattern counts as a distinct single character.
 //
 // Anything else (notably braces and backslash escapes) is rejected at
 // pattern compile time. This is deliberate: certificate paths in the wild
@@ -29,6 +32,7 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/enix/x509-certificate-exporter/v4/pkg/cert"
 )
@@ -164,6 +168,16 @@ func compileSegment(s string) (segment, error) {
 	return segment{kind: segGlob, parts: parts, hasWildcard: true}, nil
 }
 
+// nextChar maps malformed bytes above the Unicode range so a class can
+// distinguish them from one another and from a literal U+FFFD.
+func nextChar(s string) (rune, int) {
+	r, n := utf8.DecodeRuneInString(s)
+	if r == utf8.RuneError && n == 1 {
+		return utf8.MaxRune + 1 + rune(s[0]), 1
+	}
+	return r, n
+}
+
 func compileGlobSegment(s string) ([]segPart, error) {
 	var parts []segPart
 	var lit strings.Builder
@@ -193,8 +207,16 @@ func compileGlobSegment(s string) ([]segPart, error) {
 			parts = append(parts, segPart{kind: 2, class: cls})
 			i += n
 		default:
-			lit.WriteByte(ch)
-			i++
+			r, n := nextChar(s[i:])
+			if r > utf8.MaxRune {
+				// A malformed literal must never consume part of a valid rune.
+				flush()
+				cls := charClass{ranges: []charRange{{r, r}}}
+				parts = append(parts, segPart{kind: 2, class: cls})
+			} else {
+				lit.WriteString(s[i : i+n])
+			}
+			i += n
 		}
 	}
 	flush()
@@ -213,16 +235,15 @@ func parseClass(s string) (charClass, int, error) {
 	}
 	var ranges []charRange
 	for i < len(s) && s[i] != ']' {
-		lo := rune(s[i])
+		lo, n := nextChar(s[i:])
+		i += n
 		hi := lo
-		if i+2 < len(s) && s[i+1] == '-' && s[i+2] != ']' {
-			hi = rune(s[i+2])
+		if i+1 < len(s) && s[i] == '-' && s[i+1] != ']' {
+			hi, n = nextChar(s[i+1:])
 			if hi < lo {
 				return charClass{}, 0, fmt.Errorf("inverted range %c-%c", lo, hi)
 			}
-			i += 3
-		} else {
-			i++
+			i += 1 + n
 		}
 		ranges = append(ranges, charRange{lo: lo, hi: hi})
 	}
@@ -249,7 +270,8 @@ func matchSegment(seg segment, name string) bool {
 }
 
 // matchGlob is the core single-segment matcher with backtracking on '*'.
-// '*' matches any run of bytes within the segment (no '/').
+// Keep byte offsets for literal comparisons, advancing wildcards by whole
+// characters even when backtracking.
 func matchGlob(parts []segPart, s string) bool {
 	type frame struct{ pi, si int }
 	var stack []frame
@@ -268,22 +290,19 @@ func matchGlob(parts []segPart, s string) bool {
 					pi++
 					continue
 				}
-			case 1: // ?
-				if si < len(s) {
-					si++
-					pi++
-					continue
-				}
-			case 2: // class
-				if si < len(s) && p.class.match(rune(s[si])) {
-					si++
+			case 1, 2: // ? or class
+				r, n := nextChar(s[si:])
+				if n > 0 && (p.kind == 1 || p.class.match(r)) {
+					si += n
 					pi++
 					continue
 				}
 			case 100: // *
 				// push a backtrack frame: try matching '*' with one more
 				// char on next failure.
-				stack = append(stack, frame{pi: pi, si: si + 1})
+				if _, n := nextChar(s[si:]); n > 0 {
+					stack = append(stack, frame{pi: pi, si: si + n})
+				}
 				pi++
 				continue
 			}
@@ -294,9 +313,6 @@ func matchGlob(parts []segPart, s string) bool {
 		}
 		top := stack[len(stack)-1]
 		stack = stack[:len(stack)-1]
-		if top.si > len(s) {
-			continue
-		}
 		pi, si = top.pi, top.si
 	}
 }

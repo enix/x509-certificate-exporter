@@ -119,6 +119,7 @@ func TestCompileErrors(t *testing.T) {
 		"foo/[abc",      // unterminated class
 		"foo/[]",        // empty class
 		"foo/[z-a]",     // inverted range
+		"foo/[ê-è]",     // inverted multibyte range
 		"foo/**bar/baz", // ** not whole segment
 		"foo/bar**",     // ** not whole segment
 	}
@@ -163,6 +164,23 @@ func TestPatternMatch(t *testing.T) {
 		{"/etc/[a-c].pem", "/etc/d.pem", false},
 		{"/etc/[!a-c].pem", "/etc/d.pem", true},
 		{"/etc/[!a-c].pem", "/etc/a.pem", false},
+		{"/etc/?.pem", "/etc/é.pem", true},
+		{"/etc/??.pem", "/etc/é.pem", false},
+		{"/etc/[é].pem", "/etc/é.pem", true},
+		{"/etc/[è-ê].pem", "/etc/é.pem", true},
+		{"/etc/[!è-ê].pem", "/etc/é.pem", false},
+		{"/etc/[!a].pem", "/etc/é.pem", true},
+		{"/etc/*[α-ω]?.pem", "/etc/cléλ🔑.pem", true},
+		{"/etc/*??.pem", "/etc/🔑.pem", false},
+		// A non-UTF-8 byte is one character, distinct from other invalid
+		// bytes and from the actual Unicode replacement character.
+		{"/etc/?.pem", "/etc/\xff.pem", true},
+		{"/etc/[\xff].pem", "/etc/\xff.pem", true},
+		{"/etc/[\xff].pem", "/etc/\xfe.pem", false},
+		{"/etc/[\xff].pem", "/etc/\uFFFD.pem", false},
+		{"/etc/*[\xa9].pem", "/etc/é.pem", false},
+		{"/etc/\xc3?.pem", "/etc/é.pem", false},
+		{"/etc/\xc3?.pem", "/etc/\xc3x.pem", true},
 		{"/a/b", "/a/b/", true},
 		{"/a/**", "/a", true},
 		{"/a/**", "/a/x/y", true},

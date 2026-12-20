@@ -13,7 +13,9 @@ import (
 
 	"github.com/enix/x509-certificate-exporter/v4/pkg/cert"
 	"github.com/enix/x509-certificate-exporter/v4/pkg/cert/der"
+	"github.com/enix/x509-certificate-exporter/v4/pkg/cert/jks"
 	"github.com/enix/x509-certificate-exporter/v4/pkg/cert/pem"
+	"github.com/enix/x509-certificate-exporter/v4/pkg/cert/pkcs12"
 	"github.com/enix/x509-certificate-exporter/v4/pkg/registry"
 	"github.com/enix/x509-certificate-exporter/v4/pkg/source/internal/parsetest"
 )
@@ -163,6 +165,43 @@ func TestOverlappingRulesPreservePassphraseFailure(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func TestOverlappingRulesPreserveKeystoreDiagnostics(t *testing.T) {
+	key := regexp.MustCompile("^bundle$")
+	pemRule := SecretTypeRule{KeyRe: key, Parser: pem.New()}
+	for _, tc := range []struct {
+		parser cert.FormatParser
+		reason string
+	}{
+		{jks.New(), cert.ReasonBadJKS},
+		{pkcs12.New(), cert.ReasonBadPKCS12},
+	} {
+		store := SecretTypeRule{KeyRe: key, Parser: tc.parser}
+		for _, rules := range [][]SecretTypeRule{{pemRule, store}, {store, pemRule}} {
+			src := New(Options{Name: "k", SecretRules: rules}, nopLogger())
+			sec := &corev1.Secret{
+				ObjectMeta: metav1.ObjectMeta{Namespace: "ns", Name: "test"},
+				Data:       map[string][]byte{"bundle": []byte("truncated")},
+			}
+			sink := &fakeSink{}
+			src.onSecret(t.Context(), sink, sec, false)
+			if len(sink.upsert) != 1 || len(sink.upsert[0].Errors) != 1 ||
+				sink.upsert[0].Errors[0].Reason != tc.reason {
+				t.Errorf("want %s, got %+v", tc.reason, sink.upsert)
+			}
+		}
+		// An empty keystore was successfully decoded. It is distinct
+		// from a PEM parser finding no recognized blocks.
+		var result keyResult
+		result.accept(cert.Bundle{Source: cert.SourceRef{Format: tc.parser.Format()},
+			Errors: []cert.ItemError{{Index: -1, Reason: cert.ReasonNoCertificateFound}}})
+		result.accept(cert.Bundle{Source: cert.SourceRef{Format: cert.FormatDER},
+			Errors: []cert.ItemError{{Index: -1, Reason: cert.ReasonBadDER}}})
+		if got := result.bundle.Source.Format; got != tc.parser.Format() {
+			t.Errorf("empty %s store lost to %s", tc.parser.Format(), got)
+		}
 	}
 }
 

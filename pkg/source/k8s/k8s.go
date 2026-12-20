@@ -946,18 +946,24 @@ type keyResult struct {
 	tried  bool
 }
 
-// Prefer a recognized malformed block or a passphrase failure over a
-// format mismatch. The selected format also drives keystore counters.
+// Prefer evidence that the format was recognized, then passphrase and
+// format-specific errors. Ties keep the earlier rule.
 func failurePriority(b cert.Bundle) int {
 	switch {
 	case len(b.Errors) == 0:
 		return 0
 	case !b.HasFatalError():
-		return 3
+		return 4
 	case b.Errors[0].Reason == cert.ReasonBadPassphrase:
-		return 2
-	default:
+		return 3
+	case b.Errors[0].Reason == cert.ReasonNoCertificateFound:
+		// JKS and PKCS12 return this only after decoding an empty store.
+		if b.Source.Format == cert.FormatJKS || b.Source.Format == cert.FormatPKCS12 {
+			return 4
+		}
 		return 1
+	default:
+		return 2
 	}
 }
 

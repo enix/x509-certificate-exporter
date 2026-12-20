@@ -7,7 +7,7 @@
 //
 // The seeder generates a fresh PKI bundle per run and writes the
 // client-side material (CA, client cert/key, plaintext password) to
-// E2E_SECAUTH_BUNDLE_PATH (default /tmp/x509ce-e2e-secauth-bundle.json).
+// the per-run file at E2E_SECAUTH_BUNDLE_PATH.
 // We re-read it here to build the matching tls.Config and basic-auth
 // header.
 package e2e
@@ -25,10 +25,7 @@ import (
 	"time"
 )
 
-const (
-	defaultSecauthURL        = "https://127.0.0.1:19895/metrics"
-	defaultSecauthBundlePath = "/tmp/x509ce-e2e-secauth-bundle.json"
-)
+const defaultSecauthURL = "https://127.0.0.1:19895/metrics"
 
 // secauthBundle mirrors secauth.TestBundle (separate package to avoid
 // importing the seed-side crypto into the test binary).
@@ -44,7 +41,7 @@ func loadSecauthBundle(t *testing.T) *secauthBundle {
 	t.Helper()
 	path := os.Getenv("E2E_SECAUTH_BUNDLE_PATH")
 	if path == "" {
-		path = defaultSecauthBundlePath
+		t.Fatal("set E2E_SECAUTH_BUNDLE_PATH to the file written by dev/seed, or run task test:e2e")
 	}
 	buf, err := os.ReadFile(path)
 	if err != nil {
@@ -228,4 +225,3 @@ func isTLSHandshakeFailure(err error) bool {
 	}
 	return false
 }
-

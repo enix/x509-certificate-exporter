@@ -11,7 +11,7 @@
 //     PKI as a Secret consumed by the chart, plus a single TLS Secret
 //     so /metrics returns at least one series. The client-side bundle
 //     (CA + client cert/key + plaintext password) is written to a JSON
-//     file the e2e test reads on the host.
+//     file when the caller provides E2E_SECAUTH_BUNDLE_PATH.
 //
 //   - `x509ce-rbacproxy` runs the chart with rbacProxy.enabled. We
 //     pre-create two ServiceAccounts (one bound to a ClusterRole that
@@ -23,6 +23,7 @@ import (
 	"context"
 	"fmt"
 	"log"
+	"os"
 	"time"
 
 	corev1 "k8s.io/api/core/v1"
@@ -36,10 +37,9 @@ import (
 )
 
 const (
-	secauthNamespace   = "x509ce-secauth"
-	secauthSecret      = "x509ce-secauth-webconfig"
-	secauthTLSSecret   = "x509ce-secauth-leaf"
-	secauthBundlePath  = "/tmp/x509ce-e2e-secauth-bundle.json"
+	secauthNamespace = "x509ce-secauth"
+	secauthSecret    = "x509ce-secauth-webconfig"
+	secauthTLSSecret = "x509ce-secauth-leaf"
 
 	rbacproxyNamespace      = "x509ce-rbacproxy"
 	rbacproxyTLSSecret      = "x509ce-rbacproxy-leaf"
@@ -81,8 +81,12 @@ func seedSecauth(ctx context.Context, cs *kubernetes.Clientset) error {
 		return fmt.Errorf("upsert webconfig secret: %w", err)
 	}
 
-	if err := bundle.WriteTestBundle(secauthBundlePath); err != nil {
-		return fmt.Errorf("write test bundle: %w", err)
+	// Only the E2E suite needs a local copy. Dev seeding leaves no
+	// client credentials on the host unless explicitly requested.
+	if path := os.Getenv("E2E_SECAUTH_BUNDLE_PATH"); path != "" {
+		if err := bundle.WriteTestBundle(path); err != nil {
+			return fmt.Errorf("write test bundle: %w", err)
+		}
 	}
 
 	// One TLS Secret so the exporter has at least one cert to surface
@@ -92,8 +96,8 @@ func seedSecauth(ctx context.Context, cs *kubernetes.Clientset) error {
 		return fmt.Errorf("upsert tls secret: %w", err)
 	}
 
-	fmt.Printf("[seed] secauth — Secret %s/%s + Secret %s/%s + bundle %s\n",
-		secauthNamespace, secauthSecret, secauthNamespace, secauthTLSSecret, secauthBundlePath)
+	fmt.Printf("[seed] secauth — Secret %s/%s + Secret %s/%s\n",
+		secauthNamespace, secauthSecret, secauthNamespace, secauthTLSSecret)
 	return nil
 }
 

@@ -276,33 +276,23 @@ tasks:
       - dagger call test-helm-render
 
   test:e2e:
-    desc: "End-to-end against a fully isolated throwaway cluster — random names + free port, race-free across parallel runs"
-    # Each invocation gets a unique RUN_ID, embedded in the cluster
-    # name, registry name, and (via socket bind(0)) registry port.
-    # Multiple `task test:e2e` runs can therefore execute concurrently
-    # without colliding on docker container names or host ports. No
-    # pre-cleanup step is needed since stale state from a prior run
-    # cannot share names with this one. The defer chain still
-    # guarantees teardown on success, failure, or Ctrl+C.
+    desc: "Run end-to-end tests with a dedicated cluster, registry, build directory and loopback ports"
     vars:
       RUN_ID:
         sh: python3 -c "import secrets; print(secrets.token_hex(4))"
       CLUSTER: "x509ce-e2e-{{.RUN_ID}}"
       REGISTRY: "x509ce-e2e-registry-{{.RUN_ID}}"
-      # Ask the kernel for a free port via bind(0) → getsockname →
-      # close. Tiny TOCTOU window between close and `k3d registry
-      # create`, in practice negligible for local dev.
-      REGISTRY_PORT:
-        sh: python3 -c "import socket; s=socket.socket(); s.bind(('',0)); port=s.getsockname()[1]; s.close(); print(port)"
-      KUBECONFIG_E2E:
-        sh: mktemp -t e2e-XXXXXX.kubeconfig.yaml
+      TMP_ROOT:
+        sh: python3 -c "import tempfile; print(tempfile.gettempdir())"
     env:
       _CLUSTER: "{{.CLUSTER}}"
       _REGISTRY: "{{.REGISTRY}}"
-      _REGISTRY_PORT: "{{.REGISTRY_PORT}}"
-      _KUBECONFIG_E2E: "{{.KUBECONFIG_E2E}}"
+      E2E_RUN_DIR: "{{.TMP_ROOT}}/{{.CLUSTER}}"
       _K3S_IMAGE: "{{.K3S_IMAGE}}"
     cmds:
+      # Only register cleanup after acquiring a new private directory.
+      # Dynamic Task variables run even during --dry, so create it here.
+      - mkdir -m 700 -- "$E2E_RUN_DIR"
       # Defers are LIFO. Order of registration → execution:
       #   1. k3d registry delete — disconnects the registry container from the
       #      cluster network (`--registry-use` attached it at create time). If
@@ -315,23 +305,28 @@ tasks:
       #      the network (now empty).
       #   3. docker network rm — paranoia step: if k3d ever still leaks the
       #      network for whatever reason, this catches it. Always exits 0.
-      #   4. rm kubeconfig.
-      - defer: rm -f -- "$_KUBECONFIG_E2E"
+      #   4. Remove the kubeconfig, client bundle, port files and build.
+      - defer: rm -rf -- "$E2E_RUN_DIR"
       - defer: docker network rm "k3d-$_CLUSTER" 2>/dev/null || true
-      - defer: k3d cluster delete "$_CLUSTER"
+      # k3d also removes the deleted context from its current kubeconfig.
+      - defer: KUBECONFIG="$E2E_RUN_DIR/kubeconfig.yaml" k3d cluster delete "$_CLUSTER"
       - defer: k3d registry delete "$_REGISTRY"
-      - k3d registry create "$_REGISTRY" --port "$_REGISTRY_PORT" --no-help
+      # k3d must advertise the actual host port to Tilt. With :0 Docker
+      # picks a port but k3d advertises zero in local-registry-hosting.
+      - k3d registry create "$_REGISTRY" --port 127.0.0.1:random --no-help
       - cmd: |
           k3d cluster create "$_CLUSTER" \
             --image "$_K3S_IMAGE" \
-            --registry-use "k3d-${_REGISTRY}:${_REGISTRY_PORT}" \
+            --registry-use "k3d-${_REGISTRY}:5000" \
             --kubeconfig-update-default=false \
             --kubeconfig-switch-context=false \
             --k3s-arg "--disable=traefik@server:*" \
             --k3s-arg "--disable=servicelb@server:*" \
             --no-lb \
             --wait
-      - k3d kubeconfig get "$_CLUSTER" > "$_KUBECONFIG_E2E"
+      - cmd: |
+          k3d kubeconfig get "$_CLUSTER" > "$E2E_RUN_DIR/kubeconfig.yaml"
+          chmod 600 "$E2E_RUN_DIR/kubeconfig.yaml"
       # k3d's `--wait` only signals that the server container is
       # reachable, not that cluster add-ons have converged. Without an
       # explicit barrier, Tilt's `helm install` races the flannel CNI
@@ -345,7 +340,7 @@ tasks:
       # in Completed and never turns Ready, and `kubectl wait` spends its
       # whole timeout on it.
       - cmd: |
-          export KUBECONFIG="$_KUBECONFIG_E2E"
+          export KUBECONFIG="$E2E_RUN_DIR/kubeconfig.yaml"
           for _ in $(seq 1 60); do
             [ "$(kubectl --namespace=kube-system get pods --selector='!batch.kubernetes.io/job-name' --no-headers 2>/dev/null | wc -l)" -gt 0 ] && break
             sleep 1
@@ -353,11 +348,21 @@ tasks:
           kubectl --namespace=kube-system wait \
             --for=condition=Ready pods --selector='!batch.kubernetes.io/job-name' --timeout=120s
       - cmd: |
-          export KUBECONFIG="$_KUBECONFIG_E2E"
+          export KUBECONFIG="$E2E_RUN_DIR/kubeconfig.yaml"
+          export E2E_SECAUTH_BUNDLE_PATH="$E2E_RUN_DIR/secauth.json"
           export E2E_CLUSTER_NAME="$_CLUSTER"
           export E2E_REGISTRY_NAME="$_REGISTRY"
-          export E2E_REGISTRY_PORT="$_REGISTRY_PORT"
-          tilt -f test/e2e/Tiltfile ci
+          address=$(docker port "k3d-$_REGISTRY" 5000/tcp)
+          export E2E_REGISTRY_PORT="${address##*:}"
+          # Keep GoReleaser --clean away from the developer's dist/ and
+          # other E2E runs. JSON quoting also handles spaces in TMPDIR.
+          cp .goreleaser.yaml "$E2E_RUN_DIR/goreleaser.yaml"
+          python3 -c 'import json, os; print("\ndist:", json.dumps(os.environ["E2E_RUN_DIR"] + "/dist"))' >> "$E2E_RUN_DIR/goreleaser.yaml"
+          # Tilt writes its own kubeconfig for Helm under tilt-0 when
+          # the UI is disabled. Isolate both its runtime and fallback paths.
+          export XDG_RUNTIME_DIR="$E2E_RUN_DIR"
+          export XDG_STATE_HOME="$E2E_RUN_DIR/state"
+          tilt -f test/e2e/Tiltfile ci --port=0
 
   # ─── Quality ─────────────────────────────────────────────────────────────
   lint:

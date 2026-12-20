@@ -3,8 +3,8 @@
 // End-to-end test: scrape /metrics from a running exporter and assert that
 // every dev/scenarios entry shows up with the expected behaviour. Run via
 // `task test:e2e` (which also brings up the cluster + seeds it). To run only the
-// assertions against a pre-running exporter, set E2E_METRICS_URL and run
-// `go test -tags=e2e -v ./test/e2e/...`.
+// metric assertions against a pre-running exporter, set E2E_METRICS_URL
+// and run `go test -tags=e2e -v -run TestExporterCoversAllScenarios ./test/e2e/...`.
 package e2e
 
 import (

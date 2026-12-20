@@ -11,7 +11,7 @@
 #                                                   image to local Docker
 #   1b. docker build (seed-hostpath image)        → built once per source change
 #   2.  tilt push                                 → tags + pushes both images
-#                                                   to 127.0.0.1:5001
+#                                                   to the run-specific registry
 #   3.  helm install                              → chart deployed with
 #                                                   dev + e2e overrides
 #   4a. seed (local_resource)                     → applies K8s-resource
@@ -27,7 +27,7 @@
 ROOT = "../.."
 
 # Cluster + registry coordinates are injected by `task test:e2e` —
-# names are randomised per run so multiple e2e runs are race-free.
+# names, client files and host ports are private to each run.
 # We require the env vars rather than defaulting: invoking
 # `tilt -f test/e2e/Tiltfile ci` outside the wrapper task would
 # otherwise silently target a stale cluster from a previous run.
@@ -40,11 +40,15 @@ def _require_env(key):
 CLUSTER_NAME = _require_env("E2E_CLUSTER_NAME")
 REGISTRY_NAME = _require_env("E2E_REGISTRY_NAME")
 REGISTRY_HOST_PORT = int(_require_env("E2E_REGISTRY_PORT"))
+_require_env("E2E_RUN_DIR")
+_require_env("E2E_SECAUTH_BUNDLE_PATH")
 
 allow_k8s_contexts("k3d-" + CLUSTER_NAME)
+# Concurrent builds and the dev loop share the Docker daemon.
+docker_prune_settings(disable=True)
 default_registry(
     "127.0.0.1:%d" % REGISTRY_HOST_PORT,
-    host_from_cluster="k3d-%s:%d" % (REGISTRY_NAME, REGISTRY_HOST_PORT),
+    host_from_cluster="k3d-%s:5000" % REGISTRY_NAME,
 )
 
 IMAGE = "x509-certificate-exporter"
@@ -66,7 +70,7 @@ custom_build(
         'export TILT_IMAGE_TAG="${EXPECTED_REF##*:}"',
         'export GORELEASER_TILT=1',
         'export IMAGE_NAME=x509-certificate-exporter',
-        'goreleaser release --snapshot --skip=publish,sign,sbom,archive,before --clean',
+        'goreleaser release --config "$E2E_RUN_DIR/goreleaser.yaml" --snapshot --skip=publish,sign,sbom,archive,before --clean',
     ]),
     deps=[
         ROOT + "/cmd",
@@ -195,101 +199,34 @@ k8s_resource(
     resource_deps=["x509-certificate-exporter"],
 )
 
-# 4c+4d. Two kubectl port-forwards, one per workload, run as background
-# serve_cmd so each lands on a deterministic pod:
-#   - 19793 → secretsExporter Deployment (component=secrets), via the
-#     in-cluster Service x509-certificate-exporter (chart-default).
-#     We address it via deployment/<name> rather than svc/<name> because
-#     the chart's Service also selects the DaemonSet pods, and kubectl
-#     port-forward svc/... would pick any matching pod.
-#   - 19794 → hostPathsExporter DaemonSet (component=host-nodes), via
-#     the dedicated extraDeploy Service deployed by test/e2e/values.yaml.
-local_resource(
-    "secrets-port-forward",
-    serve_cmd=" ".join([
-        "kubectl",
-        "--namespace=x509ce-e2e",
-        "port-forward",
-        "deployment/x509-certificate-exporter",
-        "19793:9793",
-    ]),
-    resource_deps=["x509-certificate-exporter"],
-    # Probe /healthz, not /metrics: the prober only drains ~10 KB of
-    # body before closing, and the e2e /metrics payload is much bigger —
-    # every 2s probe would tear the stream down with unread data (RST),
-    # making kubectl port-forward spam "connection reset by peer" /
-    # "broken pipe" unhandled-error logs. /healthz fits in one read and
-    # closes cleanly while still proving the tunnel serves HTTP.
-    readiness_probe=probe(
-        period_secs=2,
-        http_get=http_get_action(port=19793, path="/healthz"),
-    ),
-)
-local_resource(
-    "nodes-port-forward",
-    serve_cmd=" ".join([
-        "kubectl",
-        "--namespace=x509ce-e2e",
-        "port-forward",
-        "service/x509-certificate-exporter-nodes",
-        "19794:9793",
-    ]),
-    resource_deps=["x509-certificate-exporter"],
-    # /healthz for the same reason as secrets-port-forward above.
-    readiness_probe=probe(
-        period_secs=2,
-        http_get=http_get_action(port=19794, path="/healthz"),
-    ),
-)
+# 4c. Give each workload its own loopback tunnel. kubectl announces the
+# port it actually bound. The probe and the Go tests read the same port
+# from the per-run directory, even when two suites start simultaneously.
+PORTS = os.path.abspath("ports.py")
 
-# 4e. Port-forward to the secauth release's Deployment. Wrapped in a
-# `while` loop so the serve process itself never exits — kubectl
-# port-forward dies on TLS-handshake aborts (the NoClientCert sub-test
-# deliberately triggers one) and Tilt's CI mode would otherwise read
-# the kubectl exit code as a resource failure. Readiness is a plain
-# TCP open: HTTP would fail the TLS handshake and HTTPS would fail
-# mTLS without our client cert.
-local_resource(
-    "secauth-port-forward",
-    serve_cmd="while true; do kubectl --namespace=x509ce-secauth port-forward deployment/x509ce-secauth-x509-certificate-exporter 19895:9793 || true; sleep 0.2; done",
-    resource_deps=["x509ce-secauth"],
-    readiness_probe=probe(
-        period_secs=2,
-        tcp_socket=tcp_socket_action(port=19895),
-    ),
-)
+def forward(name, namespace, resource, release):
+    local_resource(
+        name + "-port-forward",
+        serve_cmd=["python3", PORTS, "serve", name, namespace, resource],
+        resource_deps=[release],
+        readiness_probe=probe(
+            period_secs=2,
+            exec=exec_action(command=["python3", PORTS, "probe", name]),
+        ),
+    )
 
-# 4f. Same loop wrapper for rbacproxy. The proxy serves HTTPS with an
-# auto-generated cert + Bearer auth, and 401/403 responses on negative
-# sub-tests are abrupt enough that kubectl port-forward sometimes
-# exits.
-local_resource(
-    "rbacproxy-port-forward",
-    serve_cmd="while true; do kubectl --namespace=x509ce-rbacproxy port-forward deployment/x509ce-rbacproxy-x509-certificate-exporter 19896:9793 || true; sleep 0.2; done",
-    resource_deps=["x509ce-rbacproxy"],
-    readiness_probe=probe(
-        period_secs=2,
-        tcp_socket=tcp_socket_action(port=19896),
-    ),
-)
+# The main Service selects both workloads. Target the Deployment and
+# the dedicated DaemonSet Service so each scrape hits the intended pod.
+forward("secrets", "x509ce-e2e", "deployment/x509-certificate-exporter", "x509-certificate-exporter")
+forward("nodes", "x509ce-e2e", "service/x509-certificate-exporter-nodes", "x509-certificate-exporter")
+forward("secauth", "x509ce-secauth", "deployment/x509ce-secauth-x509-certificate-exporter", "x509ce-secauth")
+forward("rbacproxy", "x509ce-rbacproxy", "deployment/x509ce-rbacproxy-x509-certificate-exporter", "x509ce-rbacproxy")
 
-# 5. Run the assertion suite. tilt ci exits non-zero if this fails,
-# which propagates back to `task test:e2e` and then to the wrapper's trap.
-# Run from the repo root for consistency with the seed step.
+# 5. Run Go assertions against those four endpoints from the repo root.
 local_resource(
     "e2e-test",
-    # -timeout=5m bounds a hung suite: without it, an exporter that never
-    # becomes Ready or a metric that never converges would pin `tilt ci`
-    # until the outer CI runner kills the job (or forever, locally).
-    # All E2E_*_URL env vars are explicit so the test code can default
-    # them safely when run outside Tilt (e.g. `go test` directly against
-    # an existing cluster after `task test:e2e:up`-style debugging).
-    cmd=("cd %s && " % ROOT +
-         "E2E_METRICS_URL=http://127.0.0.1:19793/metrics,http://127.0.0.1:19794/metrics " +
-         "E2E_SECAUTH_URL=https://127.0.0.1:19895/metrics " +
-         "E2E_SECAUTH_BUNDLE_PATH=/tmp/x509ce-e2e-secauth-bundle.json " +
-         "E2E_RBACPROXY_URL=https://127.0.0.1:19896/metrics " +
-         "go test -tags=e2e -count=1 -timeout=5m -v ./test/e2e/..."),
+    cmd=["python3", PORTS, "test"],
+    dir=ROOT,
     resource_deps=[
         "seed",
         "seed-hostpath",

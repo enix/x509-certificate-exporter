@@ -18,7 +18,7 @@ prometheusRules:
 # (component=host-nodes). The chart's default Service selects every
 # exporter pod (Deployment + DaemonSet) — port-forwarding to it would
 # route to a random one. This second Service lets us reach the
-# DaemonSet pod deterministically on host port 19794, see Tiltfile.
+# DaemonSet pod deterministically on its own local port, see Tiltfile.
 #
 # Lives in extraDeploy so Helm creates it inside the same release that
 # creates the namespace (`--create-namespace`), avoiding the

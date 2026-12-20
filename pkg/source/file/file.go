@@ -259,11 +259,8 @@ func (s *Source) processEntry(ctx context.Context, sink cert.Sink, e fileglob.En
 		}
 	}
 
-	// Read from the resolved target when this is a symlink the walker
-	// already chased: e.LinkTo carries the path that is actually reachable
-	// from the exporter's view (translated through PathMappings if needed).
-	// Falling back to the symlink path itself would let the OS re-follow
-	// the link and miss any translation.
+	// The walker translates links on the file or a parent directory.
+	// Read the local target and keep the watched path for labels and cache.
 	readPath := path
 	if e.LinkTo != "" {
 		readPath = e.LinkTo

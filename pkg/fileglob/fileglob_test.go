@@ -407,13 +407,11 @@ func TestWalkSymlinkDirIgnored(t *testing.T) {
 	// Symlink "/link" -> "real" (a directory). We expect NO entry produced
 	// even though FollowSymlinks=true (because target is a dir).
 	fsys := &fakeFS{tree: tree, symlink: map[string]string{"/link": "real"}}
-	pats := compileMany(t, "/link/*.pem")
+	pats := compileMany(t, "/l*/*.pem")
 	res := Walk(context.Background(), Options{Includes: pats, FollowSymlinks: true, FollowSymlinkDirs: false, FS: fsys})
-	entries, _ := collect(res)
-	for _, e := range entries {
-		if strings.HasPrefix(e.Path, "/link") {
-			t.Errorf("symlink-to-dir should not yield entries unless FollowSymlinkDirs: %s", e.Path)
-		}
+	entries, errs := collect(res)
+	if len(entries) != 0 || len(errs) != 0 {
+		t.Errorf("expected directory symlink to be ignored, got %+v and errors %v", entries, errs)
 	}
 }
 

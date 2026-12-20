@@ -635,6 +635,46 @@ func TestPathMappingResolvesAbsoluteSymlink(t *testing.T) {
 	}
 }
 
+func TestMappedDirectoryRotation(t *testing.T) {
+	root := filepath.ToSlash(t.TempDir())
+	host, mount := root+"/host", root+"/mounted"
+	current := root + "/current"
+	sink := &fakeSink{}
+	src := New(Options{
+		Name: "files", Patterns: []fileglob.Pattern{fileglob.MustCompile(root + "/cur*/*.pem")},
+		Formats: []cert.FormatParser{pem.New()}, FollowSymlinkDirs: true, SkipUnchanged: true,
+		PathMappings: []fileglob.PathMapping{{From: host, To: mount}},
+	}, nopLogger())
+	for i, revision := range []string{"first", "second"} {
+		if err := os.MkdirAll(mount+"/"+revision, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		writePEM(t, mount+"/"+revision+"/leaf.pem", revision)
+		if err := os.Symlink(host+"/"+revision, current+".next"); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Rename(current+".next", current); err != nil {
+			t.Fatal(err)
+		}
+		src.runOnce(t.Context(), sink, i == 0)
+		src.runOnce(t.Context(), sink, false)
+		if len(sink.upsert) != i+1 {
+			t.Fatalf("want one update per target, got %+v", sink.upsert)
+		}
+		b := sink.upsert[i]
+		if b.Source.Location != current+"/leaf.pem" || len(b.Items) != 1 || b.Items[0].Cert.Subject.CommonName != revision {
+			t.Fatalf("revision %s: unexpected bundle %+v", revision, b)
+		}
+	}
+	if err := os.Remove(current); err != nil {
+		t.Fatal(err)
+	}
+	src.runOnce(t.Context(), sink, false)
+	if len(sink.delete) != 1 || sink.delete[0].Location != current+"/leaf.pem" {
+		t.Fatalf("expected the alias to be withdrawn, got %v", sink.delete)
+	}
+}
+
 // TestRelativeSymlinkEscapeRejected verifies that a relative symlink with
 // enough dot-dot segments to escape the configured scope is reported as
 // out_of_scope_symlink and never reaches the parser.

@@ -365,7 +365,7 @@ type Entry struct {
 	Path    string      // path as a caller would see it (Lstat-ed)
 	Pattern string      // pattern that matched, for debug/labels
 	Info    fs.FileInfo // result of Lstat — Mode().Type() distinguishes
-	LinkTo  string      // resolved target if Info is a symlink and FollowSymlinks; "" otherwise
+	LinkTo  string      // local read path through a followed file or directory link, otherwise ""
 	// Target is the Stat of LinkTo, following every remaining link (nil when
 	// LinkTo is ""). It changes when a link further down the chain is swapped,
 	// as kubelet does with "..data" on ConfigMap, Secret and projected volumes,
@@ -498,7 +498,13 @@ func Walk(ctx context.Context, opts Options) <-chan Result {
 			w := &walker{
 				fsys: fsys, opts: opts, includes: pats, emit: emit,
 			}
-			w.descend(ctx, pref, 0, map[uint64]struct{}{})
+			root := walkNode{watched: pref, local: pref}
+			if opts.FollowSymlinkDirs {
+				// Stat is optional identity information. ReadDir below
+				// reports any failure to read the starting directory.
+				root.info, _ = fsys.Stat(pref)
+			}
+			w.descend(ctx, root, nil)
 		}
 	}()
 	return out
@@ -567,19 +573,31 @@ func walkFailure(name string, err error, target bool) Result {
 	return Result{Err: &Error{Path: name, Reason: reason, Err: err}}
 }
 
-// descend walks `dir` matching the remaining segments of every include in w.includes.
-func (w *walker) descend(ctx context.Context, dir string, depth int, seenInodes map[uint64]struct{}) {
-	if w.opts.MaxDepth > 0 && depth > w.opts.MaxDepth {
+// A directory alias changes the path used for filesystem operations.
+// Matching, exclusions, diagnostics and labels retain the watched name.
+type walkNode struct {
+	watched, local string
+	info           fs.FileInfo
+}
+
+func (w *walker) descend(ctx context.Context, dir walkNode, ancestors []walkNode) {
+	if w.opts.MaxDepth > 0 && len(ancestors) > w.opts.MaxDepth {
 		return
 	}
-	entries, err := w.fsys.ReadDir(dir)
+	// Only ancestors form a cycle. A sibling alias can be the only path
+	// matching the pattern. SameFile compares the full filesystem identity
+	// where available, while the local path also works for virtual filesystems.
+	for _, parent := range ancestors {
+		if dir.local == parent.local || os.SameFile(dir.info, parent.info) {
+			return
+		}
+	}
+	ancestors = append(ancestors, dir)
+	entries, err := w.fsys.ReadDir(dir.local)
 	if err != nil {
-		w.emit(walkFailure(dir, err, false))
+		w.emit(walkFailure(dir.watched, err, false))
 		return
 	}
-	// Also test whether the dir itself matches an include with empty tail
-	// (case where the prefix already pinpoints a file path, no glob tail).
-	// Handled by listing entries and matching them below.
 
 	sort.Slice(entries, func(i, j int) bool { return entries[i].Name() < entries[j].Name() })
 
@@ -589,11 +607,15 @@ func (w *walker) descend(ctx context.Context, dir string, depth int, seenInodes 
 			return
 		default:
 		}
-		full := path.Join(dir, e.Name())
+		full := path.Join(dir.watched, e.Name())
 		if w.excluded(full) {
 			continue
 		}
-		info, err := w.fsys.Lstat(full)
+		local := full
+		if dir.local != dir.watched {
+			local = path.Join(dir.local, e.Name())
+		}
+		info, err := w.fsys.Lstat(local)
 		if err != nil {
 			w.emit(walkFailure(full, err, false))
 			continue
@@ -613,32 +635,31 @@ func (w *walker) descend(ctx context.Context, dir string, depth int, seenInodes 
 			}
 		}
 
+		child := walkNode{watched: full, local: local, info: info}
 		mode := info.Mode()
 		switch {
 		case mode&os.ModeSymlink != 0:
-			w.handleSymlink(ctx, full, info, fileMatchedPattern, canDescend, depth, seenInodes)
+			w.handleSymlink(ctx, child, fileMatchedPattern, canDescend, ancestors)
 		case mode.IsDir():
 			if canDescend {
-				if k, ok := inodeOf(info); ok {
-					if _, dup := seenInodes[k]; dup {
-						continue
-					}
-					seenInodes[k] = struct{}{}
-				}
-				w.descend(ctx, full, depth+1, seenInodes)
+				w.descend(ctx, child, ancestors)
 			}
 		case mode.IsRegular():
 			if fileMatchedPattern != nil {
-				w.emit(Result{Entry: Entry{Path: full, Pattern: fileMatchedPattern.raw, Info: info}})
+				entry := Entry{Path: full, Pattern: fileMatchedPattern.raw, Info: info}
+				if local != full {
+					entry.LinkTo, entry.Target = local, info
+				}
+				w.emit(Result{Entry: entry})
 			}
 		}
 	}
 }
 
-func (w *walker) handleSymlink(ctx context.Context, full string, info fs.FileInfo, fileMatched *Pattern, canDescend bool, depth int, seen map[uint64]struct{}) {
-	target, err := w.fsys.Readlink(full)
+func (w *walker) handleSymlink(ctx context.Context, link walkNode, fileMatched *Pattern, canDescend bool, ancestors []walkNode) {
+	target, err := w.fsys.Readlink(link.local)
 	if err != nil {
-		w.emit(walkFailure(full, err, false))
+		w.emit(walkFailure(link.watched, err, false))
 		return
 	}
 	resolved := target
@@ -648,13 +669,13 @@ func (w *walker) handleSymlink(ctx context.Context, full string, info fs.FileInf
 		resolved = w.translateAbsoluteTarget(resolved)
 	} else {
 		// Relative target: anchor at the symlink's parent directory.
-		resolved = filepath.Join(filepath.Dir(full), target)
+		resolved = filepath.Join(filepath.Dir(link.local), target)
 	}
-	resolved = filepath.Clean(resolved)
+	resolved = filepath.ToSlash(filepath.Clean(resolved))
 
 	if !w.inAllowedScope(resolved) {
 		w.emit(Result{Err: &Error{
-			Path:   full,
+			Path:   link.watched,
 			Reason: cert.ReasonOutOfScopeSymlink,
 			Err:    fmt.Errorf("resolved target %q is outside any configured scope", resolved),
 		}})
@@ -663,25 +684,19 @@ func (w *walker) handleSymlink(ctx context.Context, full string, info fs.FileInf
 
 	tinfo, err := w.fsys.Stat(resolved)
 	if err != nil {
-		w.emit(walkFailure(full, err, true))
+		w.emit(walkFailure(link.watched, err, true))
 		return
 	}
 	if tinfo.IsDir() {
 		// We never read a symlink-to-dir as a file (fix #469).
 		if w.opts.FollowSymlinkDirs && canDescend {
-			if k, ok := inodeOf(tinfo); ok {
-				if _, dup := seen[k]; dup {
-					return
-				}
-				seen[k] = struct{}{}
-			}
-			w.descend(ctx, full, depth+1, seen)
+			w.descend(ctx, walkNode{watched: link.watched, local: resolved, info: tinfo}, ancestors)
 		}
 		return
 	}
 	if tinfo.Mode().IsRegular() && fileMatched != nil && w.opts.FollowSymlinks {
 		w.emit(Result{Entry: Entry{
-			Path: full, Pattern: fileMatched.raw, Info: info, LinkTo: resolved, Target: tinfo,
+			Path: link.watched, Pattern: fileMatched.raw, Info: link.info, LinkTo: resolved, Target: tinfo,
 		}})
 	}
 }

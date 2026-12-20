@@ -1,0 +1,16 @@
+fullnameOverride: sample
+secretsExporter:
+  secretTypes:
+    - type: kubernetes.io/tls
+      key: tls.crt
+    - type: Opaque
+      key: truststore.jks
+      format: jks
+      jks:
+        passphrase: fixture-jks-literal
+
+# Only the Deployment needs the Secret. The DaemonSet keeps its own ConfigMap.
+hostPathsExporter:
+  daemonSets:
+    nodes:
+      watchDirectories: [/etc/ssl]

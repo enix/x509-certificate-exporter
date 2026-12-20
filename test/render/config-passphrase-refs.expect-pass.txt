@@ -1,0 +1,5 @@
+kind: ConfigMap
+passphraseKey: sibling-key
+passphraseFile: /etc/credentials/password
+passphraseSecretRef:
+name: other-passphrase

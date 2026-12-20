@@ -1,0 +1,19 @@
+secretsExporter:
+  secretTypes:
+    - type: Opaque
+      key: truststore.jks
+      format: jks
+      jks:
+        passphraseKey: sibling-key
+    - type: Opaque
+      key: keystore.p12
+      format: pkcs12
+      pkcs12:
+        passphraseFile: /etc/credentials/password
+    - type: Opaque
+      key: other.jks
+      format: jks
+      jks:
+        passphraseSecretRef:
+          name: other-passphrase
+          key: password

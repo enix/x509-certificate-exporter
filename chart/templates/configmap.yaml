@@ -1,13 +1,6 @@
-{{- if or .Values.secretsExporter.enabled .Values.cabundlesExporter.enabled }}
-apiVersion: v1
-kind: ConfigMap
-metadata:
-  name: {{ include "x509-certificate-exporter.fullname" . }}-secrets
-  namespace: {{ include "x509-certificate-exporter.namespace" . }}
-  labels:
-    {{- include "x509-certificate-exporter.labels" . | nindent 4 }}
-data:
-  config.yaml: |
+{{/* Keep the block indentation for ConfigMaps. It is also valid YAML
+when the complete document is encoded for a Secret. */}}
+{{- define "x509-certificate-exporter.deploymentConfig" }}
     web:
       enableStats: {{ .Values.web.enableStats }}
 
@@ -104,6 +97,23 @@ data:
           excludeLabels: {{ if .Values.cabundlesExporter.excludeLabels }}{{ .Values.cabundlesExporter.excludeLabels | toJson }}{{ else }}[]{{ end }}
           exposeLabels: {{ if .Values.cabundlesExporter.exposeLabels }}{{ .Values.cabundlesExporter.exposeLabels | toJson }}{{ else }}[]{{ end }}
       {{- end }}
+{{- end }}
+{{- if or .Values.secretsExporter.enabled .Values.cabundlesExporter.enabled }}
+{{- $kind := include "x509-certificate-exporter.deploymentConfigKind" . }}
+{{- $config := include "x509-certificate-exporter.deploymentConfig" . }}
+apiVersion: v1
+kind: {{ $kind }}
+metadata:
+  name: {{ include "x509-certificate-exporter.fullname" . }}-secrets
+  namespace: {{ include "x509-certificate-exporter.namespace" . }}
+  labels:
+    {{- include "x509-certificate-exporter.labels" . | nindent 4 }}
+data:
+  {{- if eq $kind "Secret" }}
+  config.yaml: {{ $config | b64enc | quote }}
+  {{- else }}
+  config.yaml: |{{ $config }}
+  {{- end }}
 {{- end }}
 {{- range $dsName, $dsDef := .Values.hostPathsExporter.daemonSets }}
 {{- $watchDirPrefixes := include "x509-certificate-exporter.watchDirPrefixes" (dict "defaults" $.Values.hostPathsExporter "ds" $dsDef) | fromJsonArray }}

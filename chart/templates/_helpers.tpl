@@ -209,6 +209,20 @@ Secrets exporter Deployment
 {{ include "x509-certificate-exporter.fullname" . }}
 {{- end -}}
 
+{{/* Both the resource and the Deployment volume must use the same kind.
+Inspect both blocks because the chart renders them even on mixed rules. */}}
+{{- define "x509-certificate-exporter.deploymentConfigKind" -}}
+{{- $kind := "ConfigMap" -}}
+{{- if .Values.secretsExporter.enabled -}}
+  {{- range .Values.secretsExporter.secretTypes -}}
+    {{- if or (and .pkcs12 .pkcs12.passphrase) (and .jks .jks.passphrase) -}}
+      {{- $kind = "Secret" -}}
+    {{- end -}}
+  {{- end -}}
+{{- end -}}
+{{- $kind -}}
+{{- end -}}
+
 {{/*
 PrometheusRule helpers. Every alert in templates/prometheusrule.yaml emits
 the same `if .Values.prometheusRules.alertExtraLabels` / `…ExtraAnnotations`

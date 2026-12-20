@@ -187,8 +187,13 @@ spec:
       {{- end }}
       volumes:
       - name: config
+        {{- if eq (include "x509-certificate-exporter.deploymentConfigKind" .) "Secret" }}
+        secret:
+          secretName: {{ include "x509-certificate-exporter.fullname" . }}-secrets
+        {{- else }}
         configMap:
           name: {{ include "x509-certificate-exporter.fullname" . }}-secrets
+        {{- end }}
       {{- range $extraVolumes }}
       - {{ tpl (. | toYaml) $ | indent 8 | trim }}
       {{- end }}

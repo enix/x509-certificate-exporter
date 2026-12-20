@@ -6,7 +6,7 @@
 #
 # Disable Prometheus operator wiring (no CRDs in the e2e cluster) and
 # leave hostPathsExporter alone — this release is purely a Deployment
-# scrape target with one cert in `x509ce-secauth-leaf`.
+# scrape target for the TLS Secret and the seeded JCEKS truststore.
 ---
 prometheusServiceMonitor:
   create: false
@@ -23,3 +23,11 @@ secretsExporter:
   secretTypes:
     - type: kubernetes.io/tls
       key: tls.crt
+    # Use the dev/scenarios.JKSPassphrase fixture as a literal. The main
+    # release reads the same truststore with a sibling key and a ConfigMap.
+    - type: Opaque
+      key: truststore.jceks
+      format: jks
+      jks:
+        passphrase: changeit
+        tryEmptyPassphrase: false

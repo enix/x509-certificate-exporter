@@ -17,12 +17,15 @@ import (
 	"crypto/x509"
 	"encoding/json"
 	"errors"
-	"io"
+	"fmt"
 	"net/http"
 	"os"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/prometheus/common/expfmt"
+	"github.com/prometheus/common/model"
 )
 
 const defaultSecauthURL = "https://127.0.0.1:19895/metrics"
@@ -112,37 +115,36 @@ func TestSecauth(t *testing.T) {
 	t.Run("Authorized", func(t *testing.T) {
 		client := newSecauthClient(t, tlsConfigFor(t, b, true))
 		auth := &struct{ user, pass string }{b.Username, b.Password}
-		// The exporter is guaranteed to be reachable by the time
-		// `seed` finishes (Tilt deps), but the watcher might not have
-		// observed the seeded TLS Secret yet. Retry briefly so a
-		// freshly-installed release converges before we assert.
-		var resp *http.Response
-		var err error
+		// The listener can be ready before both Secrets are observed.
+		// Only a working literal passphrase yields the JCEKS series.
+		var lastErr error
 		deadline := time.Now().Add(30 * time.Second)
 		for time.Now().Before(deadline) {
-			resp, err = scrapeOnce(t, client, auth)
-			if err == nil && resp.StatusCode == 200 {
-				break
-			}
-			if resp != nil {
+			resp, err := scrapeOnce(t, client, auth)
+			switch {
+			case err != nil:
+				lastErr = err
+			case resp.StatusCode != http.StatusOK:
 				resp.Body.Close()
+				lastErr = fmt.Errorf("unexpected HTTP status %d", resp.StatusCode)
+			default:
+				parser := expfmt.NewTextParser(model.UTF8Validation)
+				families, err := parser.TextToMetricFamilies(resp.Body)
+				resp.Body.Close()
+				if err != nil {
+					t.Fatalf("parse metrics: %v", err)
+				}
+				notAfter := families["x509_cert_not_after"]
+				tlsLeaf := find(notAfter, map[string]string{"secret_name": "x509ce-secauth-leaf"})
+				anchor := find(notAfter, map[string]string{"secret_key": "truststore.jceks", "subject_CN": "JCEKS Trust Anchor One"})
+				if tlsLeaf != nil && anchor != nil {
+					return
+				}
+				lastErr = fmt.Errorf("x509_cert_not_after series found: TLS=%t, JCEKS=%t", tlsLeaf != nil, anchor != nil)
 			}
 			time.Sleep(2 * time.Second)
 		}
-		if err != nil {
-			t.Fatalf("scrape: %v", err)
-		}
-		defer resp.Body.Close()
-		if resp.StatusCode != 200 {
-			t.Fatalf("status: got %d, want 200", resp.StatusCode)
-		}
-		body, err := io.ReadAll(resp.Body)
-		if err != nil {
-			t.Fatalf("read body: %v", err)
-		}
-		if !strings.Contains(string(body), "x509_cert_not_after") {
-			t.Errorf("metrics body missing x509_cert_not_after — got %d bytes:\n%s", len(body), preview(string(body)))
-		}
+		t.Fatalf("authorized scrape did not converge: %v", lastErr)
 	})
 
 	t.Run("WrongPassword", func(t *testing.T) {
@@ -187,13 +189,6 @@ func TestSecauth(t *testing.T) {
 			t.Errorf("expected TLS handshake failure, got: %v", err)
 		}
 	})
-}
-
-func preview(s string) string {
-	if len(s) > 512 {
-		return s[:512] + "…"
-	}
-	return s
 }
 
 // isTLSHandshakeFailure recognises the family of errors Go's TLS stack

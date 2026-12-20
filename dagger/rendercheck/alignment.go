@@ -13,11 +13,23 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
+type watchResource struct {
+	Kind     string
+	Metadata struct{ Name string }
+	Data     map[string]string
+	Spec     struct {
+		Template struct{ Spec watchPod }
+	}
+}
+
 type watchPod struct {
 	Volumes []struct {
 		Name      string
 		ConfigMap struct{ Name string } `yaml:"configMap"`
-		HostPath  struct{ Path string } `yaml:"hostPath"`
+		Secret    struct {
+			SecretName string `yaml:"secretName"`
+		}
+		HostPath struct{ Path string } `yaml:"hostPath"`
 	}
 	Containers []struct {
 		Name   string
@@ -28,12 +40,13 @@ type watchPod struct {
 	}
 }
 
-// Only mounts visible to the exporter can satisfy its scan paths.
-func (pod *watchPod) hostMounts(configName string) (map[string]string, error) {
+// Check the config mount and return host paths visible to the exporter.
+func (pod *watchPod) exporterMounts(configKind, configName string) (map[string]string, error) {
 	hostPaths := map[string]string{}
 	var configVolume string
 	for _, v := range pod.Volumes {
-		if v.ConfigMap.Name == configName {
+		if configKind == "ConfigMap" && v.ConfigMap.Name == configName && v.Secret.SecretName == "" ||
+			configKind == "Secret" && v.Secret.SecretName == configName && v.ConfigMap.Name == "" {
 			configVolume = v.Name
 		}
 		if v.HostPath.Path != "" {
@@ -59,7 +72,7 @@ func (pod *watchPod) hostMounts(configName string) (map[string]string, error) {
 			}
 		}
 		if !configMounted {
-			return nil, fmt.Errorf("exporter does not mount ConfigMap %q", configName)
+			return nil, fmt.Errorf("exporter does not mount %s %q", configKind, configName)
 		}
 		return mounts, nil
 	}
@@ -74,14 +87,7 @@ func ValidateMountAlignment(rendered string) (string, error) {
 	var pod *watchPod
 	decoder := yaml.NewDecoder(strings.NewReader(rendered))
 	for {
-		var doc struct {
-			Kind     string
-			Metadata struct{ Name string }
-			Data     map[string]string
-			Spec     struct {
-				Template struct{ Spec watchPod }
-			}
-		}
+		var doc watchResource
 		if err := decoder.Decode(&doc); errors.Is(err, io.EOF) {
 			break
 		} else if err != nil {
@@ -112,7 +118,7 @@ func ValidateMountAlignment(rendered string) (string, error) {
 	if pod == nil {
 		return "", fmt.Errorf("missing DaemonSet %q", name)
 	}
-	mounts, err := pod.hostMounts(name)
+	mounts, err := pod.exporterMounts("ConfigMap", name)
 	if err != nil {
 		return "", fmt.Errorf("DaemonSet %q: %w", name, err)
 	}

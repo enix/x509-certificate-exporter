@@ -359,6 +359,8 @@ secretsExporter:
   # `passphrase`, `passphraseKey` (read passphrase from a sibling key in
   # the same Secret), `passphraseFile`, `passphraseSecretRef` (read from a
   # separate Secret, optionally in another namespace), `tryEmptyPassphrase`.
+  # Prefer a Secret reference. A non-empty literal `passphrase` switches
+  # the Deployment config to a Secret and remains in Helm release history.
   # @default -- see `values.yaml`
   secretTypes:
     - type: kubernetes.io/tls

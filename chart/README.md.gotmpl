@@ -49,13 +49,9 @@ cluster it observes, but equally happy as a standalone binary.
 - **TLS Secrets** of any type — `kubernetes.io/tls`, Opaque bundles,
   full chains — across all namespaces or a curated subset.
 - **ConfigMaps** holding cert or CRL data under any key you point at.
-- **PKCS#12** keystores and truststores, with passphrase pulled from a
-  sibling key in the same Secret, an external file, a cross-namespace
-  Secret reference, or none (`tryEmptyPassphrase`).
-- **JKS / JCEKS** keystores and truststores — magic-byte auto-detection
-  between JKS and JCEKS; passphrase from a sibling key in the same Secret,
-  a separate Secret in any namespace, an external file, or none
-  (`tryEmptyPassphrase`).
+- **PKCS#12, JKS and JCEKS** keystores and truststores. The exporter
+  detects JKS and JCEKS automatically with `format: jks`. All three
+  support the same [passphrase sources](#multiple-secret-types-pkcs12-and-jks).
 - **Certificate Revocation Lists** — `X509 CRL` PEM blocks (intermixed
   freely with `CERTIFICATE` blocks) and raw DER `*.crl` files
   (`format: der`) are parsed into the dedicated `x509_crl_*` family so
@@ -170,12 +166,22 @@ The default install runs a single Deployment watching
 `secretsExporter.secretTypes` accepts any mix of types and keys: a
 literal `key` (regex `^<key>$` is built for you) or a `keyPatterns`
 list for full regex control, with optional `format: pkcs12` or
-`format: jks` plus a matching `pkcs12:` / `jks:` block. Both blocks
-expose the same passphrase sources: a sibling Secret key
-(`passphraseKey`), a separate Secret in any namespace
-(`passphraseSecretRef`), an external file (`passphraseFile`), or
-skipped entirely with `tryEmptyPassphrase: true` for passwordless
-keystores.
+`format: jks` plus a matching `pkcs12:` / `jks:` block.
+
+Prefer a sibling key in the same Secret (`passphraseKey`) or a key in
+another Secret (`passphraseSecretRef`). Configuring either reference
+disables both static options for that rule, even if lookup fails.
+With no reference, `passphraseFile` takes precedence over `passphrase`.
+Mount the file in the exporter container. The exporter reads it once
+at startup and fails to start if it cannot read it. Restart the pods
+after rotating the file. Set `tryEmptyPassphrase: false` to disable the
+empty passphrase retry.
+
+When any enabled rule contains a non-empty literal `passphrase`, the
+chart mounts the Deployment configuration from a Kubernetes Secret.
+Otherwise it keeps the ConfigMap. The name and mount path stay the same.
+**Helm still stores literal values in its release history.** Switching to
+a reference does not remove literals from earlier revisions.
 
 ### Watching ConfigMaps
 

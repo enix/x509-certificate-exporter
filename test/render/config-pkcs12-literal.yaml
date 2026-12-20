@@ -1,0 +1,7 @@
+secretsExporter:
+  secretTypes:
+    - type: Opaque
+      key: keystore.p12
+      format: pkcs12
+      pkcs12:
+        passphrase: fixture-pkcs12-literal

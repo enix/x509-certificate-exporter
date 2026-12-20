@@ -49,13 +49,9 @@ cluster it observes, but equally happy as a standalone binary.
 - **TLS Secrets** of any type — `kubernetes.io/tls`, Opaque bundles,
   full chains — across all namespaces or a curated subset.
 - **ConfigMaps** holding cert or CRL data under any key you point at.
-- **PKCS#12** keystores and truststores, with passphrase pulled from a
-  sibling key in the same Secret, an external file, a cross-namespace
-  Secret reference, or none (`tryEmptyPassphrase`).
-- **JKS / JCEKS** keystores and truststores — magic-byte auto-detection
-  between JKS and JCEKS; passphrase from a sibling key in the same Secret,
-  a separate Secret in any namespace, an external file, or none
-  (`tryEmptyPassphrase`).
+- **PKCS#12, JKS and JCEKS** keystores and truststores. The exporter
+  detects JKS and JCEKS automatically with `format: jks`. All three
+  support the same [passphrase sources](#multiple-secret-types-pkcs12-and-jks).
 - **Certificate Revocation Lists** — `X509 CRL` PEM blocks (intermixed
   freely with `CERTIFICATE` blocks) and raw DER `*.crl` files
   (`format: der`) are parsed into the dedicated `x509_crl_*` family so
@@ -170,12 +166,22 @@ The default install runs a single Deployment watching
 `secretsExporter.secretTypes` accepts any mix of types and keys: a
 literal `key` (regex `^<key>$` is built for you) or a `keyPatterns`
 list for full regex control, with optional `format: pkcs12` or
-`format: jks` plus a matching `pkcs12:` / `jks:` block. Both blocks
-expose the same passphrase sources: a sibling Secret key
-(`passphraseKey`), a separate Secret in any namespace
-(`passphraseSecretRef`), an external file (`passphraseFile`), or
-skipped entirely with `tryEmptyPassphrase: true` for passwordless
-keystores.
+`format: jks` plus a matching `pkcs12:` / `jks:` block.
+
+Prefer a sibling key in the same Secret (`passphraseKey`) or a key in
+another Secret (`passphraseSecretRef`). Configuring either reference
+disables both static options for that rule, even if lookup fails.
+With no reference, `passphraseFile` takes precedence over `passphrase`.
+Mount the file in the exporter container. The exporter reads it once
+at startup and fails to start if it cannot read it. Restart the pods
+after rotating the file. Set `tryEmptyPassphrase: false` to disable the
+empty passphrase retry.
+
+When any enabled rule contains a non-empty literal `passphrase`, the
+chart mounts the Deployment configuration from a Kubernetes Secret.
+Otherwise it keeps the ConfigMap. The name and mount path stay the same.
+**Helm still stores literal values in its release history.** Switching to
+a reference does not remove literals from earlier revisions.
 
 ### Watching ConfigMaps
 
@@ -370,7 +376,7 @@ prometheusPodMonitor:
 | secretsExporter.securityContext | object | see `values.yaml` | SecurityContext for containers of the TLS Secrets exporter |
 | secretsExporter.extraVolumes | list | `[]` | Additional volumes added to Pods of the TLS Secrets exporter (combined with global `extraVolumes`) |
 | secretsExporter.extraVolumeMounts | list | `[]` | Additional volume mounts added to Pod containers of the TLS Secrets exporter (combined with global `extraVolumeMounts`) |
-| secretsExporter.secretTypes | list | see `values.yaml` | Which type of Secrets should be watched. Each entry takes either `key` (a single Secret data key — the matching regex `^<key>$` is built for you) or `keyPatterns` (a list of regexes, full control). Optional `format` is `pem` (default), `pkcs12`, `der`, or `jks` (Java KeyStore); `pkcs12` and `jks` blocks accept the same passphrase options: `passphrase`, `passphraseKey` (read passphrase from a sibling key in the same Secret), `passphraseFile`, `passphraseSecretRef` (read from a separate Secret, optionally in another namespace), `tryEmptyPassphrase`. |
+| secretsExporter.secretTypes | list | see `values.yaml` | Which type of Secrets should be watched. Each entry takes either `key` (a single Secret data key — the matching regex `^<key>$` is built for you) or `keyPatterns` (a list of regexes, full control). Optional `format` is `pem` (default), `pkcs12`, `der`, or `jks` (Java KeyStore); `pkcs12` and `jks` blocks accept the same passphrase options: `passphrase`, `passphraseKey` (read passphrase from a sibling key in the same Secret), `passphraseFile`, `passphraseSecretRef` (read from a separate Secret, optionally in another namespace), `tryEmptyPassphrase`. Prefer a Secret reference. A non-empty literal `passphrase` switches the Deployment config to a Secret and remains in Helm release history. |
 | secretsExporter.configMapKeys | list | see `values.yaml` | If the exporter should watch for certificates in ConfigMaps, just specify the keys it needs to watch. E.g.: `configMapKeys: ["tls.crt"]` |
 | secretsExporter.includeNamespaces | list | `[]` | Restrict the list of namespaces the TLS Secrets exporter should scan for certificates to watch (all namespaces if empty). Each entry is a shell-glob pattern (`*`, `?`, `[abc]`) or a literal name — e.g. `team-*` matches `team-alpha` and `team-beta`. |
 | secretsExporter.excludeNamespaces | list | `[]` | Exclude namespaces from being scanned by the TLS Secrets exporter (evaluated after `includeNamespaces`). Same shell-glob syntax as `includeNamespaces`. |

@@ -1,0 +1,4 @@
+secretName: sample-secrets
+kind: ConfigMap
+name: sample-nodes
+- kind: file

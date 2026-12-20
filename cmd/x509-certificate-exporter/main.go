@@ -437,7 +437,7 @@ func buildSource(ctx context.Context, s config.Source, cfg config.Config, ready 
 		return buildFileSource(s, cfg, ready, health, logger)
 	case config.KindKubeconfig:
 		return kcsource.New(kcsource.Options{
-			Name: s.Name, Paths: s.Paths,
+			Name: s.Name, Paths: s.Paths, PathMappings: s.PathMappings,
 			RefreshInterval: s.RefreshInterval, OnReady: ready, OnHealth: health,
 		}, logger), nil
 	case config.KindKubernetes:

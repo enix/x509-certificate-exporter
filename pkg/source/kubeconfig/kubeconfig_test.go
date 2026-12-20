@@ -9,6 +9,7 @@ import (
 	"crypto/x509/pkix"
 	"encoding/base64"
 	encpem "encoding/pem"
+	"fmt"
 	"io"
 	"log/slog"
 	"math/big"
@@ -20,6 +21,7 @@ import (
 	"time"
 
 	"github.com/enix/x509-certificate-exporter/v4/pkg/cert"
+	"github.com/enix/x509-certificate-exporter/v4/pkg/fileglob"
 	"github.com/enix/x509-certificate-exporter/v4/pkg/source/internal/parsetest"
 )
 
@@ -140,6 +142,91 @@ func TestKubeconfigFileRef(t *testing.T) {
 	}
 	if sink.upsert[0].HasFatalError() {
 		t.Fatalf("unexpected error: %v", sink.upsert[0].Errors)
+	}
+}
+
+func TestKubeconfigPathMappings(t *testing.T) {
+	// The chart mounts each kubeconfig's directory separately, even
+	// when several kubeconfigs live in the same host directory.
+	host := filepath.Join(t.TempDir(), "kubernetes")
+	first, own, pki := t.TempDir(), t.TempDir(), t.TempDir()
+	write := func(dir, file string, data []byte) {
+		t.Helper()
+		if err := os.WriteFile(filepath.Join(dir, file), data, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// The narrower pki mapping must not match pki-user.pem.
+	write(first, "pki-user.pem", makeCert(t, "other alias"))
+	write(own, "pki-user.pem", makeCert(t, "user"))
+	write(own, "local.pem", makeCert(t, "local"))
+	write(pki, "ca.pem", makeCert(t, "ca"))
+	cfg := fmt.Sprintf(`clusters:
+- name: web
+  cluster:
+    certificate-authority: %q
+- name: local
+  cluster:
+    certificate-authority: local.pem
+users:
+- name: admin
+  user:
+    client-certificate: %q
+- name: embedded
+  user:
+    client-certificate: missing.pem
+    client-certificate-data: %s
+`, filepath.Join(host, "pki", "ca.pem"), filepath.Join(host, "pki-user.pem"), base64.StdEncoding.EncodeToString(makeCert(t, "embedded")))
+	write(own, "admin.conf", []byte(cfg))
+	path := filepath.Join(own, "admin.conf")
+	var healthy bool
+	src := New(Options{
+		Name: "kc", Paths: []string{path},
+		PathMappings: []fileglob.PathMapping{
+			{From: host, To: first},
+			{From: filepath.Join(host, "pki"), To: pki},
+			{From: host, To: own},
+		},
+		OnHealth: func(up bool) { healthy = up },
+	}, nopLogger())
+	sink := &fakeSink{}
+	src.runOnce(t.Context(), sink, true)
+	want := map[string]string{"cluster/web": "ca", "cluster/local": "local", "user/admin": "user", "user/embedded": "embedded"}
+	for _, b := range sink.upsert {
+		if b.Source.Location != path || len(b.Items) != 1 || b.Items[0].Cert == nil || b.Items[0].Cert.Subject.CommonName != want[b.Source.Key] {
+			t.Errorf("unexpected certificate for %s: items=%v errors=%v", b.Source, b.Items, b.Errors)
+		}
+		delete(want, b.Source.Key)
+	}
+	if !healthy || len(want) != 0 {
+		t.Fatalf("healthy=%t missing=%v", healthy, want)
+	}
+}
+
+func TestKubeconfigMappingBoundaries(t *testing.T) {
+	dir := t.TempDir()
+	mount := filepath.Join(dir, "mounted")
+	if err := os.Mkdir(mount, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	config := filepath.Join(mount, "config")
+	outside := filepath.Join(dir, "pki-other.pem")
+	local := filepath.Join(mount, "ca.pem")
+	for _, file := range []string{outside, local} {
+		if err := os.WriteFile(file, makeCert(t, "test"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	src := New(Options{PathMappings: []fileglob.PathMapping{
+		{From: filepath.Join(dir, "pki"), To: mount},
+	}}, nopLogger())
+	if _, err := src.readReference(config, local); err != nil {
+		t.Errorf("already mounted reference: %v", err)
+	}
+	for _, ref := range []string{outside, filepath.Join("..", "pki-other.pem")} {
+		if _, err := src.readReference(config, ref); err == nil {
+			t.Errorf("reference outside the mount was read: %s", ref)
+		}
 	}
 }
 

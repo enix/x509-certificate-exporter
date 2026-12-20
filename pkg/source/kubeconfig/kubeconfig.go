@@ -10,7 +10,7 @@ package kubeconfig
 import (
 	"context"
 	"encoding/base64"
-	"io"
+	"fmt"
 	"log/slog"
 	"os"
 	"path/filepath"
@@ -21,6 +21,7 @@ import (
 
 	"github.com/enix/x509-certificate-exporter/v4/pkg/cert"
 	"github.com/enix/x509-certificate-exporter/v4/pkg/cert/pem"
+	"github.com/enix/x509-certificate-exporter/v4/pkg/fileglob"
 	"github.com/enix/x509-certificate-exporter/v4/pkg/source/internal/parse"
 )
 
@@ -30,8 +31,12 @@ const DefaultRefreshInterval = 30 * time.Second
 
 // Options configure a kubeconfig Source.
 type Options struct {
-	Name            string
-	Paths           []string
+	Name  string
+	Paths []string
+	// PathMappings translates absolute certificate references from host
+	// directories to their mounts. With mappings, referenced certificates
+	// must be under a declared mount. Paths are already container-local.
+	PathMappings    []fileglob.PathMapping
 	RefreshInterval time.Duration
 	FirstSyncDone   chan struct{}
 	OnReady         func(success bool)
@@ -160,7 +165,7 @@ func (s *Source) scan(path string, sink cert.Sink, seen map[entryID]struct{}) (v
 		s.log.Debug("kubeconfig scanned",
 			"path", path, "duration_ms", time.Since(t0).Milliseconds())
 	}()
-	data, err := readFile(path)
+	data, err := os.ReadFile(path)
 	if err != nil {
 		s.log.Warn("read kubeconfig", "path", path, "error", err)
 		id := entryID{path: path}
@@ -206,10 +211,7 @@ func (s *Source) emit(id entryID, b64Data, refPath string, sink cert.Sink, seen 
 		data, err = base64.StdEncoding.DecodeString(b64Data)
 		reason = cert.ReasonDecodeFailed
 	case refPath != "":
-		if !filepath.IsAbs(refPath) {
-			refPath = filepath.Join(filepath.Dir(id.path), refPath)
-		}
-		data, err = readFile(refPath)
+		data, err = s.readReference(id.path, refPath)
 		reason = cert.ReasonReadFailed
 	default:
 		return true
@@ -227,11 +229,52 @@ func (s *Source) emit(id entryID, b64Data, refPath string, sink cert.Sink, seen 
 	return true
 }
 
-func readFile(p string) ([]byte, error) {
-	f, err := os.Open(p)
+func (s *Source) readReference(configPath, ref string) ([]byte, error) {
+	absolute := filepath.IsAbs(ref)
+	if !absolute {
+		ref = filepath.Join(filepath.Dir(configPath), ref)
+	}
+	if len(s.opts.PathMappings) == 0 {
+		return os.ReadFile(ref)
+	}
+
+	var host, mount, name string
+	for _, m := range s.opts.PathMappings {
+		if !filepath.IsAbs(m.To) {
+			continue
+		}
+		to := filepath.Clean(m.To)
+		// Choose the most specific host directory. For aliases of the
+		// same directory, prefer the mount containing this kubeconfig.
+		if absolute && filepath.IsAbs(m.From) {
+			from := filepath.Clean(m.From)
+			if rel, ok := relativeTo(from, ref); ok {
+				_, own := relativeTo(to, configPath)
+				if len(from) > len(host) || (from == host && own) {
+					host, mount, name = from, to, rel
+				}
+			}
+		}
+		// Relative references and already-local absolute paths can be
+		// opened directly within a declared mount.
+		if host == "" && len(to) > len(mount) {
+			if rel, ok := relativeTo(to, ref); ok {
+				mount, name = to, rel
+			}
+		}
+	}
+	if mount == "" {
+		return nil, fmt.Errorf("certificate reference %q is outside the configured mounts", ref)
+	}
+	root, err := os.OpenRoot(mount)
 	if err != nil {
 		return nil, err
 	}
-	defer func() { _ = f.Close() }()
-	return io.ReadAll(f)
+	defer func() { _ = root.Close() }()
+	return root.ReadFile(name)
+}
+
+func relativeTo(dir, path string) (string, bool) {
+	rel, err := filepath.Rel(dir, path)
+	return rel, err == nil && filepath.IsLocal(rel)
 }

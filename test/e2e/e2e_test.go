@@ -138,7 +138,7 @@ func tryScrape(url string) (map[string]*dto.MetricFamily, error) {
 // rejection can be counted mid-scan, so wait for every valid file too.
 func hasInitialMetrics(fams map[string]*dto.MetricFamily) bool {
 	up := fams["x509_source_up"]
-	for _, source := range []string{"cluster-secrets", "cluster-cabundles"} {
+	for _, source := range []string{"cluster-secrets", "cluster-cabundles", "host-kubeconfigs-nodes"} {
 		m := find(up, map[string]string{"source_name": source})
 		if m == nil || m.GetGauge().GetValue() != 1 {
 			return false
@@ -221,6 +221,18 @@ func TestExporterCoversAllScenarios(t *testing.T) {
 		})
 	}
 
+	t.Run("Kubeconfig/absolute-reference", func(t *testing.T) {
+		want := map[string]string{
+			"filepath":      scenarios.HostPathRoot + "/pki/admin.conf",
+			"embedded_kind": "cluster",
+			"embedded_key":  "local",
+			"subject_CN":    "static.example.test",
+		}
+		if find(notAfter, want) == nil {
+			t.Fatalf("missing expiration series for kubeconfig reference with labels %v", want)
+		}
+	})
+
 	// cabundle scenarios — cluster-scoped admission resources with
 	// inline caBundle PEM fields. The seed binary applies them
 	// (seedCABundles in dev/seed/main.go) and the chart's
@@ -250,6 +262,7 @@ func TestExporterCoversAllScenarios(t *testing.T) {
 		}{
 			{"kubernetes", "cluster-secrets", 1},
 			{"cabundle", "cluster-cabundles", 1},
+			{"kubeconfig", "host-kubeconfigs-nodes", 1},
 			{"file", "host-paths-nodes", 0}, // escape.pem is rejected on every scan.
 		} {
 			m := find(fam, map[string]string{"source_kind": tc.kind, "source_name": tc.name})

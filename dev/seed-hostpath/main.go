@@ -31,6 +31,12 @@ func main() {
 			log.Fatalf("apply %s: %v", sc.Path, err)
 		}
 	}
+	// Use the host path here. The exporter sees the kubeconfig and its
+	// referenced certificate under a chart-generated mount in the pod.
+	config := "clusters:\n- name: local\n  cluster:\n    certificate-authority: " + scenarios.HostPathRoot + "/pki/static.pem\n"
+	if err := os.WriteFile(filepath.Join(*root, "pki", "admin.conf"), []byte(config), 0o644); err != nil {
+		log.Fatalf("write kubeconfig: %v", err)
+	}
 	fmt.Printf("[seed-hostpath] %d hostPath scenario(s) written under %s\n", len(scenarios.AllHostPath()), *root)
 }
 

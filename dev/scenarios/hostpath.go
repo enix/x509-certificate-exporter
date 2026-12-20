@@ -58,8 +58,8 @@ type HostPathScenario struct {
 	// FilepathLabel is the value of the `filepath` Prometheus label
 	// expected on the resulting x509_cert_* series. The chart strips
 	// the in-pod /mnt/watch/<kind>-<sha1> prefix via the source's
-	// trimPathComponents=3, so the label reads as the original on-host
-	// path WITHOUT its leading slash (e.g. "var/lib/x509ce-e2e/...").
+	// trimPathComponents=3, so the label retains the original absolute
+	// host path (e.g. "/var/lib/x509ce-e2e/...").
 	// Empty for ExpectReason scenarios.
 	FilepathLabel string
 

@@ -77,8 +77,9 @@ type itemWithRole struct {
 }
 
 func decode(data []byte, pass string) ([]itemWithRole, error) {
-	// 1. truststore
-	if certs, err := pk.DecodeTrustStore(data, pass); err == nil && len(certs) > 0 {
+	// 1. A valid truststore can be empty. Let Parse report that case as
+	// no_certificate_found instead of trying to decode a key pair.
+	if certs, err := pk.DecodeTrustStore(data, pass); err == nil {
 		out := make([]itemWithRole, 0, len(certs))
 		for _, c := range certs {
 			out = append(out, itemWithRole{cert: c, role: classifyTrustStore(c)})

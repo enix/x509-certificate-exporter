@@ -101,6 +101,28 @@ func TestParseBadPassphrase(t *testing.T) {
 	}
 }
 
+func TestParseEmptyTrustStore(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		encoder *pk.Encoder
+		pass    string
+	}{
+		{"encrypted", pk.Modern, passphrase},
+		{"passwordless", pk.Passwordless, ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			data, err := tc.encoder.EncodeTrustStore(nil, tc.pass)
+			if err != nil {
+				t.Fatal(err)
+			}
+			b := New().Parse(data, cert.SourceRef{}, cert.ParseOptions{Pkcs12Passphrase: tc.pass})
+			if len(b.Items) != 0 || len(b.Errors) != 1 || !b.HasFatalError() || b.Errors[0].Reason != cert.ReasonNoCertificateFound {
+				t.Fatalf("want no_certificate_found for an empty truststore, got %+v", b)
+			}
+		})
+	}
+}
+
 func TestParseTryEmpty(t *testing.T) {
 	caKey, caCert := genCA(t, "rootCA")
 	leafKey, leafCert := genLeaf(t, "leaf", caKey, caCert)

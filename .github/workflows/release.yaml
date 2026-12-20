@@ -1,32 +1,28 @@
 name: Release
 
-# Triggered by pushing a vX.Y.Z tag (typically by release-please when
-# its release PR is merged). Pre-release gates + three release jobs:
+# Triggered by pushing a vX.Y.Z tag, optionally with a prerelease suffix.
+# After the pre-release checks, two jobs publish the release artifacts.
 #
 #   0. check       — `task check` (lint + tests + security) on the tagged
 #                    commit, by re-using the same three workflows that
 #                    gate every PR (lint.yaml / security.yaml / test.yaml).
 #                    Each gate runs on isolated runners with NO access to
 #                    the `release` Environment, so a misbehaving check
-#                    never sees the push secrets. The release jobs (1-3
+#                    never sees the push secrets. The release jobs (1-2
 #                    below) `needs:` every gate; a single failure
 #                    short-circuits the whole workflow before any
 #                    artifact moves.
 #   1. goreleaser  — builds binaries × OS/arch, archives, checksums,
 #                    container images (busybox + scratch, multi-arch,
 #                    pushed to ghcr/quay/docker.io), cosign-signs
-#                    everything, attaches assets to the GitHub Release.
+#                    everything, creates a draft GitHub Release.
 #                    Also produces a SLSA Build Level 3 provenance
 #                    attestation over all binaries via GitHub's native
 #                    `actions/attest-build-provenance`. Driven by
 #                    .goreleaser.yaml + the attest step at the tail.
-#   2. chart       — packages the Helm chart, pushes as OCI artifact,
-#                    cosign-signs.
-#   3. helm-index  — rebuilds the classic Helm repository index on
-#                    charts.enix.io, pointing the download URL at the
-#                    OCI artifact pushed by job 2. Keeps the classic
-#                    `helm repo add` install path working for users who
-#                    haven't migrated to OCI yet.
+#   2. chart       — packages and signs the OCI chart, then triggers the
+#                    classic index update on charts.enix.io so the
+#                    `helm repo add` install path keeps working.
 #
 # Container image SBOMs (CycloneDX via syft, attached as cosign
 # attestations) are generated in a post-loop inside the goreleaser job,
@@ -53,7 +49,7 @@ name: Release
 #   - Chart OCI registry credentials:
 #       - CHART_REGISTRY_USERNAME
 #       - CHART_REGISTRY_TOKEN
-#   - Classic Helm index update (helm-index job):
+#   - Classic Helm index update (chart job):
 #       - GH_TOKEN_PUBLISH_HELM_CHART — PAT with workflow:write on
 #                                       enix/helm-charts, to trigger
 #                                       the helmchart-publish.yml there
@@ -189,12 +185,9 @@ jobs:
         with:
           version: "v2.20.6"
           args: release --clean
-        # GITHUB_TOKEN is the credential goreleaser uses to attach
-        # archives + checksums + signatures to the GitHub Release stub
-        # release-please created. The action does NOT inject the
-        # token automatically — it has to be in the env. The job's
-        # `permissions.contents: write` is what gives this token the
-        # write-Release scope.
+        # GoReleaser uses the job's GITHUB_TOKEN and contents write
+        # permission to create the draft release and attach archives,
+        # checksums and signatures. A maintainer publishes it after review.
         # GODEBUG=http2client=0 forces HTTP/1.1 for all outbound requests
         # in the GoReleaser process. Mitigates GitHub's flaky HTTP/2
         # REFUSED_STREAM resets on uploads.github.com that cause asset

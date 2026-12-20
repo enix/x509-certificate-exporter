@@ -14,6 +14,6 @@
 /flake.*            @npdgm
 /go.*               @npdgm
 /renovate.*         @npdgm
-/release-please*    @npdgm
+/scripts/package-chart.py @npdgm
 /CLAUDE.md          @npdgm
 /.zed/              @npdgm

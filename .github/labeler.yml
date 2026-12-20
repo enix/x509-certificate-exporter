@@ -25,7 +25,7 @@ sensitive:
           - "dagger.json"
           - ".goreleaser.yaml"
           - "renovate.*"
-          - "release-please*"
+          - "scripts/package-chart.py"
           - "flake.*"
           - "go.*"
           - "CLAUDE.md"

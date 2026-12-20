@@ -90,11 +90,8 @@ jobs:
             markdown:
               # Mirror the `ignores` list in .markdownlint-cli2.jsonc so a
               # change to one of those files doesn't pointlessly fire the
-              # linter. Auto-generated outputs (CHANGELOG.md from
-              # release-please, chart/README.md from helm-docs) and AI
-              # assistant files (CLAUDE.md, AGENTS.md) are skipped by the
-              # linter itself; keeping the filter in lockstep avoids a
-              # job-with-zero-files on release-please / chart-readme PRs.
+              # linter. Keep the historical changelog, generated chart
+              # README and assistant files out of both checks.
               - '**/*.md'
               - '!CHANGELOG.md'
               - '!chart/README.md'

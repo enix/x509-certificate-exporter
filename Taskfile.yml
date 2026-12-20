@@ -458,11 +458,12 @@ tasks:
 
   dev:down:
     desc: tilt down + destroy cluster, registry, kubeconfig (full teardown)
-    env:
-      KUBECONFIG: "{{.KUBECONFIG_DEV}}"
+    env: &dev_cleanup
+      _DEV_CLUSTER: "{{.DEV_CLUSTER}}"
+      _DEV_REGISTRY: "{{.DEV_REGISTRY}}"
+      _KUBECONFIG_DEV: "{{.KUBECONFIG_DEV}}"
     cmds:
-      - tilt down
-      - task: dev:cluster:down
+      - bash scripts/dev-cleanup.sh "$_DEV_CLUSTER" "$_DEV_REGISTRY" "$_KUBECONFIG_DEV" --tilt
 
   dev:cluster:up:
     desc: Bring up k3d cluster + local registry (idempotent)
@@ -510,20 +511,7 @@ tasks:
     run: once
 
   dev:cluster:down:
-    desc: Destroy cluster + registry
-    env:
-      KUBECONFIG: "{{.KUBECONFIG_DEV}}"
-      _DEV_CLUSTER: "{{.DEV_CLUSTER}}"
-      _DEV_REGISTRY: "{{.DEV_REGISTRY}}"
-      _KUBECONFIG_DEV: "{{.KUBECONFIG_DEV}}"
+    desc: Destroy the dev registry, cluster, network and kubeconfig
+    env: *dev_cleanup
     cmds:
-      - cmd: |
-          if k3d cluster get "$_DEV_CLUSTER" >/dev/null 2>&1; then
-            k3d cluster delete "$_DEV_CLUSTER"
-          fi
-      - cmd: |
-          if k3d registry get "$_DEV_REGISTRY" >/dev/null 2>&1; then
-            k3d registry delete "$_DEV_REGISTRY"
-          fi
-      - rm -f -- "$_KUBECONFIG_DEV"
-      - echo "[cluster] torn down"
+      - bash scripts/dev-cleanup.sh "$_DEV_CLUSTER" "$_DEV_REGISTRY" "$_KUBECONFIG_DEV"

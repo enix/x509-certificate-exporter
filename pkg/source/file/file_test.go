@@ -141,6 +141,12 @@ func TestProcessEntryReadFailureReason(t *testing.T) {
 	if sink.upsert[0].Errors[0].Reason != cert.ReasonNotFound {
 		t.Fail()
 	}
+	src.opts.Reader = errReader{err: fileglob.ErrOutsideMounts}
+	sink.upsert = nil
+	src.processEntry(context.Background(), sink, fileglob.Entry{Path: "/a"})
+	if sink.upsert[0].Errors[0].Reason != cert.ReasonOutOfScopeSymlink {
+		t.Fatalf("unexpected mapped read error: %v", sink.upsert)
+	}
 	src.opts.Reader = errReader{err: errors.New("io broke")}
 	sink.upsert = nil
 	src.processEntry(context.Background(), sink, fileglob.Entry{Path: "/a"})

@@ -504,15 +504,19 @@ func Walk(ctx context.Context, opts Options) <-chan Result {
 			emit = uniqueResults(mounts, emit)
 		}
 		for _, pref := range prefixes {
+			if mounts.initErr != nil {
+				emit(walkFailure(pref, mounts.initErr, false))
+				continue
+			}
 			pats := byPrefix[pref]
 			w := &walker{
 				fsys: fsys, opts: opts, mounts: mounts, includes: pats, emit: emit,
 			}
-			root := walkNode{watched: pref, local: pref}
-			if dir, _ := mounts.local.lookup(pref); dir != "" && dir != pref {
+			root := walkNode{watched: pref, local: mounts.localPath(pref)}
+			if dir, _ := mounts.local.lookup(root.local); dir != "" && dir != root.local {
 				// A static prefix can itself contain a mapped link.
 				var err error
-				root.local, root.info, err = w.resolveMapped(pref)
+				root.local, root.info, err = w.resolveMapped(root.local)
 				if err != nil {
 					emit(walkFailure(pref, err, false))
 					continue
@@ -520,7 +524,7 @@ func Walk(ctx context.Context, opts Options) <-chan Result {
 			} else if opts.FollowSymlinkDirs {
 				// Stat is optional identity information. ReadDir below
 				// reports any failure to read the starting directory.
-				root.info, _ = fsys.Stat(pref)
+				root.info, _ = fsys.Stat(root.local)
 			}
 			w.descend(ctx, root, nil)
 		}
@@ -543,8 +547,9 @@ func uniqueResults(mounts Mounts, emit func(Result) bool) func(Result) bool {
 			k.name, k.reason = r.Err.Path, r.Err.Reason
 		}
 		// Keep unmapped local paths distinct from identically named host paths.
-		if dir, host := mounts.local.lookup(k.name); path.IsAbs(host) && path.IsAbs(dir) {
-			k.name, k.mapped = path.Join(host, k.name[len(dir):]), true
+		local := mounts.localPath(k.name)
+		if dir, host := mounts.local.lookup(local); path.IsAbs(host) && path.IsAbs(dir) {
+			k.name, k.mapped = path.Join(host, local[len(dir):]), true
 		}
 		if _, ok := seen[k]; ok {
 			return true
@@ -567,7 +572,7 @@ type walker struct {
 func walkFailure(name string, err error, target bool) Result {
 	reason := cert.ReasonWalkError
 	switch {
-	case errors.Is(err, errOutsideMounts):
+	case errors.Is(err, ErrOutsideMounts):
 		reason = cert.ReasonOutOfScopeSymlink
 	case errors.Is(err, fs.ErrPermission):
 		reason = cert.ReasonPermissionDenied

@@ -329,6 +329,9 @@ func (s *Source) publishFailure(sink cert.Sink, path, reason string, err error) 
 }
 
 func classifyReadError(err error) string {
+	if errors.Is(err, fileglob.ErrOutsideMounts) {
+		return cert.ReasonOutOfScopeSymlink
+	}
 	if errors.Is(err, os.ErrNotExist) {
 		return cert.ReasonNotFound
 	}

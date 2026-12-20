@@ -1,7 +1,10 @@
 package fileglob
 
 import (
+	"errors"
 	"io/fs"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"testing/fstest"
@@ -21,6 +24,8 @@ func TestSymlinkRootMappings(t *testing.T) {
 		{"specific mount", []PathMapping{root, pki}, "/var/pki/ca.pem", "/mnt/pki/ca.pem"},
 		{"component boundary", []PathMapping{pki, root}, "/var/pki-old/ca.pem", "/mnt/host/var/pki-old/ca.pem"},
 		{"clean before choosing", []PathMapping{root, pki}, "/var/./pki/ca.pem", "/mnt/pki/ca.pem"},
+		{"projected host path", []PathMapping{root, pki}, "/var/./pki//..data/ca.pem", "/mnt/pki/..data/ca.pem"},
+		{"projected local path", []PathMapping{pki}, "/mnt/./pki//..data/ca.pem", "/mnt/pki/..data/ca.pem"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			const link = "/mnt/current.pem"
@@ -56,6 +61,10 @@ func TestMappedLinkChains(t *testing.T) {
 		{"unmapped target", "/host/next", "/unmapped", "", "out_of_scope_symlink"},
 		{"unmapped directory", "/host/next/leaf.pem", "/unmapped", "", "out_of_scope_symlink"},
 		{"missing target", "/host/next", "missing.pem", "", "broken_symlink"},
+		{"trailing slash", "/host/next", "leaf.pem/", "", "broken_symlink"},
+		{"absolute trailing slash", "/host/next", "/other/leaf.pem/", "", "broken_symlink"},
+		{"directory required through link", "/host/next/", "leaf.pem", "", "broken_symlink"},
+		{"trailing dot", "/host/next", "leaf.pem/.", "", "broken_symlink"},
 		{"link cycle", "/host/next", "next", "", "broken_symlink"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -88,6 +97,40 @@ func TestMappedLinkChains(t *testing.T) {
 				t.Fatalf("want %s -> %s, got %+v and errors %v", want, tc.wantPath, entries, errs)
 			}
 		})
+	}
+}
+
+func TestRelativeMountRoot(t *testing.T) {
+	dir := filepath.ToSlash(t.TempDir())
+	t.Chdir(dir)
+	if err := os.WriteFile("ca.pem", nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink("/host/ca.pem", "current.pem"); err != nil {
+		t.Fatal(err)
+	}
+	mappings := []PathMapping{{From: "/host", To: "."}}
+	entries, errs := collect(Walk(t.Context(), Options{
+		Includes: compileMany(t, "current.pem"), FollowSymlinks: true, PathMappings: mappings,
+	}))
+	if len(errs) != 0 || len(entries) != 1 || entries[0].Path != "current.pem" || entries[0].LinkTo != dir+"/ca.pem" {
+		t.Fatalf("want relative label and absolute read path, got %+v and errors %v", entries, errs)
+	}
+	mounts := NewMounts(mappings)
+	f, err := mounts.Open(entries[0].LinkTo)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := f.Close(); err != nil {
+		t.Fatal(err)
+	}
+	// A changed link may be rejected by the anchored open itself.
+	if err := os.Symlink(dir+"/ca.pem", "changed"); err != nil {
+		t.Fatal(err)
+	}
+	_, err = (osFS{mounts: mounts}).ReadDir("changed")
+	if !errors.Is(err, ErrOutsideMounts) || walkFailure("changed", err, false).Err.Reason != "out_of_scope_symlink" {
+		t.Fatalf("unexpected anchored read error: %v", err)
 	}
 }
 

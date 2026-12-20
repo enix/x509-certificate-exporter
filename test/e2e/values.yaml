@@ -85,6 +85,9 @@ hostPathsExporter:
       watchDirectories:
         - /var/lib/x509ce-e2e/recursive-pki/**/*.pem
         - /var/lib/x509ce-e2e/recursive-pki/**/tls/*.pem
+        # A second mount sees the same team-alpha certificate.
+        # The exporter must publish just one observation for its host path.
+        - /var/lib/x509ce-e2e/recursive-pki/team-alpha/**/*.pem
       # Regression guard: the chart's mountPath for this mode must
       # bind `<directory>` (not its parent), so the configmap-side
       # scan path `/mnt/watch/dir-<sha>/<directory>/*.<ext>` actually

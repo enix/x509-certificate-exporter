@@ -430,7 +430,8 @@ func (e *Error) Error() string {
 // walker's local view: a symlink may then point at the foreign path it sees,
 // which the walker cannot reach directly.
 //
-// PathMappings drive two things in handleSymlink:
+// Walk also uses the inverse mapping to recognise overlapping mounts.
+// In handleSymlink the mappings drive two operations:
 //
 //   - Translation: when a Readlink result is absolute and starts with `From`,
 //     that prefix is rewritten to `To` before Stat.
@@ -487,9 +488,9 @@ func (osFS) Lstat(name string) (fs.FileInfo, error)     { return os.Lstat(name) 
 func (osFS) Readlink(name string) (string, error)       { return os.Readlink(name) }
 func (osFS) Stat(name string) (fs.FileInfo, error)      { return os.Stat(name) }
 
-// Walk walks the filesystem with the given options and emits results on the
-// returned channel. The channel is closed when the walk completes or the
-// context is cancelled.
+// Walk emits each matching path once, even when multiple include patterns
+// or mounts cover the same host path. It retains the first matching local
+// path for reads. The channel closes on completion or cancellation.
 func Walk(ctx context.Context, opts Options) <-chan Result {
 	out := make(chan Result)
 	go func() {
@@ -517,6 +518,9 @@ func Walk(ctx context.Context, opts Options) <-chan Result {
 			byPrefix[p.prefix] = append(byPrefix[p.prefix], p)
 		}
 		sort.Strings(prefixes)
+		if len(prefixes) > 1 {
+			emit = uniqueResults(opts.PathMappings, emit)
+		}
 		for _, pref := range prefixes {
 			pats := byPrefix[pref]
 			w := &walker{
@@ -526,6 +530,47 @@ func Walk(ctx context.Context, opts Options) <-chan Result {
 		}
 	}()
 	return out
+}
+
+// Deduplicate within this walk only. Identify a file by its watched name,
+// never its contents, symlink target or inode. A walk error must not hide a
+// successful match from another traversal (or vice versa).
+func uniqueResults(mappings []PathMapping, emit func(Result) bool) func(Result) bool {
+	mounts := make(map[string]string, len(mappings))
+	for _, m := range mappings {
+		if path.IsAbs(m.From) && path.IsAbs(m.To) {
+			mounts[path.Clean(m.To)] = path.Clean(m.From)
+		}
+	}
+	type key struct {
+		name, reason string
+		mapped       bool
+	}
+	seen := make(map[key]struct{})
+	return func(r Result) bool {
+		k := key{name: r.Entry.Path}
+		if r.Err != nil {
+			k.name, k.reason = r.Err.Path, r.Err.Reason
+		}
+		if len(mounts) != 0 {
+			// Walking up by component picks the most specific mount. Keep
+			// unmapped local paths distinct from identically named host paths.
+			for dir := k.name; ; dir = path.Dir(dir) {
+				if host, ok := mounts[dir]; ok {
+					k.name, k.mapped = path.Join(host, k.name[len(dir):]), true
+					break
+				}
+				if dir == "/" || dir == "." {
+					break
+				}
+			}
+		}
+		if _, ok := seen[k]; ok {
+			return true
+		}
+		seen[k] = struct{}{}
+		return emit(r)
+	}
 }
 
 type walker struct {

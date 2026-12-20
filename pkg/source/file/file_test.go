@@ -874,6 +874,34 @@ func TestParseDuration(t *testing.T) {
 	})
 }
 
+func TestOverlappingPatternsReadOncePerPoll(t *testing.T) {
+	dir := t.TempDir()
+	sub := filepath.Join(dir, "sub")
+	if err := os.Mkdir(sub, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(sub, "leaf.pem")
+	writePEM(t, path, "leaf")
+	patterns := []fileglob.Pattern{fileglob.MustCompile(dir + "/**/*.pem"), fileglob.MustCompile(sub + "/*.pem")}
+	for _, skip := range []bool{false, true} {
+		reader := &toggleReader{fail: true}
+		src := New(Options{
+			Name: "files", Patterns: patterns, Formats: []cert.FormatParser{pem.New()},
+			Reader: reader, SkipUnchanged: skip,
+		}, nopLogger())
+		sink := &fakeSink{}
+		src.runOnce(t.Context(), sink, true)
+		if len(sink.upsert) != 1 || !sink.upsert[0].HasFatalError() {
+			t.Fatalf("skipUnchanged=%v: want one read failure, got %+v", skip, sink.upsert)
+		}
+		reader.fail = false
+		src.runOnce(t.Context(), sink, false)
+		if len(sink.upsert) != 2 || len(sink.upsert[1].Items) != 1 {
+			t.Fatalf("skipUnchanged=%v: want one recovered file, got %+v", skip, sink.upsert)
+		}
+	}
+}
+
 func TestMultiFormatMalformedPEM(t *testing.T) {
 	p := filepath.Join(t.TempDir(), "cert.pem")
 	writePEM(t, p, "leaf")

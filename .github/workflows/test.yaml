@@ -125,6 +125,7 @@ jobs:
             helm_render:
               - 'chart/**'
               - 'test/render/**'
+              - 'test/schema/valid/prometheusrules-alert-overrides.yaml'
               - 'dagger/**'
               - '.github/actions/dagger/**'
               - 'dagger.json'

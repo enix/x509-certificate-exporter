@@ -1,3 +1,7 @@
 prometheusRules:
   alertForOverrides:
     CertificateError: "30 minutes"
+    CertificateRenewal: "1.5h"
+    SourceErrors: "1m1h"
+    SourceErrorsSustained: "1h2h"
+    KubeTransportErrors: ""

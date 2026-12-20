@@ -498,7 +498,7 @@ prometheusPodMonitor:
 | prometheusRules.disableBuiltinAlertGroup | bool | `false` | Skip all built-in alerts when using extraAlertGroups |
 | prometheusRules.extraAlertGroups | list | `[]` | Additional alert groups for custom configuration (example in `values.yaml`) |
 | prometheusRules.alertExprOverrides | object | `{}` | Map of alertName -> Prometheus expression that replaces the default `expr:` of the built-in rule with the same name. Useful for adding label filters in multi-cluster setups (`max by (cluster, …) (x509_cert_not_after - time()) < …`), swapping in aggregation functions, or anything else that doesn't fit through the existing knobs. |
-| prometheusRules.alertForOverrides | object | `{}` | Map of alertName -> `for:` duration that replaces the default. KeystorePassphraseFailures fires on the first observed increase (0s). Other defaults are 5m for operational signals (Source*, KubeTransport*), 15m for state-based ones (Certificate*, CRL*), and 30m for the Sustained critical bands. Use Prometheus durations such as `30s`, `5m` or `1h`. |
+| prometheusRules.alertForOverrides | object | `{}` | Map of alertName -> `for:` duration that replaces the default. KeystorePassphraseFailures fires on the first observed increase (0s). Other defaults are 5m for operational signals (Source*, KubeTransport*), 15m for state-based ones (Certificate*, CRL*), and 30m for the Sustained critical bands. Use whole numbers with each unit at most once in descending order, for example `30s`, `5m` or `1h30m`. |
 | extraLabels | object | `{}` | Additional labels added to all chart objects |
 | podExtraLabels | object | `{}` | Additional labels added to all Pods |
 | podAnnotations | object | `{}` | Annotations added to all Pods |

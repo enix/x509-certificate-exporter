@@ -1093,9 +1093,12 @@ prometheusRules:
   #     ) < (28 * 86400) and (x509_cert_not_after - time()) > 0
   # @schema
   # type: object
-  # additionalProperties: {type: string, pattern: '^([0-9]+\.[0-9]+(ms|s|m|h|d|w|y)|([0-9]+(ms|s|m|h|d|w|y))+)$'}
+  # additionalProperties:
+  #   type: string
+  #   minLength: 2
+  #   pattern: '^([0-9]+y)?([0-9]+w)?([0-9]+d)?([0-9]+h)?([0-9]+m)?([0-9]+s)?([0-9]+ms)?$'
   # @schema
-  # -- Map of alertName -> `for:` duration that replaces the default. KeystorePassphraseFailures fires on the first observed increase (0s). Other defaults are 5m for operational signals (Source*, KubeTransport*), 15m for state-based ones (Certificate*, CRL*), and 30m for the Sustained critical bands. Use Prometheus durations such as `30s`, `5m` or `1h`.
+  # -- Map of alertName -> `for:` duration that replaces the default. KeystorePassphraseFailures fires on the first observed increase (0s). Other defaults are 5m for operational signals (Source*, KubeTransport*), 15m for state-based ones (Certificate*, CRL*), and 30m for the Sustained critical bands. Use whole numbers with each unit at most once in descending order, for example `30s`, `5m` or `1h30m`.
   alertForOverrides: {}
   #   KubeTransportErrorsSustained: "1h"
   #   CertificateError: "1m"

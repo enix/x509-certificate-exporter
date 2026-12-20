@@ -1,1 +1,5 @@
 at '/prometheusRules/alertForOverrides/CertificateError'
+at '/prometheusRules/alertForOverrides/CertificateRenewal'
+at '/prometheusRules/alertForOverrides/SourceErrors'
+at '/prometheusRules/alertForOverrides/SourceErrorsSustained'
+at '/prometheusRules/alertForOverrides/KubeTransportErrors'

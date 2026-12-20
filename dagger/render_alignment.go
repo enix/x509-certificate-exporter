@@ -173,28 +173,43 @@ func (m *X509Ce) TestHelmRender(ctx context.Context) (string, error) {
 	return report.String(), nil
 }
 
-// Exercise the actual expressions and hold times, including the interaction
-// between a counter's lookback window and the alert's pending period.
-func (m *X509Ce) testPrometheusAlerts(ctx context.Context, helm *dagger.Container) error {
-	rendered, err := helm.WithExec([]string{
-		"helm", "template", "release-name", "chart", "--show-only", "templates/prometheusrule.yaml",
-	}).Stdout(ctx)
+func renderPrometheusRules(ctx context.Context, helm *dagger.Container, args ...string) (string, error) {
+	cmd := []string{"helm", "template", "release-name", "chart", "--show-only", "templates/prometheusrule.yaml"}
+	rendered, err := helm.WithExec(append(cmd, args...)).Stdout(ctx)
 	if err != nil {
-		return err
+		return "", err
 	}
 	var rule struct {
-		Spec yaml.Node `yaml:"spec"`
+		Spec map[string]yaml.Node `yaml:"spec"`
 	}
 	if err := yaml.Unmarshal([]byte(rendered), &rule); err != nil {
-		return err
+		return "", err
 	}
-	rules, err := yaml.Marshal(&rule.Spec)
+	// promtool check rules accepts an empty rules file.
+	if groups := rule.Spec["groups"]; groups.Kind != yaml.SequenceNode || len(groups.Content) == 0 {
+		return "", errors.New("rendered PrometheusRule has no rule groups")
+	}
+	rules, err := yaml.Marshal(rule.Spec)
+	return string(rules), err
+}
+
+// Check the schema's positive overrides with Prometheus itself, then
+// exercise the default expressions and hold times with the alert scenarios.
+func (m *X509Ce) testPrometheusAlerts(ctx context.Context, helm *dagger.Container) error {
+	rules, err := renderPrometheusRules(ctx, helm)
 	if err != nil {
-		return err
+		return fmt.Errorf("render defaults: %w", err)
+	}
+	const fixture = "test/schema/valid/prometheusrules-alert-overrides.yaml"
+	overrides, err := renderPrometheusRules(ctx, helm.WithFile(fixture, m.Source.File(fixture)), "--values", fixture)
+	if err != nil {
+		return fmt.Errorf("render %s: %w", fixture, err)
 	}
 	_, err = dag.Container().From(prometheusImage).
 		WithWorkdir("/tests").
-		WithNewFile("rules.yml", string(rules)).
+		WithNewFile("overrides.yml", overrides).
+		WithExec([]string{"/bin/promtool", "check", "rules", "overrides.yml"}).
+		WithNewFile("rules.yml", rules).
 		WithFile("alerts.yml", m.Source.File("test/render/prometheus-alerts.test.yml")).
 		WithExec([]string{"/bin/promtool", "test", "rules", "alerts.yml"}).
 		Sync(ctx)

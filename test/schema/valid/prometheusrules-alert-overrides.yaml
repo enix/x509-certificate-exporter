@@ -11,9 +11,10 @@ prometheusRules:
       ) < (28 * 86400) and (x509_cert_not_after - time()) > 0
     CertificateExpiration: 'max by (cluster) (x509_cert_not_after - time()) < (14 * 86400)'
   alertForOverrides:
-    # Prometheus accepts simple integer+unit, compound (1h30m, 12h34m56s),
-    # and fractional single-unit (1.5h). The regex must cover all three.
+    # Each unit may appear once, ordered from years to milliseconds.
     KubeTransportErrorsSustained: "1h"
     CertificateError: "30s"
     SourceErrorsSustained: "1h30m"
-    CertificateRenewal: "1.5h"
+    CertificateRenewal: "1y2w3d4h5m6s7ms"
+    SourceDown: "300ms"
+    KeystorePassphraseFailures: "0s"

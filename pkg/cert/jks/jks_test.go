@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"math"
 	"math/big"
+	"os"
 	"runtime"
 	"testing"
 	"time"
@@ -205,13 +206,64 @@ func TestParseWrongPassphraseReportsBadPassphrase(t *testing.T) {
 	}
 }
 
+// OpenJDK 25 generated both truststores from a public test CA. A passphrase
+// file lets keytool read the embedded NUL, which argv cannot carry.
+//
+//	openssl req -new -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 \
+//	  -noenc -keyout /dev/null -out ca.pem -days 3650 \
+//	  -subj '/CN=Unicode trust anchor' -addext 'basicConstraints=critical,CA:TRUE'
+//	printf 'p@ss-é-😀\000suffix\n' > pass.txt
+//	for format in jks jceks; do
+//	  keytool -importcert -noprompt -file ca.pem -alias ca -storetype "$format" \
+//	    -keystore "unicode.$format" -storepass:file pass.txt
+//	done
+func TestKeytoolUnicodePassphrase(t *testing.T) {
+	for _, format := range []string{"jks", "jceks"} {
+		t.Run(format, func(t *testing.T) {
+			data, err := os.ReadFile("testdata/unicode." + format)
+			if err != nil {
+				t.Fatal(err)
+			}
+			b := parseWith(data, "p@ss-é-😀\x00suffix")
+			if len(b.Errors) != 0 || len(b.Items) != 1 {
+				t.Fatalf("want 1 item, got %d items and errors %v", len(b.Items), b.Errors)
+			}
+			if b.Items[0].Role != cert.RoleCA || b.Items[0].Cert.Subject.CommonName != "Unicode trust anchor" {
+				t.Fatal("expected the keytool trust anchor")
+			}
+
+			// A different surrogate pair or a truncated passphrase must fail.
+			for _, wrong := range []string{"p@ss-é-😁\x00suffix", "p@ss-é-😀"} {
+				b := parseWith(data, wrong)
+				if len(b.Items) != 0 || !b.HasFatalError() || b.Errors[0].Reason != cert.ReasonBadPassphrase {
+					t.Fatalf("want bad_passphrase, got %d items and errors %v", len(b.Items), b.Errors)
+				}
+			}
+		})
+	}
+}
+
+func TestNonUTF8PassphrasePreservesAllBytes(t *testing.T) {
+	// Even the valid UTF-8 prefix must keep its legacy byte-wise encoding.
+	const pass = "é\xff"
+	_, der, _ := makeCert(t, "CA", true)
+	for _, magic := range []uint32{magicJKS, magicJCEKS} {
+		s := new(rawStore).u32(magic).u32(2).u32(1).trusted("ca", der)
+		data := withDigest(pass, s.Bytes())
+		b := parseWith(data, pass)
+		if len(b.Errors) != 0 || len(b.Items) != 1 {
+			t.Errorf("%08X: want 1 item, got %d items and errors %v", magic, len(b.Items), b.Errors)
+		}
+	}
+}
+
 func TestTryEmptyPassphraseFallback(t *testing.T) {
 	ca, _, _ := makeCert(t, "ca", true)
 	// Build a keystore protected by an empty password.
 	data := buildTrustStoreJKS(t, "", ca)
 	// Caller supplies a wrong non-empty password but enables fallback.
 	b := New().Parse(data, cert.SourceRef{Kind: "file"}, cert.ParseOptions{
-		JksPassphrase: "definitely-wrong",
+		JksPassphrase: "definitely-wrong-é-😀",
 		JksTryEmpty:   true,
 	})
 	if len(b.Errors) != 0 {

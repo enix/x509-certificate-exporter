@@ -43,6 +43,8 @@ import (
 	"fmt"
 	"io"
 	"sort"
+	"unicode/utf16"
+	"unicode/utf8"
 
 	"github.com/enix/x509-certificate-exporter/v4/pkg/cert"
 )
@@ -317,12 +319,24 @@ func skip(r *bytes.Reader, n uint32) error {
 // digestMatches checks the store-integrity digest,
 // SHA1( utf16be(pass) || "Mighty Aphrodite" || signed ), the algorithm
 // shared by JKS and JCEKS (JavaKeyStore / JceKeyStore getPreKeyedHash).
-// Each passphrase byte is widened to UTF-16BE by prepending 0x00 —
-// exact for ASCII passphrases, which is what real Java apps configure.
 func (s *store) digestMatches(pass string) bool {
 	h := sha1.New() //nolint:gosec // protocol-mandated: JKS/JCEKS integrity uses SHA-1
-	for _, b := range []byte(pass) {
-		h.Write([]byte{0x00, b})
+	if utf8.ValidString(pass) {
+		// Java hashes one or two UTF-16 code units per Unicode character.
+		var units [2]uint16
+		var buf [2]byte
+		for _, r := range pass {
+			for _, unit := range utf16.AppendRune(units[:0], r) {
+				binary.BigEndian.PutUint16(buf[:], unit)
+				h.Write(buf[:])
+			}
+		}
+	} else {
+		// Files and Secrets may contain arbitrary bytes. Preserve legacy
+		// byte-wise widening for the entire value if it isn't valid UTF-8.
+		for _, b := range []byte(pass) {
+			h.Write([]byte{0x00, b})
+		}
 	}
 	h.Write([]byte(digestWhitener))
 	h.Write(s.signed)

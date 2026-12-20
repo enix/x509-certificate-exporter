@@ -1,0 +1,10 @@
+# Use the implicit probe port for metrics and move the probes elsewhere.
+rbacProxy:
+  enabled: true
+podListenPort: 8080
+probeListenPort: 8081
+secretsExporter:
+  readinessProbe:
+    periodSeconds: 11
+  livenessProbe:
+    periodSeconds: 13

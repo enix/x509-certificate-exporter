@@ -125,11 +125,12 @@ spec:
         {{- range $extraVolumeMounts }}
         - {{ tpl (. | toYaml) $ | indent 10 | trim }}
         {{- end }}
-      {{- if not $.Values.rbacProxy.enabled }}
         {{- $probePort := int (include "x509-certificate-exporter.probeListenPort" $) }}
         ports:
+        {{- if not $.Values.rbacProxy.enabled }}
         - name: metrics
           containerPort: {{ $.Values.podListenPort }}
+        {{- end }}
         {{- if gt $probePort 0 }}
         - name: probe
           containerPort: {{ $probePort }}
@@ -141,7 +142,7 @@ spec:
           httpGet:
             path: /healthz
             port: {{ if gt $probePort 0 }}probe{{ else }}metrics{{ end }}
-          {{- with $.Values.hostPathsExporter.readinessProbe.httpGet }}
+          {{- with and (not $.Values.rbacProxy.enabled) $.Values.hostPathsExporter.readinessProbe.httpGet }}
             {{ tpl (. | toYaml) $ | indent 12 | trim }}
           {{- end }}
         livenessProbe:
@@ -151,10 +152,10 @@ spec:
           httpGet:
             path: /healthz
             port: {{ if gt $probePort 0 }}probe{{ else }}metrics{{ end }}
-          {{- with $.Values.hostPathsExporter.livenessProbe.httpGet }}
+          {{- with and (not $.Values.rbacProxy.enabled) $.Values.hostPathsExporter.livenessProbe.httpGet }}
             {{ tpl (. | toYaml) $ | indent 12 | trim }}
           {{- end }}
-      {{- else }}
+      {{- if $.Values.rbacProxy.enabled }}
       - name: kube-rbac-proxy
         {{- with $.Values.rbacProxy.securityContext }}
         securityContext:
@@ -179,24 +180,17 @@ spec:
         - name: rbac-proxy-tls
           mountPath: /etc/rbac-proxy/tls
           readOnly: true
+        # Check the proxy's own listener without authenticating a scrape.
         readinessProbe:
         {{- with omit $readinessProbe "httpGet" }}
           {{ tpl (. | toYaml) $ | indent 10 | trim }}
         {{- end }}
-          # The exporter container runs its plain-HTTP probe server on
-          # this numeric port (auto-enabled by the chart whenever
-          # rbacProxy.enabled, see _helpers.tpl). The sidecar's probe
-          # targets it directly — bypasses the proxy's HTTPS+Bearer.
-          httpGet:
-            path: /healthz
-            port: {{ int (include "x509-certificate-exporter.probeListenPort" $) }}
+          tcpSocket: {port: metrics}
         livenessProbe:
         {{- with omit $livenessProbe "httpGet" }}
           {{ tpl (. | toYaml) $ | indent 10 | trim }}
         {{- end }}
-          httpGet:
-            path: /healthz
-            port: {{ int (include "x509-certificate-exporter.probeListenPort" $) }}
+          tcpSocket: {port: metrics}
         {{- with $.Values.rbacProxy.resources }}
         resources:
         {{- . | toYaml | trim | nindent 10 }}

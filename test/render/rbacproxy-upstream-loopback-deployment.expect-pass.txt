@@ -2,5 +2,11 @@
 listen: "127.0.0.1:9091"
 # kubelet still reaches the probe listener on every interface.
 probeListen: ":8080"
+# Probe the exporter over HTTP and the proxy on its own TCP listener.
+- name: probe
+containerPort: 8080
+path: /healthz
+port: probe
+tcpSocket: {port: metrics}
 # The sidecar upstreams to that same loopback address.
 - --upstream=http://127.0.0.1:9091

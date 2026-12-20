@@ -1,0 +1,7 @@
+probeListen: ":8081"
+containerPort: 8081
+port: probe
+periodSeconds: 11
+periodSeconds: 13
+--secure-listen-address=:8080
+tcpSocket: {port: metrics}

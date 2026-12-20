@@ -278,14 +278,18 @@ func TestWalkOverlappingMounts(t *testing.T) {
 			{From: "/a/sub/", To: "/mnt/file/a/sub/"},
 		},
 	}
-	entries, errs := collect(Walk(t.Context(), opts))
 	want := []string{"/a/sub/x.pem", "/mnt/dir/a/sub/x.pem", "/mnt/dir2/a/sub/x.pem", "/mnt/file/a/sub/y.pem"}
-	if len(errs) != 0 || len(entries) != len(want) {
-		t.Fatalf("want %v, got %+v and errors %v", want, entries, errs)
-	}
-	for i, entry := range entries {
-		if entry.Path != want[i] {
-			t.Errorf("entry %d: got %s, want %s", i, entry.Path, want[i])
+	// A single recursive rule can also cover both mount points.
+	for _, patterns := range [][]Pattern{opts.Includes, compileMany(t, "/**/*.pem")} {
+		opts.Includes = patterns
+		entries, errs := collect(Walk(t.Context(), opts))
+		if len(errs) != 0 || len(entries) != len(want) {
+			t.Fatalf("patterns=%d: want %v, got %+v and errors %v", len(patterns), want, entries, errs)
+		}
+		for i, entry := range entries {
+			if entry.Path != want[i] {
+				t.Errorf("entry %d: got %s, want %s", i, entry.Path, want[i])
+			}
 		}
 	}
 }

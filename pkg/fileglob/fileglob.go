@@ -518,7 +518,8 @@ func Walk(ctx context.Context, opts Options) <-chan Result {
 			byPrefix[p.prefix] = append(byPrefix[p.prefix], p)
 		}
 		sort.Strings(prefixes)
-		if len(prefixes) > 1 {
+		// One recursive prefix can span several aliases of a host path.
+		if len(prefixes) > 1 || len(opts.PathMappings) > 1 {
 			emit = uniqueResults(opts.PathMappings, emit)
 		}
 		for _, pref := range prefixes {

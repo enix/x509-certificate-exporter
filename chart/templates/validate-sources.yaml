@@ -1,0 +1,12 @@
+{{- $source := .Values.secretsExporter -}}
+{{- if $source.enabled -}}
+  {{- $hasSecretRule := false -}}
+  {{- range $source.secretTypes -}}
+    {{- if or .key .keyPatterns -}}
+      {{- $hasSecretRule = true -}}
+    {{- end -}}
+  {{- end -}}
+  {{- if not (or $hasSecretRule ($source.configMapKeys | default list | compact)) -}}
+    {{- fail "secretsExporter.enabled requires at least one key in secretsExporter.secretTypes or secretsExporter.configMapKeys" -}}
+  {{- end -}}
+{{- end -}}

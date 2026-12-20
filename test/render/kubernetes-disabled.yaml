@@ -1,0 +1,6 @@
+secretsExporter:
+  enabled: false
+  secretTypes: []
+  configMapKeys: []
+cabundlesExporter:
+  enabled: true

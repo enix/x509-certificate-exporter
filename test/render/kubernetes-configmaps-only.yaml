@@ -1,0 +1,4 @@
+secretsExporter:
+  enabled: true
+  secretTypes: []
+  configMapKeys: [ca.crt]

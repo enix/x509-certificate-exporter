@@ -401,10 +401,6 @@ func validateSource(i int, s Source) error {
 			return fmt.Errorf("%s.paths: required for kubeconfig sources", prefix)
 		}
 	case KindKubernetes:
-		// nothing strictly required, but we should have either secrets or configmaps configured
-		if s.Secrets == nil && s.ConfigMaps == nil {
-			return fmt.Errorf("%s: kubernetes source must configure secrets or configMaps", prefix)
-		}
 		if s.Namespaces != nil {
 			if err := validateGlobs(prefix+".namespaces.include", s.Namespaces.Include); err != nil {
 				return err
@@ -413,7 +409,13 @@ func validateSource(i int, s Source) error {
 				return err
 			}
 		}
+		// The source only starts a LIST/WATCH for resources with key patterns.
+		// Helm can render an empty secrets block for a ConfigMap-only source.
+		rules := 0
 		if s.Secrets != nil {
+			for _, t := range s.Secrets.Types {
+				rules += len(t.KeyPatterns)
+			}
 			if err := validateGlobs(prefix+".secrets.include", s.Secrets.Include); err != nil {
 				return err
 			}
@@ -422,12 +424,16 @@ func validateSource(i int, s Source) error {
 			}
 		}
 		if s.ConfigMaps != nil {
+			rules += len(s.ConfigMaps.KeyPatterns)
 			if err := validateGlobs(prefix+".configMaps.include", s.ConfigMaps.Include); err != nil {
 				return err
 			}
 			if err := validateGlobs(prefix+".configMaps.exclude", s.ConfigMaps.Exclude); err != nil {
 				return err
 			}
+		}
+		if rules == 0 {
+			return fmt.Errorf("%s: kubernetes source requires at least one key pattern in secrets.types[].keyPatterns or configMaps.keyPatterns", prefix)
 		}
 	case KindCABundle:
 		if s.CABundles == nil {

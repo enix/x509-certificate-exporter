@@ -1,0 +1,1 @@
+secretsExporter.enabled requires at least one key in secretsExporter.secretTypes or secretsExporter.configMapKeys

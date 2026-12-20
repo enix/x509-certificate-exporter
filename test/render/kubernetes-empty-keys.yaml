@@ -1,0 +1,7 @@
+secretsExporter:
+  secretTypes:
+    - type: Opaque
+      key: ""
+    - type: kubernetes.io/tls
+      keyPatterns: []
+  configMapKeys: [""]

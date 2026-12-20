@@ -135,10 +135,42 @@ func TestValidateKubeconfigPathsRequired(t *testing.T) {
 }
 
 func TestValidateKubernetesNeedsResources(t *testing.T) {
-	c := Default()
-	c.Sources = []Source{{Kind: "kubernetes", Name: "x"}}
-	if err := Validate(c); err == nil {
-		t.Fatal("expected secrets/configMaps error")
+	noKeys := SecretTypeCfg{Type: "Opaque"}
+	tls := SecretTypeCfg{Type: "kubernetes.io/tls", KeyPatterns: []string{`^tls\.crt$`}}
+	cm := &ConfigMapsCfg{KeyPatterns: []string{`^ca\.crt$`}}
+	for _, tc := range []struct {
+		name       string
+		secrets    *SecretsCfg
+		configMaps *ConfigMapsCfg
+		valid      bool
+	}{
+		{"missing resources", nil, nil, false},
+		{"empty secrets", &SecretsCfg{}, nil, false},
+		{"empty configmaps", nil, &ConfigMapsCfg{}, false},
+		{"no key patterns", &SecretsCfg{Types: []SecretTypeCfg{noKeys}}, &ConfigMapsCfg{}, false},
+		{"secrets only", &SecretsCfg{Types: []SecretTypeCfg{tls}}, nil, true},
+		{"later secret rule", &SecretsCfg{Types: []SecretTypeCfg{noKeys, tls}}, &ConfigMapsCfg{}, true},
+		{"configmaps only", nil, cm, true},
+		{"configmaps with empty secrets", &SecretsCfg{}, cm, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			// A separate source from the CLI cannot supply rules for this one.
+			c := ApplyCLI(Default(), CLIOverrides{WatchKubeSecrets: true})
+			c.Sources = append(c.Sources, Source{
+				Kind: KindKubernetes, Name: "x", Secrets: tc.secrets, ConfigMaps: tc.configMaps,
+			})
+			err := Validate(c)
+			if tc.valid {
+				if err != nil {
+					t.Fatal(err)
+				}
+				return
+			}
+			if err == nil || !strings.Contains(err.Error(), "sources[1]") ||
+				!strings.Contains(err.Error(), "secrets.types") || !strings.Contains(err.Error(), "configMaps.keyPatterns") {
+				t.Fatalf("want source index and both key pattern locations, got %v", err)
+			}
+		})
 	}
 }
 
@@ -148,7 +180,10 @@ func TestValidateKubernetesGlobPatterns(t *testing.T) {
 		c.Sources = []Source{s}
 		return c
 	}
-	base := Source{Kind: "kubernetes", Name: "x", Secrets: &SecretsCfg{Include: []string{"*"}}}
+	base := Source{Kind: KindKubernetes, Name: "x", Secrets: &SecretsCfg{
+		Include: []string{"*"},
+		Types:   []SecretTypeCfg{{Type: "Opaque", KeyPatterns: []string{".*"}}},
+	}}
 
 	t.Run("namespace include accepts globs", func(t *testing.T) {
 		s := base
@@ -167,7 +202,7 @@ func TestValidateKubernetesGlobPatterns(t *testing.T) {
 	})
 	t.Run("secrets.include rejects malformed pattern", func(t *testing.T) {
 		s := base
-		s.Secrets = &SecretsCfg{Include: []string{"good", "bad["}}
+		s.Secrets = &SecretsCfg{Include: []string{"good", "bad["}, Types: base.Secrets.Types}
 		err := Validate(mkConfig(s))
 		if err == nil || !strings.Contains(err.Error(), "secrets.include[1]") {
 			t.Fatalf("got %v", err)

@@ -61,7 +61,7 @@ data:
           types:
             {{- range .Values.secretsExporter.secretTypes }}
             - type: {{ .type | quote }}
-              {{- if .keyPatterns }}
+              {{- if hasKey . "keyPatterns" }}
               keyPatterns: {{ .keyPatterns | toJson }}
               {{- else }}
               keyPatterns: ["^{{ .key | replace "." "\\\\." }}$"]

@@ -25,6 +25,7 @@ package fileglob
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io/fs"
 	"os"
@@ -534,6 +535,20 @@ type walker struct {
 	emit     func(Result) bool
 }
 
+// Report failures against the watched path. Only a missing target of a
+// successfully read link means broken_symlink. The link itself can also
+// disappear between Lstat and Readlink.
+func walkFailure(name string, err error, missingReason string) Result {
+	reason := cert.ReasonWalkError
+	switch {
+	case errors.Is(err, fs.ErrPermission):
+		reason = cert.ReasonPermissionDenied
+	case errors.Is(err, fs.ErrNotExist):
+		reason = missingReason
+	}
+	return Result{Err: &Error{Path: name, Reason: reason, Err: err}}
+}
+
 // descend walks `dir` matching the remaining segments of every include in w.includes.
 func (w *walker) descend(ctx context.Context, dir string, depth int, seenInodes map[uint64]struct{}) {
 	if w.opts.MaxDepth > 0 && depth > w.opts.MaxDepth {
@@ -541,14 +556,7 @@ func (w *walker) descend(ctx context.Context, dir string, depth int, seenInodes 
 	}
 	entries, err := w.fsys.ReadDir(dir)
 	if err != nil {
-		// Report the dir-level error and stop descending here.
-		reason := cert.ReasonWalkError
-		if os.IsPermission(err) {
-			reason = cert.ReasonPermissionDenied
-		} else if os.IsNotExist(err) {
-			reason = cert.ReasonNotFound
-		}
-		w.emit(Result{Err: &Error{Path: dir, Reason: reason, Err: err}})
+		w.emit(walkFailure(dir, err, cert.ReasonNotFound))
 		return
 	}
 	// Also test whether the dir itself matches an include with empty tail
@@ -569,7 +577,7 @@ func (w *walker) descend(ctx context.Context, dir string, depth int, seenInodes 
 		}
 		info, err := w.fsys.Lstat(full)
 		if err != nil {
-			w.emit(Result{Err: &Error{Path: full, Reason: cert.ReasonWalkError, Err: err}})
+			w.emit(walkFailure(full, err, cert.ReasonNotFound))
 			continue
 		}
 		// Determine whether this entry can match any include (file or dir).
@@ -612,7 +620,7 @@ func (w *walker) descend(ctx context.Context, dir string, depth int, seenInodes 
 func (w *walker) handleSymlink(ctx context.Context, full string, info fs.FileInfo, fileMatched *Pattern, canDescend bool, depth int, seen map[uint64]struct{}) {
 	target, err := w.fsys.Readlink(full)
 	if err != nil {
-		w.emit(Result{Err: &Error{Path: full, Reason: cert.ReasonBrokenSymlink, Err: err}})
+		w.emit(walkFailure(full, err, cert.ReasonNotFound))
 		return
 	}
 	resolved := target
@@ -637,7 +645,7 @@ func (w *walker) handleSymlink(ctx context.Context, full string, info fs.FileInf
 
 	tinfo, err := w.fsys.Stat(resolved)
 	if err != nil {
-		w.emit(Result{Err: &Error{Path: full, Reason: cert.ReasonBrokenSymlink, Err: err}})
+		w.emit(walkFailure(full, err, cert.ReasonBrokenSymlink))
 		return
 	}
 	if tinfo.IsDir() {

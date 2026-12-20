@@ -3,6 +3,7 @@ package fileglob
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io/fs"
 	"path"
 	"sort"
@@ -16,9 +17,13 @@ import (
 type fakeFS struct {
 	tree    fstest.MapFS
 	symlink map[string]string // path -> target
+	fail    map[string]error  // operation -> injected error
 }
 
 func (f *fakeFS) ReadDir(name string) ([]fs.DirEntry, error) {
+	if err := f.fail["readdir"]; err != nil {
+		return nil, err
+	}
 	clean := strings.TrimPrefix(name, "/")
 	if clean == "" {
 		clean = "."
@@ -42,6 +47,9 @@ func (f *fakeFS) ReadDir(name string) ([]fs.DirEntry, error) {
 }
 
 func (f *fakeFS) Lstat(name string) (fs.FileInfo, error) {
+	if err := f.fail["lstat"]; err != nil {
+		return nil, err
+	}
 	if _, ok := f.symlink[name]; ok {
 		return &linkInfo{name: path.Base(name)}, nil
 	}
@@ -57,6 +65,9 @@ func (f *fakeFS) Lstat(name string) (fs.FileInfo, error) {
 }
 
 func (f *fakeFS) Readlink(name string) (string, error) {
+	if err := f.fail["readlink"]; err != nil {
+		return "", err
+	}
 	if t, ok := f.symlink[name]; ok {
 		return t, nil
 	}
@@ -64,6 +75,9 @@ func (f *fakeFS) Readlink(name string) (string, error) {
 }
 
 func (f *fakeFS) Stat(name string) (fs.FileInfo, error) {
+	if err := f.fail["stat"]; err != nil {
+		return nil, err
+	}
 	clean := strings.TrimPrefix(name, "/")
 	if clean == "" {
 		clean = "."
@@ -363,6 +377,50 @@ func TestWalkMissingDir(t *testing.T) {
 	}
 }
 
+func TestWalkErrorReasons(t *testing.T) {
+	for _, tc := range []struct {
+		op     string
+		cause  error
+		reason string
+	}{
+		{"readdir", fs.ErrPermission, "permission_denied"},
+		{"lstat", fs.ErrPermission, "permission_denied"},
+		{"readlink", fs.ErrPermission, "permission_denied"},
+		{"stat", fs.ErrPermission, "permission_denied"},
+		{"readdir", fs.ErrNotExist, "not_found"},
+		{"lstat", fs.ErrNotExist, "not_found"},
+		{"readlink", fs.ErrNotExist, "not_found"},
+		{"stat", fs.ErrNotExist, "broken_symlink"},
+		{"lstat", errors.New("I/O failure"), "walk_error"},
+	} {
+		t.Run(tc.op+"/"+tc.reason, func(t *testing.T) {
+			reported, failed := "/a/link", "/a/link"
+			switch tc.op {
+			case "readdir":
+				reported, failed = "/a", "/a"
+			case "stat":
+				failed = "/a/target"
+			}
+			err := fmt.Errorf("wrapped: %w", &fs.PathError{Op: tc.op, Path: failed, Err: tc.cause})
+			fsys := &fakeFS{
+				tree:    fstest.MapFS{"a/link": {}},
+				symlink: map[string]string{"/a/link": "target"},
+				fail:    map[string]error{tc.op: err},
+			}
+			entries, errs := collect(Walk(t.Context(), Options{
+				Includes: compileMany(t, "/a/*"), FollowSymlinks: true, FS: fsys,
+			}))
+			if len(entries) != 0 || len(errs) != 1 {
+				t.Fatalf("want one walk error, got %+v and %v", entries, errs)
+			}
+			got := errs[0]
+			if got.Path != reported || got.Reason != tc.reason || !errors.Is(got.Err, tc.cause) {
+				t.Errorf("want %s on %q wrapping %v, got %v", tc.reason, reported, tc.cause, got)
+			}
+		})
+	}
+}
+
 func TestWalkContextCancel(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
@@ -486,7 +544,7 @@ func TestSymlinkAbsoluteTargetNoMapping(t *testing.T) {
 // most specific one.
 func TestSymlinkLongestPrefixWins(t *testing.T) {
 	tree := fstest.MapFS{
-		"mnt/X/foo.pem":       {Data: []byte("placeholder")},
+		"mnt/X/foo.pem":            {Data: []byte("placeholder")},
 		"altB/kubelet/pki/foo.pem": {Data: []byte("real")},
 	}
 	fsys := &fakeFS{tree: tree, symlink: map[string]string{
@@ -498,7 +556,7 @@ func TestSymlinkLongestPrefixWins(t *testing.T) {
 		FollowSymlinks: true,
 		FS:             fsys,
 		PathMappings: []PathMapping{
-			{From: "/var", To: "/altA"},                    // shorter, less specific
+			{From: "/var", To: "/altA"},                     // shorter, less specific
 			{From: "/var/lib/kubelet", To: "/altB/kubelet"}, // longer, must win
 		},
 	})

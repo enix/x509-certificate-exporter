@@ -330,38 +330,9 @@ func (c charClass) match(r rune) bool {
 	return hit
 }
 
-// matchAll matches a list of path segments against pattern segments.
-// It is exported only for testing; the regular path is Walk.
 func matchAll(segs []segment, parts []string) bool {
-	return matchAllRec(segs, 0, parts, 0)
-}
-
-func matchAllRec(segs []segment, si int, parts []string, pi int) bool {
-	for si < len(segs) && pi <= len(parts) {
-		s := segs[si]
-		if s.kind == segDoublestar {
-			// try absorbing 0..N segments
-			for k := pi; k <= len(parts); k++ {
-				if matchAllRec(segs, si+1, parts, k) {
-					return true
-				}
-			}
-			return false
-		}
-		if pi == len(parts) {
-			return false
-		}
-		if !matchSegment(s, parts[pi]) {
-			return false
-		}
-		si++
-		pi++
-	}
-	// Consume trailing **s (which can match zero segments).
-	for si < len(segs) && segs[si].kind == segDoublestar {
-		si++
-	}
-	return si == len(segs) && pi == len(parts)
+	match, _ := matchTail(segs, parts)
+	return match
 }
 
 // Match compares a concrete path with the compiled pattern, using the
@@ -805,54 +776,35 @@ func splitNonEmpty(s string) []string {
 	return strings.Split(s, "/")
 }
 
-// matchTail returns:
-//
-//	leafMatch: true if the full segment list matches segs entirely
-//	descendOK: true if some longer path with extra trailing segments
-//	          could still match (i.e., parts is a strict prefix-compatible
-//	          sub-sequence of segs).
+// matchTail reports a full match and whether the walker should keep the
+// path as a possible prefix (including an exact match).
 func matchTail(segs []segment, parts []string) (leaf bool, descend bool) {
-	leaf = matchAll(segs, parts)
-	descend = canExtend(segs, parts)
-	return
-}
-
-// canExtend returns true iff there exists at least one suffix of segments
-// that could be appended to parts so that the result still matches segs.
-// In simple terms: are we still on a path that could lead to a match?
-func canExtend(segs []segment, parts []string) bool {
-	// We try to consume parts left-to-right, allowing ** to absorb 0+ parts.
-	return canExtendRec(segs, 0, parts, 0)
-}
-
-func canExtendRec(segs []segment, si int, parts []string, pi int) bool {
-	for {
-		if pi == len(parts) {
-			// Fewer parts than segs (or equal). Remaining segs may be
-			// satisfied by future descendants — yes, we can extend.
-			return si <= len(segs)
-		}
-		if si == len(segs) {
-			// More parts than segs; the path has overshot the pattern, no
-			// extension can make it match.
-			return false
-		}
-		s := segs[si]
-		if s.kind == segDoublestar {
-			// ** can absorb 0..(len(parts)-pi) parts here, and we may
-			// continue with si+1.
-			if canExtendRec(segs, si+1, parts, pi) {
-				return true
-			}
+	si, pi := 0, 0
+	star, end := -1, 0
+	for pi < len(parts) {
+		switch {
+		case si < len(segs) && segs[si].kind == segDoublestar:
+			// Start with an empty match. Once we reach another ** it can
+			// absorb any extra components that earlier ones could take.
+			star, end = si, pi
+			si++
+		case si < len(segs) && matchSegment(segs[si], parts[pi]):
+			si++
 			pi++
-			continue
+		case star >= 0:
+			// Give the last ** one more component and retry its suffix.
+			end++
+			si, pi = star+1, end
+		default:
+			return false, false
 		}
-		if !matchSegment(s, parts[pi]) {
-			return false
-		}
-		si++
-		pi++
 	}
+	// The path is a viable prefix. Only trailing ** segments can match
+	// without consuming another component.
+	for si < len(segs) && segs[si].kind == segDoublestar {
+		si++
+	}
+	return si == len(segs), true
 }
 
 func (w *walker) excluded(full string) bool {

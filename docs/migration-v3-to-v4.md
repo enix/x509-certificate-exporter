@@ -15,6 +15,7 @@ values shape, then metrics changes, then the rest.
 | Container image variants | `busybox` (default), `alpine`, `scratch` | `scratch` (default, minimal), `busybox` (alt, with shell) — Alpine retired |
 | Image registries | Docker Hub, Quay | Docker Hub, Quay, GHCR |
 | Exporter configuration | CLI flags | YAML config file (`--config`) |
+| Helm `secretsExporter.cache` | Per-namespace scrape cache | Remove this block before upgrading |
 | Helm `secretTypes` shape | `{type, key}` | `{type, key, format, pkcs12}` — `format` and `pkcs12` are optional |
 | `x509_read_errors` metric | Single gauge per error | Removed — see metrics section |
 | Per-source observability | None | `x509_source_up`, `x509_source_bundles`, `x509_source_errors_total{reason}` |
@@ -158,6 +159,15 @@ If you currently set `image.tagSuffix: -alpine`, switch to one of:
 ---
 
 ## 3. Helm chart values
+
+### Remove `secretsExporter.cache`
+
+Delete the entire `secretsExporter.cache` block, including `enabled`
+and `maxDuration`. The v4 chart rejects these values during schema
+validation. If you have only used chart defaults, no edit is needed.
+If you normally use `--reuse-values`, carry your intended overrides
+into a cleaned values file and upgrade with `--reset-values -f values.yaml`.
+This change leaves the file source's `cache.filePoll` settings alone.
 
 ### `secretTypes` — extended shape
 
@@ -409,7 +419,7 @@ defaults.
 ## 6. Performance and caching
 
 v4 replaces the v3 Kubernetes scrape cache with a background LIST and
-WATCH loop. No configuration change is required on upgrade. In v3,
+WATCH loop. In v3,
 `secretsExporter.cache.maxDuration: 300` let each namespace reuse its
 results for a random 150 to 300 seconds. A full LIST in v4 reads the
 entire selection again. Copying that five-minute value to the resync
@@ -430,9 +440,7 @@ interval can increase API traffic without speeding up WATCH events.
   The `x509_kube_informer_scope` metric reports the selected scope.
 - **Scrapes and parsing.** Prometheus scrapes read from the registry.
   The exporter parses matching objects on each LIST and on WATCH add
-  and update events, even for metadata-only changes. Helm still accepts
-  `secretsExporter.cache.enabled` and `secretsExporter.cache.maxDuration`
-  for compatibility. Both are deprecated and have no effect in v4.
+  and update events, even for metadata-only changes.
 - **Full re-lists.** Each WATCH starts at the resource version of the
   preceding LIST. A disconnect triggers a fresh LIST, even if the API
   server sent bookmarks. The exporter also re-lists after 30 minutes

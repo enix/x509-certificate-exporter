@@ -167,8 +167,13 @@ a full re-list after 30 minutes. A reconnect can trigger one sooner.
 Set `secretsExporter.refreshInterval` to a positive duration in whole
 hours, minutes or seconds, such as `1h30m` or `45s`. Shorter intervals
 increase API traffic. Scrapes read the latest metrics without listing
-objects. The deprecated `secretsExporter.cache.enabled` and
-`secretsExporter.cache.maxDuration` settings have no effect in v4.
+objects.
+
+**Upgrading from v3 or an earlier v4 build?** Remove the entire
+`secretsExporter.cache` block from your values before upgrading.
+The schema rejects it. If stored values contain this block, supply
+your cleaned overrides with `--reset-values -f values.yaml` and avoid
+`--reuse-values`. The old scrape cache duration has no direct equivalent.
 
 ### Multiple Secret types, PKCS#12 and JKS
 
@@ -413,8 +418,6 @@ prometheusPodMonitor:
 | secretsExporter.exposeConfigMapLabels | list | `[]` | Expose selected labels from Kubernetes ConfigMaps as Prometheus labels. Same caveat as `exposeSecretLabels` — keep the list to slow-changing identifiers and avoid high-cardinality values. |
 | secretsExporter.extraArgs | list | `[]` | Additional arguments to append to the exporter command line. E.g.: `--watch-file="/extra-cert/tls.crt"`. |
 | secretsExporter.refreshInterval | string | `nil` | Time each Secret or ConfigMap WATCH stays open before a full re-list. Use a positive duration in whole hours, minutes or seconds, such as `1h30m` or `45s`. Null keeps the exporter default of 30 minutes. Short intervals increase Kubernetes API load. |
-| secretsExporter.cache.enabled | bool | `true` | Deprecated. Accepted for compatibility and ignored since v4. |
-| secretsExporter.cache.maxDuration | int | `300` | Deprecated. Ignored since v4. Use `secretsExporter.refreshInterval` to tune full re-lists. |
 | secretsExporter.kubeApiRateLimits.enabled | bool | `false` | Should requests to the Kubernetes API server be rate-limited |
 | secretsExporter.kubeApiRateLimits.queriesPerSecond | int | `5` | Maximum rate of queries sent to the API server (per second) |
 | secretsExporter.kubeApiRateLimits.burstQueries | int | `10` | Burst bucket size for queries sent to the API server |

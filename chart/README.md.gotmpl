@@ -167,8 +167,13 @@ a full re-list after 30 minutes. A reconnect can trigger one sooner.
 Set `secretsExporter.refreshInterval` to a positive duration in whole
 hours, minutes or seconds, such as `1h30m` or `45s`. Shorter intervals
 increase API traffic. Scrapes read the latest metrics without listing
-objects. The deprecated `secretsExporter.cache.enabled` and
-`secretsExporter.cache.maxDuration` settings have no effect in v4.
+objects.
+
+**Upgrading from v3 or an earlier v4 build?** Remove the entire
+`secretsExporter.cache` block from your values before upgrading.
+The schema rejects it. If stored values contain this block, supply
+your cleaned overrides with `--reset-values -f values.yaml` and avoid
+`--reuse-values`. The old scrape cache duration has no direct equivalent.
 
 ### Multiple Secret types, PKCS#12 and JKS
 

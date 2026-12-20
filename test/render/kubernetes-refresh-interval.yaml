@@ -1,6 +1,3 @@
 secretsExporter:
   refreshInterval: 1h30m
   configMapKeys: [ca.crt]
-  cache:
-    enabled: false
-    maxDuration: 17

@@ -1155,24 +1155,6 @@
           "required": [],
           "type": "object"
         },
-        "cache": {
-          "additionalProperties": false,
-          "properties": {
-            "enabled": {
-              "default": true,
-              "type": "boolean"
-            },
-            "maxDuration": {
-              "default": 300,
-              "minimum": 1,
-              "type": "integer"
-            }
-          },
-          "required": [
-            "enabled"
-          ],
-          "type": "object"
-        },
         "configMapKeys": {
           "items": {
             "type": "string"
@@ -1578,7 +1560,6 @@
         "enabled",
         "debugMode",
         "priorityClassName",
-        "cache",
         "kubeApiRateLimits"
       ],
       "type": "object"

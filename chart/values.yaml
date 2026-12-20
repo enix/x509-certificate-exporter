@@ -463,16 +463,6 @@ secretsExporter:
   # of 30 minutes. Short intervals increase Kubernetes API load.
   refreshInterval: null
 
-  cache:
-    # -- Deprecated. Accepted for compatibility and ignored since v4.
-    enabled: true
-    # @schema
-    # type: integer
-    # minimum: 1
-    # @schema
-    # -- Deprecated. Ignored since v4. Use `secretsExporter.refreshInterval` to tune full re-lists.
-    maxDuration: 300
-
   kubeApiRateLimits:
     # -- Should requests to the Kubernetes API server be rate-limited
     enabled: false

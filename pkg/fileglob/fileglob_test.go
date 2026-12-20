@@ -391,6 +391,7 @@ func TestWalkErrorReasons(t *testing.T) {
 		{"lstat", fs.ErrNotExist, "not_found"},
 		{"readlink", fs.ErrNotExist, "not_found"},
 		{"stat", fs.ErrNotExist, "broken_symlink"},
+		{"stat", errors.New("unresolvable link target"), "broken_symlink"},
 		{"lstat", errors.New("I/O failure"), "walk_error"},
 	} {
 		t.Run(tc.op+"/"+tc.reason, func(t *testing.T) {

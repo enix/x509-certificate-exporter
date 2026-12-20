@@ -4,7 +4,8 @@ secretsExporter:
     - type: kubernetes.io/tls
       key: tls.crt
     - type: Opaque
-      key: truststore.jks
+      # Must not select the exporter's own config.yaml.
+      keyPatterns: [".*"]
       format: jks
       jks:
         passphrase: fixture-jks-literal

@@ -108,6 +108,10 @@ metadata:
   namespace: {{ include "x509-certificate-exporter.namespace" . }}
   labels:
     {{- include "x509-certificate-exporter.labels" . | nindent 4 }}
+{{- if eq $kind "Secret" }}
+{{- /* A broad Opaque rule must not try to parse the exporter's own config. */}}
+type: x509-certificate-exporter.enix.io/config
+{{- end }}
 data:
   {{- if eq $kind "Secret" }}
   config.yaml: {{ $config | b64enc | quote }}

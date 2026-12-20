@@ -15,6 +15,7 @@ import (
 
 type watchResource struct {
 	Kind     string
+	Type     string
 	Metadata struct{ Name string }
 	Data     map[string]string
 	Spec     struct {

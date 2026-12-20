@@ -51,6 +51,9 @@ func ValidateConfigFixture(fixture, rendered string) error {
 			if doc.Kind != kind || config != "" {
 				return fmt.Errorf("expected exactly one %s named %q", kind, configName)
 			}
+			if kind == "Secret" && doc.Type != "x509-certificate-exporter.enix.io/config" {
+				return fmt.Errorf("Secret %q must use the dedicated config type, got %q", configName, doc.Type)
+			}
 			config = doc.Data["config.yaml"]
 			if config == "" {
 				return fmt.Errorf("%s %q missing config.yaml", kind, configName)

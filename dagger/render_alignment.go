@@ -4,12 +4,11 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"io"
-	"path"
 	"sort"
 	"strings"
 
 	"dagger/x-509-ce/internal/dagger"
+	"dagger/x-509-ce/rendercheck"
 	"gopkg.in/yaml.v3"
 )
 
@@ -40,8 +39,8 @@ import (
 //   - the static prefix (segments before the first glob meta), when the
 //     entry contains a shell-glob (`*`, `?`, `[`, or `**`).
 //
-// One of the DaemonSet's `volumeMounts[].mountPath` values must equal
-// that required mount, or the check fails.
+// The exporter must mount the required directory. Resolving each
+// scan through that volume must reproduce the fixture's host paths.
 func (m *X509Ce) TestHelmRender(ctx context.Context) (string, error) {
 	base := dag.Container().
 		From(helmImage).
@@ -58,7 +57,7 @@ func (m *X509Ce) TestHelmRender(ctx context.Context) (string, error) {
 	if err != nil {
 		return "", fmt.Errorf("helm template all-watch-modes: %w", err)
 	}
-	posReport, err := validateMountAlignment(rendered)
+	posReport, err := rendercheck.ValidateMountAlignment(rendered)
 	if err != nil {
 		return posReport, err
 	}
@@ -197,164 +196,4 @@ func (m *X509Ce) testPrometheusAlerts(ctx context.Context, helm *dagger.Containe
 		WithExec([]string{"/bin/promtool", "test", "rules", "alerts.yml"}).
 		Sync(ctx)
 	return err
-}
-
-// validateMountAlignment is the alignment-check core, factored out of
-// the Dagger function so it can be unit-tested without spinning up a
-// container.
-func validateMountAlignment(rendered string) (string, error) {
-	type bundle struct {
-		mounts []string
-		paths  []string
-	}
-	bundles := map[string]*bundle{} // dsName → bundle
-
-	get := func(name string) *bundle {
-		if b, ok := bundles[name]; ok {
-			return b
-		}
-		b := &bundle{}
-		bundles[name] = b
-		return b
-	}
-
-	decoder := yaml.NewDecoder(strings.NewReader(rendered))
-	for {
-		var raw map[string]any
-		err := decoder.Decode(&raw)
-		if err == io.EOF {
-			break
-		}
-		if err != nil {
-			return "", fmt.Errorf("yaml decode: %w", err)
-		}
-		if len(raw) == 0 {
-			continue
-		}
-		kind, _ := raw["kind"].(string)
-		meta, _ := raw["metadata"].(map[string]any)
-		name, _ := meta["name"].(string)
-
-		switch kind {
-		case "DaemonSet":
-			b := get(name)
-			spec, _ := raw["spec"].(map[string]any)
-			tmpl, _ := spec["template"].(map[string]any)
-			podSpec, _ := tmpl["spec"].(map[string]any)
-			containers, _ := podSpec["containers"].([]any)
-			for _, c := range containers {
-				cm, _ := c.(map[string]any)
-				vms, _ := cm["volumeMounts"].([]any)
-				seen := map[string]bool{}
-				for _, vm := range vms {
-					vmm, _ := vm.(map[string]any)
-					vname, _ := vmm["name"].(string)
-					mp, _ := vmm["mountPath"].(string)
-					if mp == "" {
-						continue
-					}
-					// Only consider host-path-related mounts.
-					if strings.HasPrefix(vname, "dir-") ||
-						strings.HasPrefix(vname, "file-") ||
-						strings.HasPrefix(vname, "kube-") {
-						mp = path.Clean(mp)
-						if seen[mp] {
-							return "", fmt.Errorf("%s: duplicate host-path mount %q in one container", name, mp)
-						}
-						seen[mp] = true
-						b.mounts = append(b.mounts, mp)
-					}
-				}
-			}
-		case "ConfigMap":
-			// The DaemonSet's ConfigMap is named the same as the DaemonSet.
-			b := get(name)
-			data, _ := raw["data"].(map[string]any)
-			cfgStr, _ := data["config.yaml"].(string)
-			if cfgStr == "" {
-				continue
-			}
-			var cfg map[string]any
-			if err := yaml.Unmarshal([]byte(cfgStr), &cfg); err != nil {
-				return "", fmt.Errorf("nested config.yaml in %q: %w", name, err)
-			}
-			sources, _ := cfg["sources"].([]any)
-			for _, s := range sources {
-				sm, _ := s.(map[string]any)
-				// Both `file` and `kubeconfig` sources read from on-host
-				// paths that the chart binds via volume mounts; both
-				// participate in the alignment check.
-				kind, _ := sm["kind"].(string)
-				if kind != "file" && kind != "kubeconfig" {
-					continue
-				}
-				ps, _ := sm["paths"].([]any)
-				for _, p := range ps {
-					if ps, ok := p.(string); ok {
-						b.paths = append(b.paths, path.Clean(ps))
-					}
-				}
-			}
-		}
-	}
-
-	// Stable iteration for deterministic output.
-	var names []string
-	for n := range bundles {
-		names = append(names, n)
-	}
-	sort.Strings(names)
-
-	var fails []string
-	var ok int
-	for _, name := range names {
-		b := bundles[name]
-		if len(b.paths) == 0 {
-			continue // ConfigMap without scan paths (e.g. secretsExporter-only releases).
-		}
-		if len(b.mounts) == 0 {
-			fails = append(fails, fmt.Sprintf("%s: configmap has %d scan path(s) but daemonset has 0 host-path volume mounts", name, len(b.paths)))
-			continue
-		}
-		mountSet := map[string]bool{}
-		for _, mp := range b.mounts {
-			mountSet[mp] = true
-		}
-		for _, p := range b.paths {
-			req := requiredMount(p)
-			if !mountSet[req] {
-				fails = append(fails, fmt.Sprintf("%s: scan path %q requires mountPath %q\n        available mounts: %v", name, p, req, b.mounts))
-			} else {
-				ok++
-			}
-		}
-	}
-
-	if len(fails) > 0 {
-		// Bundle the details into the error itself — the Dagger CLI
-		// suppresses the (string, _) tuple's first element when the
-		// second is non-nil, so without this the operator only sees
-		// "1 issue(s)" with no actionable context.
-		return "", fmt.Errorf("chart render misaligned: %d issue(s) across %d daemonset(s):\n  %s",
-			len(fails), len(bundles), strings.Join(fails, "\n  "))
-	}
-	if ok == 0 {
-		return "", errors.New("all-watch-modes: no scan paths found in rendered ConfigMaps")
-	}
-	return fmt.Sprintf("OK — %d scan path(s) aligned across %d daemonset(s)\n", ok, len(bundles)), nil
-}
-
-// requiredMount returns the mountPath that must exist for the given
-// configmap scan path. See TestHelmRender for the rule.
-func requiredMount(p string) string {
-	p = path.Clean(p)
-	parts := strings.Split(p, "/")
-	for i, seg := range parts {
-		if seg == "**" || strings.ContainsAny(seg, "*?[") {
-			// First glob segment found — mount is everything before it.
-			return path.Clean("/" + strings.Join(parts[:i], "/"))
-		}
-	}
-	// No glob — literal file path. Mount is the parent directory.
-	return path.Dir(p)
 }

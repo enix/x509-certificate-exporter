@@ -1,0 +1,177 @@
+// Package rendercheck validates rendered Helm fixtures without a Dagger session.
+package rendercheck
+
+import (
+	"errors"
+	"fmt"
+	"io"
+	"maps"
+	"path"
+	"slices"
+	"strings"
+
+	"gopkg.in/yaml.v3"
+)
+
+type watchPod struct {
+	Volumes []struct {
+		Name      string
+		ConfigMap struct{ Name string } `yaml:"configMap"`
+		HostPath  struct{ Path string } `yaml:"hostPath"`
+	}
+	Containers []struct {
+		Name   string
+		Mounts []struct {
+			Name string
+			Path string `yaml:"mountPath"`
+		} `yaml:"volumeMounts"`
+	}
+}
+
+// Only mounts visible to the exporter can satisfy its scan paths.
+func (pod *watchPod) hostMounts(configName string) (map[string]string, error) {
+	hostPaths := map[string]string{}
+	var configVolume string
+	for _, v := range pod.Volumes {
+		if v.ConfigMap.Name == configName {
+			configVolume = v.Name
+		}
+		if v.HostPath.Path != "" {
+			hostPaths[v.Name] = v.HostPath.Path
+		}
+	}
+	for _, c := range pod.Containers {
+		if c.Name != "x509-certificate-exporter" {
+			continue
+		}
+		mounts := map[string]string{}
+		configMounted := false
+		for _, m := range c.Mounts {
+			if configVolume != "" && m.Name == configVolume && m.Path == "/etc/x509-certificate-exporter" {
+				configMounted = true
+			}
+			if host := hostPaths[m.Name]; host != "" {
+				mp := path.Clean(m.Path)
+				if _, exists := mounts[mp]; exists {
+					return nil, fmt.Errorf("duplicate host-path mount %q", mp)
+				}
+				mounts[mp] = host
+			}
+		}
+		if !configMounted {
+			return nil, fmt.Errorf("exporter does not mount ConfigMap %q", configName)
+		}
+		return mounts, nil
+	}
+	return nil, errors.New("missing exporter container")
+}
+
+// ValidateMountAlignment only runs for test/render/all-watch-modes.yaml.
+// Ignore unrelated ConfigMaps, including the cluster cabundle configuration.
+func ValidateMountAlignment(rendered string) (string, error) {
+	const name = "release-name-x509-certificate-exporter-all-modes"
+	var config string
+	var pod *watchPod
+	decoder := yaml.NewDecoder(strings.NewReader(rendered))
+	for {
+		var doc struct {
+			Kind     string
+			Metadata struct{ Name string }
+			Data     map[string]string
+			Spec     struct {
+				Template struct{ Spec watchPod }
+			}
+		}
+		if err := decoder.Decode(&doc); err == io.EOF {
+			break
+		} else if err != nil {
+			return "", fmt.Errorf("yaml decode: %w", err)
+		}
+		if doc.Metadata.Name != name {
+			continue
+		}
+		switch doc.Kind {
+		case "DaemonSet":
+			if pod != nil {
+				return "", fmt.Errorf("duplicate DaemonSet %q", name)
+			}
+			pod = &doc.Spec.Template.Spec
+		case "ConfigMap":
+			if config != "" {
+				return "", fmt.Errorf("duplicate ConfigMap %q", name)
+			}
+			config = doc.Data["config.yaml"]
+			if strings.TrimSpace(config) == "" {
+				return "", fmt.Errorf("ConfigMap %q missing config.yaml", name)
+			}
+		}
+	}
+	if config == "" {
+		return "", fmt.Errorf("missing ConfigMap %q", name)
+	}
+	if pod == nil {
+		return "", fmt.Errorf("missing DaemonSet %q", name)
+	}
+	mounts, err := pod.hostMounts(name)
+	if err != nil {
+		return "", fmt.Errorf("DaemonSet %q: %w", name, err)
+	}
+	var cfg struct {
+		Sources []struct {
+			Kind  string
+			Paths []string
+		}
+	}
+	if err := yaml.Unmarshal([]byte(config), &cfg); err != nil {
+		return "", fmt.Errorf("nested config.yaml in %q: %w", name, err)
+	}
+
+	// Check the actual host paths, independent of Helm's volume-name hashes.
+	// Several scans share a mount, so counting mounts misses dropped globs.
+	want := map[string]string{
+		"/etc/kubernetes/pki/*":              "file",
+		"/var/lib/kubelet/pods/**/*.pem":     "file",
+		"/var/lib/kubelet/pods/**/tls/*.crt": "file",
+		"/etc/ssl/certs/*.crt":               "file",
+		"/etc/ssl/certs/*.pem":               "file",
+		"/var/lib/kubelet/pods/*.cer":        "file",
+		"/etc/kubernetes/admin-cert.pem":     "file",
+		"/etc/kubernetes/admin.conf":         "kubeconfig",
+	}
+	total := len(want)
+	for _, source := range cfg.Sources {
+		if source.Kind != "file" && source.Kind != "kubeconfig" {
+			continue
+		}
+		for _, scan := range source.Paths {
+			scan = path.Clean(scan)
+			req := requiredMount(scan)
+			host, ok := mounts[req]
+			if !ok {
+				return "", fmt.Errorf("%s: scan path %q requires mountPath %q, available mounts: %v", name, scan, req, mounts)
+			}
+			p := path.Join(host, strings.TrimPrefix(scan, req))
+			kind, ok := want[p]
+			if !ok {
+				return "", fmt.Errorf("%s: unexpected or duplicate scan %q on host %q", name, scan, p)
+			}
+			if kind != source.Kind {
+				return "", fmt.Errorf("%s: host path %q has source kind %q, want %q", name, p, source.Kind, kind)
+			}
+			delete(want, p)
+		}
+	}
+	if len(want) > 0 {
+		return "", fmt.Errorf("%s: missing host scan paths: %v", name, slices.Sorted(maps.Keys(want)))
+	}
+	return fmt.Sprintf("OK — %d scan path(s) aligned in DaemonSet %s\n", total, name), nil
+}
+
+// requiredMount returns the parent of the first glob segment, or the
+// parent of the file itself for a literal path.
+func requiredMount(p string) string {
+	if i := strings.IndexAny(p, "*?["); i >= 0 {
+		p = p[:i]
+	}
+	return path.Dir(p)
+}

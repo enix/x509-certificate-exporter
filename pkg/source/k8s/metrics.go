@@ -116,6 +116,11 @@ func extractResource(path string) string {
 		if rest[0] == "namespaces" && len(rest) >= 3 && rest[2] != "status" && rest[2] != "finalize" {
 			rest = rest[2:]
 		}
+		// Discovery appends /version to the proxy base path. Preserve
+		// <collection>/version for an object literally named "version".
+		if len(rest) > 2 && rest[len(rest)-1] == "version" {
+			return "version"
+		}
 		if rest[0] == "" || strings.HasPrefix(rest[0], "{") {
 			return "unknown"
 		}

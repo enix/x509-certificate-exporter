@@ -1,4 +1,3 @@
+# rendercheck checks cache.filePoll.interval in each mounted ConfigMap.
 name: host-paths-secrets
-interval: "1m30s"
 name: host-paths-fallback
-interval: "300s"

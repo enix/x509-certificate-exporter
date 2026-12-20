@@ -83,10 +83,8 @@ func (pod *watchPod) exporterMounts(configKind, configName string) (map[string]s
 	return nil, errors.New("missing exporter container")
 }
 
-// ValidateMountAlignment only runs for test/render/all-watch-modes.yaml.
-// Ignore unrelated ConfigMaps, including the cluster cabundle configuration.
-func ValidateMountAlignment(rendered string) (string, error) {
-	const name = "release-name-x509-certificate-exporter-all-modes"
+// daemonSetConfig follows the DaemonSet's mounted ConfigMap and host paths.
+func daemonSetConfig(rendered, name string) (string, map[string]string, error) {
 	var config string
 	var pod *watchPod
 	decoder := yaml.NewDecoder(strings.NewReader(rendered))
@@ -95,7 +93,7 @@ func ValidateMountAlignment(rendered string) (string, error) {
 		if err := decoder.Decode(&doc); errors.Is(err, io.EOF) {
 			break
 		} else if err != nil {
-			return "", fmt.Errorf("yaml decode: %w", err)
+			return "", nil, fmt.Errorf("yaml decode: %w", err)
 		}
 		if doc.Metadata.Name != name {
 			continue
@@ -103,28 +101,39 @@ func ValidateMountAlignment(rendered string) (string, error) {
 		switch doc.Kind {
 		case "DaemonSet":
 			if pod != nil {
-				return "", fmt.Errorf("duplicate DaemonSet %q", name)
+				return "", nil, fmt.Errorf("duplicate DaemonSet %q", name)
 			}
 			pod = &doc.Spec.Template.Spec
 		case "ConfigMap":
 			if config != "" {
-				return "", fmt.Errorf("duplicate ConfigMap %q", name)
+				return "", nil, fmt.Errorf("duplicate ConfigMap %q", name)
 			}
 			config = doc.Data["config.yaml"]
 			if strings.TrimSpace(config) == "" {
-				return "", fmt.Errorf("ConfigMap %q missing config.yaml", name)
+				return "", nil, fmt.Errorf("ConfigMap %q missing config.yaml", name)
 			}
 		}
 	}
 	if config == "" {
-		return "", fmt.Errorf("missing ConfigMap %q", name)
+		return "", nil, fmt.Errorf("missing ConfigMap %q", name)
 	}
 	if pod == nil {
-		return "", fmt.Errorf("missing DaemonSet %q", name)
+		return "", nil, fmt.Errorf("missing DaemonSet %q", name)
 	}
 	mounts, err := pod.exporterMounts("ConfigMap", name)
 	if err != nil {
-		return "", fmt.Errorf("DaemonSet %q: %w", name, err)
+		return "", nil, fmt.Errorf("DaemonSet %q: %w", name, err)
+	}
+	return config, mounts, nil
+}
+
+// ValidateMountAlignment only runs for test/render/all-watch-modes.yaml.
+// Ignore unrelated ConfigMaps, including the cluster cabundle configuration.
+func ValidateMountAlignment(rendered string) (string, error) {
+	const name = "release-name-x509-certificate-exporter-all-modes"
+	config, mounts, err := daemonSetConfig(rendered, name)
+	if err != nil {
+		return "", err
 	}
 	var cfg struct {
 		Sources []struct {

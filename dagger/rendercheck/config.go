@@ -10,12 +10,17 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
-// ValidateConfigFixture follows the Deployment's config volume to its
+// ValidateConfigFixture follows the workload's config volume to its
 // backing object. Other workloads may still legitimately use ConfigMaps.
 func ValidateConfigFixture(fixture, rendered string) error {
 	name, kind, literal := "release-name-x509-certificate-exporter", "Secret", ""
 	var interval string
 	switch fixture {
+	case "hostpaths-interval-override":
+		if err := validateFilePollInterval(rendered, name+"-secrets", "1m30s"); err != nil {
+			return err
+		}
+		return validateFilePollInterval(rendered, name+"-fallback", "300s")
 	case "config-jks-literal":
 		name, literal = "sample", "fixture-jks-literal"
 	case "config-pkcs12-literal":
@@ -106,6 +111,25 @@ func ValidateConfigFixture(fixture, rendered string) error {
 		}
 	}
 	return errors.New("missing literal passphrase in decoded Secret config.yaml")
+}
+
+func validateFilePollInterval(rendered, name, want string) error {
+	config, _, err := daemonSetConfig(rendered, name)
+	if err != nil {
+		return err
+	}
+	var cfg struct {
+		Cache struct {
+			FilePoll struct{ Interval string } `yaml:"filePoll"`
+		}
+	}
+	if err := yaml.Unmarshal([]byte(config), &cfg); err != nil {
+		return fmt.Errorf("parse config.yaml for %q: %w", name, err)
+	}
+	if got := cfg.Cache.FilePoll.Interval; got != want {
+		return fmt.Errorf("%s cache.filePoll.interval = %q, want %q", name, got, want)
+	}
+	return nil
 }
 
 // A duration nested under secrets or attached to another source would

@@ -453,14 +453,24 @@ secretsExporter:
   # -- Additional arguments to append to the exporter command line. E.g.: `--watch-file="/extra-cert/tls.crt"`.
   extraArgs: []
 
+  # @schema
+  # type: [string, 'null']
+  # pattern: '^(0+[hms])*0*[1-9][0-9]*[hms]([0-9]+[hms])*$'
+  # @schema
+  # -- (string) Time each Secret or ConfigMap WATCH stays open before a
+  # full re-list. Use a positive duration in whole hours, minutes or
+  # seconds, such as `1h30m` or `45s`. Null keeps the exporter default
+  # of 30 minutes. Short intervals increase Kubernetes API load.
+  refreshInterval: null
+
   cache:
-    # -- Enable caching of Kubernetes objects to prevent scraping timeouts
+    # -- Deprecated. Accepted for compatibility and ignored since v4.
     enabled: true
     # @schema
     # type: integer
     # minimum: 1
     # @schema
-    # -- Maximum time an object can stay in cache unrefreshed (seconds) - it will be at least half of that
+    # -- Deprecated. Ignored since v4. Use `secretsExporter.refreshInterval` to tune full re-lists.
     maxDuration: 300
 
   kubeApiRateLimits:

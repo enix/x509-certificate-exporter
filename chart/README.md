@@ -161,6 +161,15 @@ The default install runs a single Deployment watching
 `kubernetes.io/tls` Secrets across all namespaces — disable with
 `secretsExporter.enabled: false`.
 
+The exporter lists Secrets and any configured ConfigMaps at startup,
+then watches each resource for changes. By default, each WATCH triggers
+a full re-list after 30 minutes. A reconnect can trigger one sooner.
+Set `secretsExporter.refreshInterval` to a positive duration in whole
+hours, minutes or seconds, such as `1h30m` or `45s`. Shorter intervals
+increase API traffic. Scrapes read the latest metrics without listing
+objects. The deprecated `secretsExporter.cache.enabled` and
+`secretsExporter.cache.maxDuration` settings have no effect in v4.
+
 ### Multiple Secret types, PKCS#12 and JKS
 
 `secretsExporter.secretTypes` accepts any mix of types and keys: a
@@ -177,6 +186,14 @@ at startup and fails to start if it cannot read it. Restart the pods
 after rotating the file. Set `tryEmptyPassphrase: false` to disable the
 empty passphrase retry.
 
+Rotating a Secret used by `passphraseSecretRef` refreshes its dependent
+keystores through the existing WATCH. If the namespace, type or labels
+put the reference outside that WATCH, its changes are picked up on the
+next keystore update or full LIST. There is no additional periodic
+traffic. A rotation observed through the WATCH triggers one GET of the
+reference and a name-scoped LIST per affected keystore Secret. See the
+[rotation FAQ](https://github.com/enix/x509-certificate-exporter/blob/main/docs/faq.md#how-do-kubernetes-passphrase-rotations-work).
+
 When any enabled rule contains a non-empty literal `passphrase`, the
 chart mounts the Deployment configuration from a Kubernetes Secret.
 Otherwise it keeps the ConfigMap. The name and mount path stay the same.
@@ -192,11 +209,15 @@ the `secret_*` set — same `subject_CN`, `not_after`, alerts.
 
 ### Filtering by namespace and label
 
-Four orthogonal axes evaluated server-side: namespace name (globs
-supported), namespace label, Secret label, each with `include*` and
-`exclude*` flavours under `secretsExporter.*`. `exclude*` runs after
-`include*`. Namespace-label filters trigger Namespace watching too, so
-membership re-evaluates whenever a namespace's labels change.
+The API server filters Secrets by label and, when all rules share a
+single type, by type. The exporter checks Secret and ConfigMap name
+patterns locally. Exclusions take precedence over inclusions.
+
+A single literal `secretsExporter.includeNamespaces` entry with no
+namespace exclusions or namespace label filters scopes LIST and WATCH
+to that namespace. Otherwise the exporter watches cluster-wide and
+filters namespaces locally. Namespace label filters also enable a
+Namespace watch to track changes in membership.
 
 ### Surfacing Secret labels as Prometheus labels
 
@@ -391,8 +412,9 @@ prometheusPodMonitor:
 | secretsExporter.exposeSecretLabels | list | `[]` | Expose selected labels from Kubernetes Secrets as Prometheus labels. **Beware of high-cardinality labels** (e.g. `pod-template-hash`, `controller-revision-hash`, build/git SHAs, timestamps, request IDs): each unique value adds a fresh series for every certificate metric, which can quickly explode the Prometheus index. Stick to slow-changing identifiers (app, team, environment, owner). |
 | secretsExporter.exposeConfigMapLabels | list | `[]` | Expose selected labels from Kubernetes ConfigMaps as Prometheus labels. Same caveat as `exposeSecretLabels` — keep the list to slow-changing identifiers and avoid high-cardinality values. |
 | secretsExporter.extraArgs | list | `[]` | Additional arguments to append to the exporter command line. E.g.: `--watch-file="/extra-cert/tls.crt"`. |
-| secretsExporter.cache.enabled | bool | `true` | Enable caching of Kubernetes objects to prevent scraping timeouts |
-| secretsExporter.cache.maxDuration | int | `300` | Maximum time an object can stay in cache unrefreshed (seconds) - it will be at least half of that |
+| secretsExporter.refreshInterval | string | `nil` | Time each Secret or ConfigMap WATCH stays open before a full re-list. Use a positive duration in whole hours, minutes or seconds, such as `1h30m` or `45s`. Null keeps the exporter default of 30 minutes. Short intervals increase Kubernetes API load. |
+| secretsExporter.cache.enabled | bool | `true` | Deprecated. Accepted for compatibility and ignored since v4. |
+| secretsExporter.cache.maxDuration | int | `300` | Deprecated. Ignored since v4. Use `secretsExporter.refreshInterval` to tune full re-lists. |
 | secretsExporter.kubeApiRateLimits.enabled | bool | `false` | Should requests to the Kubernetes API server be rate-limited |
 | secretsExporter.kubeApiRateLimits.queriesPerSecond | int | `5` | Maximum rate of queries sent to the API server (per second) |
 | secretsExporter.kubeApiRateLimits.burstQueries | int | `10` | Burst bucket size for queries sent to the API server |

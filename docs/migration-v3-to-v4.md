@@ -408,42 +408,42 @@ defaults.
 
 ## 6. Performance and caching
 
-v4 substantially reduced memory footprint and parsing redundancy. No
-configuration is required to benefit from the changes; we document them
-here so you understand what changed if you notice lower memory usage
-post-upgrade.
+v4 replaces the v3 Kubernetes scrape cache with a background LIST and
+WATCH loop. No configuration change is required on upgrade. In v3,
+`secretsExporter.cache.maxDuration: 300` let each namespace reuse its
+results for a random 150 to 300 seconds. A full LIST in v4 reads the
+entire selection again. Copying that five-minute value to the resync
+interval can increase API traffic without speeding up WATCH events.
 
-- **Direct paginated LIST + WATCH.** v3 polled the API server on a
-  fixed cadence; the early v4 prototype used a SharedInformer cache,
-  which OOM'ed on clusters with many large Helm release secrets
-  because client-go's `pager.List` accumulates every page in memory
-  before yielding. v4 ships a direct paginated LIST + WATCH loop that
-  processes each page (default 50 objects, tunable via
-  `secretsExporter.listPageSize`) before fetching the next, capping
-  peak sync memory to roughly `pageSize × average object size`.
-- **Server-side filtering.** v4 pushes label and field selectors onto
-  every LIST and WATCH call. When all secret rules share a single
-  Type (e.g. `kubernetes.io/tls`), a `fieldSelector=type=...` is
-  applied automatically — the API server never returns Helm release
-  secrets, ServiceAccount tokens or docker configs. Combined with
-  namespace include/exclude (by name *or* by namespace label), this
-  is the lever for clusters with tens of thousands of Secrets.
-- **Adaptive source scope.** When a config restricts to a single
-  literal namespace, v4 scopes the LIST + WATCH to that namespace
-  rather than going cluster-wide. The `x509_kube_informer_scope`
-  metric (legacy name kept for dashboard compatibility) exposes the
-  decision.
-- **Memoization by `ResourceVersion`.** v3 re-parsed every Secret on
-  every change event. v4 keeps a per-object hash of the bundle keyed by
-  `ResourceVersion`; a watch event for an unchanged Secret short-circuits
-  through the cache.
-- **Watch bookmarks.** Bookmarks let the API server advance the watch
-  resource version without sending object updates, so reconnections
-  resume from a recent point instead of triggering a full re-LIST.
-- **Namespace label change → immediate re-list.** When namespace labels
-  change, v4 short-circuits the resync timer and re-lists secrets and
-  configmaps right away so newly-allowed objects appear without waiting
-  up to 30 minutes.
+- **Paginated LIST.** The exporter processes one page of Secrets or
+  ConfigMaps at a time and releases the raw objects before fetching
+  the next page. Use `secretsExporter.listPageSize` to tune the number
+  of objects per page (default 50).
+- **Secret filtering.** The API server applies Secret label selectors
+  to LIST and WATCH requests. When all rules specify the same Secret
+  type, v4 also requests only that type. For example, watching only
+  `kubernetes.io/tls` avoids fetching Helm release Secrets. The exporter
+  checks Secret and ConfigMap name patterns locally.
+- **Namespace scope.** A single literal namespace with no exclusions
+  or namespace label filters scopes LIST and WATCH to that namespace.
+  Otherwise the exporter watches cluster-wide and filters locally.
+  The `x509_kube_informer_scope` metric reports the selected scope.
+- **Scrapes and parsing.** Prometheus scrapes read from the registry.
+  The exporter parses matching objects on each LIST and on WATCH add
+  and update events, even for metadata-only changes. Helm still accepts
+  `secretsExporter.cache.enabled` and `secretsExporter.cache.maxDuration`
+  for compatibility. Both are deprecated and have no effect in v4.
+- **Full re-lists.** Each WATCH starts at the resource version of the
+  preceding LIST. A disconnect triggers a fresh LIST, even if the API
+  server sent bookmarks. The exporter also re-lists after 30 minutes
+  of uninterrupted watching by default. To change this interval, set
+  `secretsExporter.refreshInterval` to a positive duration in whole
+  hours, minutes or seconds, such as `1h30m`. Shorter intervals increase
+  API load.
+- **Namespace label changes.** When a namespace enters the selection,
+  the exporter requests a full re-list of the watched resources. When
+  it leaves, the exporter removes its metrics immediately. Label edits
+  that leave membership unchanged do not trigger a re-list.
 - **File-source poll cache.** The new `cache.filePoll.skipUnchanged`
   short-circuits parsing when the `(mtime, size, inode)` of a watched
   path, and of its target when it is a symlink, hasn't moved since the

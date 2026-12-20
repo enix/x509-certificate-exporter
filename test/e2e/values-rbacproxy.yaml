@@ -20,8 +20,6 @@ rbacProxy:
   enabled: true
 
 secretsExporter:
-  cache:
-    maxDuration: 5
   secretTypes:
     - type: kubernetes.io/tls
       key: tls.crt

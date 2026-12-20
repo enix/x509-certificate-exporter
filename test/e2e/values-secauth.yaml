@@ -16,10 +16,6 @@ prometheusRules:
 webConfigurationExistingSecret: x509ce-secauth-webconfig
 
 secretsExporter:
-  # Tighten the watch loop so the seeded `kubernetes.io/tls` Secret is
-  # picked up within the test's poll-and-retry budget.
-  cache:
-    maxDuration: 5
   secretTypes:
     - type: kubernetes.io/tls
       key: tls.crt

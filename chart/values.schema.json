@@ -1402,6 +1402,14 @@
           "required": [],
           "type": "object"
         },
+        "refreshInterval": {
+          "pattern": "^(0+[hms])*0*[1-9][0-9]*[hms]([0-9]+[hms])*$",
+          "required": [],
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "replicas": {
           "default": 1,
           "minimum": 1,

@@ -193,7 +193,8 @@ Within one rule, matching several patterns parses the data key once.
 When several rules match the same key, the exporter tries them in order
 until one returns a certificate or CRL. It keeps any item errors in that
 result. If all matching rules fail, it reports one error for the key,
-preferring a malformed block over an unrecognized format.
+preferring a malformed block or a passphrase failure over an unrecognized
+format. Ties follow rule order.
 
 Prefer a sibling key in the same Secret (`passphraseKey`) or a key in
 another Secret (`passphraseSecretRef`). Configuring either reference

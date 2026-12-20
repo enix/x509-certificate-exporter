@@ -946,17 +946,30 @@ type keyResult struct {
 	tried  bool
 }
 
+// Prefer a recognized malformed block or a passphrase failure over a
+// format mismatch. The selected format also drives keystore counters.
+func failurePriority(b cert.Bundle) int {
+	switch {
+	case len(b.Errors) == 0:
+		return 0
+	case !b.HasFatalError():
+		return 3
+	case b.Errors[0].Reason == cert.ReasonBadPassphrase:
+		return 2
+	default:
+		return 1
+	}
+}
+
 func (r *keyResult) accept(b cert.Bundle) bool {
 	if len(b.Items) > 0 || len(b.RevocationItems) > 0 {
 		r.bundle, r.tried = b, true
 		return true
 	}
-	// As with file sources, prefer an error pointing at a recognized
-	// malformed block over a generic failure from a different parser.
 	if !r.tried {
 		r.bundle, r.tried = b, true
 	} else {
-		if r.bundle.HasFatalError() || len(r.bundle.Errors) == 0 {
+		if failurePriority(b) > failurePriority(r.bundle) {
 			r.bundle = b
 		}
 		if len(r.bundle.Errors) > 1 {

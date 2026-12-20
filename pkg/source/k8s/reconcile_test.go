@@ -133,6 +133,39 @@ func TestOverlappingFormatRules(t *testing.T) {
 	}
 }
 
+func TestOverlappingRulesPreservePassphraseFailure(t *testing.T) {
+	key := regexp.MustCompile("^bundle$")
+	fallback := SecretTypeRule{KeyRe: key, Parser: pem.New()}
+	for _, format := range []string{cert.FormatPKCS12, cert.FormatJKS} {
+		t.Run(format, func(t *testing.T) {
+			store := SecretTypeRule{KeyRe: key, Parser: &recordingParser{format: format}}
+			if format == cert.FormatJKS {
+				store.JksPassphraseKey = "missing"
+			} else {
+				store.PassphraseKey = "missing"
+			}
+			for _, rules := range [][]SecretTypeRule{{store, fallback}, {fallback, store}} {
+				src := New(Options{Name: "k", SecretRules: rules}, nopLogger())
+				sec := &corev1.Secret{
+					ObjectMeta: metav1.ObjectMeta{Namespace: "ns", Name: "test"},
+					Data:       map[string][]byte{"bundle": {}},
+				}
+				sink := &fakeSink{}
+				src.onSecret(t.Context(), sink, sec, false)
+				if len(sink.upsert) != 1 || sink.upsert[0].Source.Format != format ||
+					len(sink.upsert[0].Errors) != 1 || sink.upsert[0].Errors[0].Reason != cert.ReasonBadPassphrase {
+					t.Fatalf("want one %s passphrase failure, got %+v", format, sink.upsert)
+				}
+				sec.Data["bundle"] = makeCertPEM(t)
+				src.onSecret(t.Context(), sink, sec, false)
+				if len(sink.upsert) != 2 || len(sink.upsert[1].Items) != 1 || len(sink.upsert[1].Errors) != 0 {
+					t.Fatal("valid PEM must win over the missing passphrase")
+				}
+			}
+		})
+	}
+}
+
 func TestKeyResultAcceptsCRL(t *testing.T) {
 	var result keyResult
 	if !result.accept(cert.Bundle{RevocationItems: []cert.RevocationItem{{}}}) {

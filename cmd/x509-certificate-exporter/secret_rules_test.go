@@ -50,22 +50,32 @@ func TestSecretRulesStaticPassphrase(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if len(rules) != 2 {
-				t.Fatalf("got %d rules, want 2", len(rules))
+			if len(rules) != 1 {
+				t.Fatalf("got %d rules, want 1", len(rules))
 			}
-			for i, rule := range rules {
-				if rule.Type != tc.cfg.Type || rule.KeyRe.String() != tc.cfg.KeyPatterns[i] || rule.Parser.Format() != tc.cfg.Format {
-					t.Fatalf("wrong type, pattern or parser for rule %d", i)
-				}
-				if rule.ParseOpts.Pkcs12TryEmpty != (tc.cfg.Format == cert.FormatPKCS12) || rule.ParseOpts.JksTryEmpty != (tc.cfg.Format == cert.FormatJKS) {
-					t.Fatalf("wrong tryEmptyPassphrase default for rule %d", i)
-				}
-				b := rule.Parser.Parse(tc.data, cert.SourceRef{Kind: cert.KindKubeSecret, Format: tc.cfg.Format}, rule.ParseOpts)
-				if len(b.Errors) != 0 || len(b.Items) != 1 || !b.Items[0].Cert.Equal(ca) {
-					t.Errorf("rule %d: want the test CA, got %d certificates, errors: %v", i, len(b.Items), b.Errors)
-				}
+			rule := rules[0]
+			if rule.Type != tc.cfg.Type || rule.Parser.Format() != tc.cfg.Format ||
+				rule.KeyRe.String() != tc.cfg.KeyPatterns[0] || len(rule.AdditionalKeyPatterns) != 1 ||
+				rule.AdditionalKeyPatterns[0].String() != tc.cfg.KeyPatterns[1] {
+				t.Fatal("wrong type, patterns or parser")
+			}
+			if rule.ParseOpts.Pkcs12TryEmpty != (tc.cfg.Format == cert.FormatPKCS12) || rule.ParseOpts.JksTryEmpty != (tc.cfg.Format == cert.FormatJKS) {
+				t.Fatal("wrong tryEmptyPassphrase default")
+			}
+			b := rule.Parser.Parse(tc.data, cert.SourceRef{Kind: cert.KindKubeSecret, Format: tc.cfg.Format}, rule.ParseOpts)
+			if len(b.Errors) != 0 || len(b.Items) != 1 || !b.Items[0].Cert.Equal(ca) {
+				t.Errorf("want the test CA, got %d certificates, errors: %v", len(b.Items), b.Errors)
 			}
 		})
+	}
+}
+
+func TestInvalidAdditionalKeyPattern(t *testing.T) {
+	_, err := buildSecretRules(&config.SecretsCfg{Types: []config.SecretTypeCfg{
+		{Type: "Opaque", KeyPatterns: []string{".*", "["}},
+	}})
+	if err == nil || !strings.Contains(err.Error(), "Opaque") || !strings.Contains(err.Error(), "[") {
+		t.Errorf("want the rule type and invalid pattern, got %v", err)
 	}
 }
 

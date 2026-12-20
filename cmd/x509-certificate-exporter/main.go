@@ -527,13 +527,30 @@ func buildFileSource(s config.Source, cfg config.Config, ready, health func(bool
 	}, logger), nil
 }
 
+// Keep patterns separate so regexp flags and anchors stay local to each
+// expression. All patterns in a rule share one parse and publication.
+func compileKeyPatterns(rule *k8ssource.SecretTypeRule, patterns []string) error {
+	for _, pattern := range patterns {
+		re, err := regexp.Compile(pattern)
+		if err != nil {
+			return fmt.Errorf("bad keyPattern %q: %w", pattern, err)
+		}
+		if rule.KeyRe == nil {
+			rule.KeyRe = re
+		} else {
+			rule.AdditionalKeyPatterns = append(rule.AdditionalKeyPatterns, re)
+		}
+	}
+	return nil
+}
+
 func buildSecretRules(secrets *config.SecretsCfg) ([]k8ssource.SecretTypeRule, error) {
 	if secrets == nil {
 		return nil, nil
 	}
 	var rules []k8ssource.SecretTypeRule
 	for i, t := range secrets.Types {
-		// Resolve static passphrases once per type, before expanding key patterns.
+		// Resolve static passphrases once per type.
 		// Dynamic references are resolved per Secret and take precedence.
 		rule := k8ssource.SecretTypeRule{Type: t.Type}
 		var err error
@@ -568,12 +585,10 @@ func buildSecretRules(secrets *config.SecretsCfg) ([]k8ssource.SecretTypeRule, e
 		if err != nil {
 			return nil, fmt.Errorf("secrets.types[%d] (%q): read %s passphraseFile: %w", i, t.Type, t.Format, err)
 		}
-		for _, kp := range t.KeyPatterns {
-			re, err := regexp.Compile(kp)
-			if err != nil {
-				return nil, fmt.Errorf("secret type %q: bad keyPattern %q: %w", t.Type, kp, err)
-			}
-			rule.KeyRe = re
+		if err := compileKeyPatterns(&rule, t.KeyPatterns); err != nil {
+			return nil, fmt.Errorf("secret type %q: %w", t.Type, err)
+		}
+		if rule.KeyRe != nil {
 			rules = append(rules, rule)
 		}
 	}
@@ -628,12 +643,12 @@ func buildKubeSource(ctx context.Context, s config.Source, ready func(bool), reg
 		default:
 			return nil, fmt.Errorf("configMaps format %q unsupported", format)
 		}
-		for _, kp := range s.ConfigMaps.KeyPatterns {
-			re, err := regexp.Compile(kp)
-			if err != nil {
-				return nil, fmt.Errorf("configMaps keyPattern %q: %w", kp, err)
-			}
-			cmRules = append(cmRules, k8ssource.SecretTypeRule{KeyRe: re, Parser: parser})
+		rule := k8ssource.SecretTypeRule{Parser: parser}
+		if err := compileKeyPatterns(&rule, s.ConfigMaps.KeyPatterns); err != nil {
+			return nil, fmt.Errorf("configMaps: %w", err)
+		}
+		if rule.KeyRe != nil {
+			cmRules = append(cmRules, rule)
 		}
 	}
 

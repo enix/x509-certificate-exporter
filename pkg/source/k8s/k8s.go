@@ -104,18 +104,30 @@ const (
 	WatchFlapThreshold = 5 * time.Second
 )
 
-// SecretTypeRule says how to match Secret data keys and which parser to
-// use. KeyRe is compiled from the user-provided regex; one entry per
-// regex.
+// SecretTypeRule selects data keys and a parser. A key matching multiple
+// patterns within one rule is parsed only once.
 type SecretTypeRule struct {
 	Type                   string
 	KeyRe                  *regexp.Regexp
+	AdditionalKeyPatterns  []*regexp.Regexp
 	Parser                 cert.FormatParser
 	ParseOpts              cert.ParseOptions
 	PassphraseKey          string               // when format is pkcs12
 	JksPassphraseKey       string               // when format is jks
 	PassphraseSecretRef    *PassphraseSecretRef // pkcs12: optional cross-Secret passphrase ref
 	JksPassphraseSecretRef *PassphraseSecretRef // jks: optional cross-Secret passphrase ref
+}
+
+func (r *SecretTypeRule) matchesKey(key string) bool {
+	if r.KeyRe != nil && r.KeyRe.MatchString(key) {
+		return true
+	}
+	for _, re := range r.AdditionalKeyPatterns {
+		if re != nil && re.MatchString(key) {
+			return true
+		}
+	}
+	return false
 }
 
 // PassphraseSecretRef points at a Secret key holding a passphrase, used
@@ -927,6 +939,33 @@ func (s *Source) onSecret(ctx context.Context, sink cert.Sink, obj any, deleted 
 	s.processSecret(ctx, sink, sec, nil)
 }
 
+// A key has a single registry identity regardless of its format. Try
+// matching rules in order and publish just the first usable bundle.
+type keyResult struct {
+	bundle cert.Bundle
+	tried  bool
+}
+
+func (r *keyResult) accept(b cert.Bundle) bool {
+	if len(b.Items) > 0 || len(b.RevocationItems) > 0 {
+		r.bundle, r.tried = b, true
+		return true
+	}
+	// As with file sources, prefer an error pointing at a recognized
+	// malformed block over a generic failure from a different parser.
+	if !r.tried {
+		r.bundle, r.tried = b, true
+	} else {
+		if r.bundle.HasFatalError() || len(r.bundle.Errors) == 0 {
+			r.bundle = b
+		}
+		if len(r.bundle.Errors) > 1 {
+			r.bundle.Errors = r.bundle.Errors[:1]
+		}
+	}
+	return false
+}
+
 func (s *Source) processSecret(ctx context.Context, sink cert.Sink, sec *corev1.Secret, changed *referenceRead) {
 	id := objectID{kind: cert.KindKubeSecret, location: sec.Namespace + "/" + sec.Name}
 	if !s.acceptName(sec.Name, s.opts.SecretFilter) {
@@ -941,12 +980,11 @@ func (s *Source) processSecret(ctx context.Context, sink cert.Sink, sec *corev1.
 	}
 	var bundles []cert.Bundle
 	var reads referenceReads
-	for _, rule := range s.opts.SecretRules {
-		if rule.Type != "" && string(sec.Type) != rule.Type {
-			continue
-		}
-		for k, v := range sec.Data {
-			if rule.KeyRe == nil || !rule.KeyRe.MatchString(k) {
+	for k, v := range sec.Data {
+		var result keyResult
+		for i := range s.opts.SecretRules {
+			rule := &s.opts.SecretRules[i]
+			if (rule.Type != "" && string(sec.Type) != rule.Type) || !rule.matchesKey(k) {
 				continue
 			}
 			ref := s.refSecret(sec, k, rule.Parser.Format())
@@ -1023,11 +1061,15 @@ func (s *Source) processSecret(ctx context.Context, sink cert.Sink, sec *corev1.
 					Reason: cert.ReasonBadPassphrase,
 					Err:    passphraseErr,
 				}}}
-				bundles = append(bundles, b)
+				result.accept(b)
 				continue
 			}
-			b := parse.Bundle(sink, rule.Parser, v, ref, po)
-			bundles = append(bundles, b)
+			if result.accept(parse.Bundle(sink, rule.Parser, v, ref, po)) {
+				break
+			}
+		}
+		if result.tried {
+			bundles = append(bundles, result.bundle)
 		}
 	}
 	if changed != nil {
@@ -1072,24 +1114,30 @@ func (s *Source) onConfigMap(sink cert.Sink, obj any, deleted bool) {
 		return
 	}
 	var bundles []cert.Bundle
-	for _, rule := range s.opts.ConfigMapRules {
-		if rule.KeyRe == nil {
-			continue
-		}
-		parseKey := func(key string, data []byte) {
+	parseKey := func(key string, text string, data []byte) {
+		var result keyResult
+		for i := range s.opts.ConfigMapRules {
+			rule := &s.opts.ConfigMapRules[i]
+			if !rule.matchesKey(key) {
+				continue
+			}
+			if data == nil {
+				data = []byte(text)
+			}
 			ref := s.refConfigMap(cm, key, rule.Parser.Format())
-			bundles = append(bundles, parse.Bundle(sink, rule.Parser, data, ref, rule.ParseOpts))
-		}
-		for k, v := range cm.Data {
-			if rule.KeyRe.MatchString(k) {
-				parseKey(k, []byte(v))
+			if result.accept(parse.Bundle(sink, rule.Parser, data, ref, rule.ParseOpts)) {
+				break
 			}
 		}
-		for k, v := range cm.BinaryData {
-			if rule.KeyRe.MatchString(k) {
-				parseKey(k, v)
-			}
+		if result.tried {
+			bundles = append(bundles, result.bundle)
 		}
+	}
+	for k, v := range cm.Data {
+		parseKey(k, v, nil)
+	}
+	for k, v := range cm.BinaryData {
+		parseKey(k, "", v)
 	}
 	s.reconcile(sink, id, bundles)
 	if len(bundles) == 0 {

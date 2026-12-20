@@ -189,6 +189,12 @@ literal `key` (regex `^<key>$` is built for you) or a `keyPatterns`
 list for full regex control, with optional `format: pkcs12` or
 `format: jks` plus a matching `pkcs12:` / `jks:` block.
 
+Within one rule, matching several patterns parses the data key once.
+When several rules match the same key, the exporter tries them in order
+until one returns a certificate or CRL. It keeps any item errors in that
+result. If all matching rules fail, it reports one error for the key,
+preferring a malformed block over an unrecognized format.
+
 Prefer a sibling key in the same Secret (`passphraseKey`) or a key in
 another Secret (`passphraseSecretRef`). Configuring either reference
 disables both static options for that rule, even if lookup fails.

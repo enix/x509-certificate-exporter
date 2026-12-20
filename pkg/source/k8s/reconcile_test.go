@@ -4,6 +4,7 @@ import (
 	"context"
 	encpem "encoding/pem"
 	"regexp"
+	"slices"
 	"testing"
 
 	corev1 "k8s.io/api/core/v1"
@@ -55,6 +56,88 @@ func TestParseDuration(t *testing.T) {
 			BinaryData: map[string][]byte{"b.der": block.Bytes, "ignored": data},
 		}, false)
 	})
+}
+
+func TestOverlappingKeyPatternsParseEachKeyOnce(t *testing.T) {
+	rules := []SecretTypeRule{{
+		KeyRe: regexp.MustCompile(`^ca\.`), Parser: pem.New(),
+		AdditionalKeyPatterns: []*regexp.Regexp{regexp.MustCompile(`\.crt$`)},
+	}}
+	src := New(Options{Name: "k", SecretRules: rules, ConfigMapRules: rules}, nopLogger())
+	meta := metav1.ObjectMeta{Namespace: "ns", Name: "bundle"}
+	exercise := func(sink cert.Sink) {
+		src.onSecret(t.Context(), sink, &corev1.Secret{
+			ObjectMeta: meta,
+			Data:       map[string][]byte{"ca.crt": {}, "skip": {}},
+		}, false)
+		src.onConfigMap(sink, &corev1.ConfigMap{
+			ObjectMeta: meta,
+			Data:       map[string]string{"ca.crt": "", "other.crt": ""},
+			BinaryData: map[string][]byte{"ca.bin.crt": {}},
+		}, false)
+	}
+	parsetest.Check(t, map[string]uint64{cert.FormatPEM: 4}, exercise)
+	sink := &fakeSink{}
+	exercise(sink)
+	if len(sink.upsert) != 4 {
+		t.Fatalf("got %d publications, want 4", len(sink.upsert))
+	}
+	for _, b := range sink.upsert {
+		if len(b.Errors) != 1 || b.Source.Key == "skip" {
+			t.Errorf("unexpected publication for %s: %v", b.Source, b.Errors)
+		}
+	}
+}
+
+func TestOverlappingFormatRules(t *testing.T) {
+	leaf := makeCertPEM(t)
+	bad := []byte("-----BEGIN CERTIFICATE-----\nbroken\n")
+	pemRule := SecretTypeRule{KeyRe: regexp.MustCompile(`^ca\.crt$`), Parser: pem.New()}
+	derRule := SecretTypeRule{KeyRe: regexp.MustCompile(`\.crt$`), Parser: der.New()}
+	for _, tc := range []struct {
+		name            string
+		rules           []SecretTypeRule
+		data            []byte
+		items, failures int
+		derAttempts     uint64
+	}{
+		{"first succeeds", []SecretTypeRule{pemRule, derRule}, leaf, 1, 0, 0},
+		{"fallback succeeds", []SecretTypeRule{derRule, pemRule}, leaf, 1, 0, 2},
+		{"partial success", []SecretTypeRule{pemRule, derRule}, append(slices.Clone(bad), leaf...), 1, 1, 0},
+		{"all fail", []SecretTypeRule{pemRule, derRule}, append(slices.Clone(bad), bad...), 0, 1, 2},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			run := func(sink cert.Sink) {
+				src := New(Options{Name: "k", SecretRules: tc.rules, ConfigMapRules: tc.rules}, nopLogger())
+				meta := metav1.ObjectMeta{Namespace: "ns", Name: "bundle"}
+				data := map[string][]byte{"ca.crt": tc.data}
+				src.onSecret(t.Context(), sink, &corev1.Secret{ObjectMeta: meta, Data: data}, false)
+				src.onConfigMap(sink, &corev1.ConfigMap{ObjectMeta: meta, BinaryData: data}, false)
+			}
+			attempts := map[string]uint64{cert.FormatPEM: 2}
+			if tc.derAttempts != 0 {
+				attempts[cert.FormatDER] = tc.derAttempts
+			}
+			parsetest.Check(t, attempts, run)
+			sink := &fakeSink{}
+			run(sink)
+			if len(sink.upsert) != 2 {
+				t.Fatalf("got %d publications, want one per object", len(sink.upsert))
+			}
+			for _, b := range sink.upsert {
+				if b.Source.Format != cert.FormatPEM || len(b.Items) != tc.items || len(b.Errors) != tc.failures {
+					t.Fatalf("format %q, certs %d, errors %v", b.Source.Format, len(b.Items), b.Errors)
+				}
+			}
+		})
+	}
+}
+
+func TestKeyResultAcceptsCRL(t *testing.T) {
+	var result keyResult
+	if !result.accept(cert.Bundle{RevocationItems: []cert.RevocationItem{{}}}) {
+		t.Fatal("a CRL alone must stop format fallback")
+	}
 }
 
 func TestConfigMapBinaryData(t *testing.T) {

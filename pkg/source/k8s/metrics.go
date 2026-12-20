@@ -91,10 +91,14 @@ func (r *requestResult) Increment(ctx context.Context, code string, method strin
 	}
 }
 
-// extractResource reads the collection from a Kubernetes API path. client-go
-// can preserve a proxy prefix and replace object names with {name}.
+// extractResource reads the URL template passed to client-go's latency hook.
 func extractResource(path string) string {
 	parts := strings.Split(strings.Trim(path, "/"), "/")
+	// client-go replaces object names (even "version") with {name}, but
+	// preserves the literal /version after the discovery client's base path.
+	if parts[len(parts)-1] == "version" {
+		return "version"
+	}
 	// Match the last /api/<version>/ or /apis/<group>/<version>/.
 	// A gateway may have its own versioned API in the proxy prefix.
 	for i := len(parts) - 2; i >= 1; i-- {
@@ -116,18 +120,10 @@ func extractResource(path string) string {
 		if rest[0] == "namespaces" && len(rest) >= 3 && rest[2] != "status" && rest[2] != "finalize" {
 			rest = rest[2:]
 		}
-		// Discovery appends /version to the proxy base path. Preserve
-		// <collection>/version for an object literally named "version".
-		if len(rest) > 2 && rest[len(rest)-1] == "version" {
-			return "version"
-		}
 		if rest[0] == "" || strings.HasPrefix(rest[0], "{") {
 			return "unknown"
 		}
 		return rest[0]
-	}
-	if parts[len(parts)-1] == "version" {
-		return "version"
 	}
 	return "unknown"
 }

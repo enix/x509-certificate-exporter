@@ -15,22 +15,32 @@ import (
 
 func TestResyncWaitsForWatchAfterSlowList(t *testing.T) {
 	for _, resource := range []string{"secrets", "configmaps"} {
-		t.Run(resource, func(t *testing.T) {
-			synctest.Test(t, func(t *testing.T) {
-				testResyncAfterSlowList(t, resource)
+		for _, tc := range []struct {
+			name     string
+			opts     Options
+			interval time.Duration
+		}{
+			{"custom", Options{ResyncEvery: 10 * time.Second}, 10 * time.Second},
+			{"default", Options{}, time.Hour},
+			{"disabled", Options{DisablePeriodicResync: true}, 0},
+		} {
+			t.Run(resource+"/"+tc.name, func(t *testing.T) {
+				synctest.Test(t, func(t *testing.T) {
+					testResyncAfterSlowList(t, resource, tc.opts, tc.interval)
+				})
 			})
-		})
+		}
 	}
 }
 
-func testResyncAfterSlowList(t *testing.T, resource string) {
-	const interval = 10 * time.Second
+func testResyncAfterSlowList(t *testing.T, resource string, opts Options, interval time.Duration) {
+	const listDelay = 20 * time.Second // Longer than the custom interval, within the LIST timeout.
 	client := fake.NewSimpleClientset()
 	var lists int
 	client.PrependReactor("list", resource, func(k8stesting.Action) (bool, runtime.Object, error) {
 		lists++
 		if lists == 1 {
-			time.Sleep(2 * interval) // Longer than the resync interval, within the LIST timeout.
+			time.Sleep(listDelay)
 		}
 		return false, nil, nil
 	})
@@ -42,7 +52,8 @@ func testResyncAfterSlowList(t *testing.T, resource string) {
 		stream = watch.NewRaceFreeFake()
 		return true, stream, nil
 	})
-	src := New(Options{Client: client, ResyncEvery: interval}, nopLogger())
+	opts.Client = client
+	src := New(opts, nopLogger())
 	run, relist := src.runSecretsDirect, src.relistSecrets
 	if resource == "configmaps" {
 		run, relist = src.runConfigMapsDirect, src.relistConfigMaps
@@ -57,16 +68,27 @@ func testResyncAfterSlowList(t *testing.T, resource string) {
 			t.Fatalf("%s: got %d LISTs, want %d and an open WATCH", stage, lists, want)
 		}
 	}
-	time.Sleep(2*interval + time.Second)
-	check("watch opened", 1)
-	time.Sleep(interval - time.Millisecond)
-	check("before first deadline", 1)
-	time.Sleep(time.Millisecond)
-	check("scheduled resync", 2)
+	time.Sleep(listDelay + time.Second)
+	want := 1
+	check("watch opened", want)
+	if interval == 0 {
+		time.Sleep(6 * time.Hour)
+		check("periodic resync disabled", want)
+	} else {
+		time.Sleep(interval - time.Millisecond)
+		check("before first deadline", want)
+		time.Sleep(time.Millisecond)
+		want++
+		check("scheduled resync", want)
+	}
 
 	time.Sleep(WatchFlapThreshold)
 	stream.Error(&metav1.Status{Code: 410})
-	check("watch error", 3)
+	check("watch error", want+1)
 	relist <- struct{}{}
-	check("namespace change", 4)
+	check("namespace change", want+2)
+	if interval == 0 {
+		time.Sleep(6 * time.Hour)
+		check("periodic resync still disabled after reconnect", want+2)
+	}
 }

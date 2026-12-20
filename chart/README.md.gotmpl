@@ -162,12 +162,19 @@ The default install runs a single Deployment watching
 `secretsExporter.enabled: false`.
 
 The exporter lists Secrets and any configured ConfigMaps at startup,
-then watches each resource for changes. By default, each WATCH triggers
-a full re-list after 30 minutes. A reconnect can trigger one sooner.
-Set `secretsExporter.refreshInterval` to a positive duration in whole
-hours, minutes or seconds, such as `1h30m` or `45s`. Shorter intervals
-increase API traffic. Scrapes read the latest metrics without listing
-objects.
+then watches each resource for changes. Scrapes read the latest metrics
+without listing objects.
+
+By default, the exporter repeats the full LIST after each hour of
+uninterrupted watching. Set `secretsExporter.refreshInterval` to a
+positive duration in whole hours, minutes or seconds, such as `1h30m`
+or `45s`. Shorter intervals increase API traffic. In the exporter's
+Kubernetes source configuration, a missing or null `refreshInterval`
+uses the same `1h` default.
+
+Use exactly `0s` to disable periodic re-lists. The exporter still
+processes WATCH events and runs a full LIST at startup, on reconnect
+and when namespace label changes bring a new namespace into scope.
 
 **Upgrading from v3 or an earlier v4 build?** Remove the entire
 `secretsExporter.cache` block from your values before upgrading.
@@ -193,10 +200,11 @@ empty passphrase retry.
 
 Rotating a Secret used by `passphraseSecretRef` refreshes its dependent
 keystores through the existing WATCH. If the namespace, type or labels
-put the reference outside that WATCH, its changes are picked up on the
-next keystore update or full LIST. There is no additional periodic
-traffic. A rotation observed through the WATCH triggers one GET of the
-reference and a name-scoped LIST per affected keystore Secret. See the
+put the reference outside that WATCH, a rotation can go unnoticed until
+the next keystore update or full LIST. With `refreshInterval: 0s`, there
+is no scheduled LIST to catch it. A rotation observed through the WATCH
+triggers one GET of the reference and a name-scoped LIST per affected
+keystore Secret. See the
 [rotation FAQ](https://github.com/enix/x509-certificate-exporter/blob/main/docs/faq.md#how-do-kubernetes-passphrase-rotations-work).
 
 When any enabled rule contains a non-empty literal `passphrase`, the

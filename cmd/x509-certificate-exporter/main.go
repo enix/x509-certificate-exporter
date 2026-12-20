@@ -438,7 +438,7 @@ func buildSource(ctx context.Context, s config.Source, cfg config.Config, ready 
 	case config.KindKubeconfig:
 		return kcsource.New(kcsource.Options{
 			Name: s.Name, Paths: s.Paths, PathMappings: s.PathMappings,
-			RefreshInterval: s.RefreshInterval, OnReady: ready, OnHealth: health,
+			RefreshInterval: s.Interval(), OnReady: ready, OnHealth: health,
 		}, logger), nil
 	case config.KindKubernetes:
 		return buildKubeSource(ctx, s, ready, reg, logger)
@@ -513,7 +513,7 @@ func buildFileSource(s config.Source, cfg config.Config, ready, health func(bool
 	return filesource.New(filesource.Options{
 		Name: s.Name, Patterns: patterns, Excludes: excludes,
 		Formats: parsers, FollowSymlinks: follow, FollowSymlinkDirs: s.FollowSymlinkDirs,
-		RefreshInterval: s.RefreshInterval,
+		RefreshInterval: s.Interval(),
 		SkipUnchanged:   cfg.Cache.FilePoll.SkipUnchanged,
 		ParseOpts:       parseOpts,
 		PathMappings:    s.PathMappings,
@@ -690,7 +690,8 @@ func buildKubeSource(ctx context.Context, s config.Source, ready func(bool), reg
 
 	return k8ssource.New(k8ssource.Options{
 		Name: s.Name, Client: cli, Namespace: ns,
-		ResyncEvery:            s.RefreshInterval,
+		ResyncEvery:            s.Interval(),
+		DisablePeriodicResync:  s.DisablePeriodicResync(),
 		ListPageSize:           s.ListPageSize,
 		SecretRules:            rules,
 		SecretSelector:         secretSelector,
@@ -737,7 +738,7 @@ func buildCABundleSource(s config.Source, ready func(bool), reg *registry.Regist
 			APIService:    cb.Resources.APIService,
 			CRDConversion: cb.Resources.CRDConversion,
 		},
-		ResyncEvery:   s.RefreshInterval,
+		ResyncEvery:   s.Interval(),
 		IncludeNames:  nonWildcard(cb.Include),
 		ExcludeNames:  cb.Exclude,
 		LabelSelector: buildLabelSelector(cb.IncludeLabels, cb.ExcludeLabels),

@@ -25,7 +25,7 @@
 //     WATCH call. The Secret type is automatically translated into a
 //     fieldSelector when all secret rules share a single Type.
 //   - Initial paginated LIST then WATCH from the returned ResourceVersion;
-//     resync timer (default 30 min) re-runs the LIST cycle.
+//     an optional resync timer (default one hour) re-runs the LIST cycle.
 //   - First sync gates the source's "ready" state.
 //   - Delete events propagate immediately so deleted Secrets/ConfigMaps
 //     disappear from the registry.
@@ -73,7 +73,7 @@ const (
 	// even when the WATCH stream is healthy. Defends against missed
 	// events and namespace label changes the source can't otherwise
 	// detect.
-	DefaultResyncEvery = 30 * time.Minute
+	DefaultResyncEvery = time.Hour
 	// DefaultListPageSize is the per-page Limit used when the user
 	// hasn't set Options.ListPageSize. See Options.ListPageSize for the
 	// memory/throughput trade-off.
@@ -176,8 +176,12 @@ type Recorder interface {
 type Options struct {
 	Name        string
 	Client      kubernetes.Interface
-	Namespace   string // "" => cluster scope
-	ResyncEvery time.Duration
+	Namespace   string        // "" => cluster scope
+	ResyncEvery time.Duration // defaults to DefaultResyncEvery
+
+	// DisablePeriodicResync takes precedence over ResyncEvery. The
+	// initial LIST, reconnects and namespace changes still work.
+	DisablePeriodicResync bool
 
 	// ListPageSize is the per-call Limit applied to the paginated initial
 	// LIST and to resync re-LISTs. Bounded to [1, 1000]; defaults to 50
@@ -249,7 +253,9 @@ func New(opts Options, logger *slog.Logger) *Source {
 	if logger == nil {
 		logger = slog.Default()
 	}
-	if opts.ResyncEvery <= 0 {
+	if opts.DisablePeriodicResync {
+		opts.ResyncEvery = 0
+	} else if opts.ResyncEvery <= 0 {
 		opts.ResyncEvery = DefaultResyncEvery
 	}
 	switch {
@@ -595,6 +601,16 @@ func (s *Source) listSecretPages(ctx context.Context, sink cert.Sink) (rv string
 	return
 }
 
+// resyncTimer starts only once the WATCH opens. A nil channel disables
+// the timer case in select without affecting other re-list triggers.
+func (s *Source) resyncTimer() (<-chan time.Time, func()) {
+	if s.opts.DisablePeriodicResync {
+		return nil, func() {}
+	}
+	timer := time.NewTimer(s.opts.ResyncEvery)
+	return timer.C, func() { timer.Stop() }
+}
+
 // watchSecretLoop watches secrets from rv, processing events until the watch
 // closes, an error occurs, or the resync timer fires.
 //
@@ -623,8 +639,8 @@ func (s *Source) watchSecretLoop(ctx context.Context, sink cert.Sink, rv string)
 	}
 	defer watcher.Stop()
 	// A slow LIST or reconnect must not consume the next WATCH interval.
-	resync := time.NewTimer(s.opts.ResyncEvery)
-	defer resync.Stop()
+	resync, stopResync := s.resyncTimer()
+	defer stopResync()
 	queue := newReferenceQueue(s)
 	ready := make(chan struct{})
 	close(ready)
@@ -641,7 +657,7 @@ func (s *Source) watchSecretLoop(ctx context.Context, sink cert.Sink, rv string)
 		select {
 		case <-ctx.Done():
 			return false, false
-		case <-resync.C:
+		case <-resync:
 			s.log.Debug("resync timer fired")
 			return true, false
 		case <-s.relistSecrets:
@@ -824,8 +840,8 @@ func (s *Source) watchConfigMapLoop(ctx context.Context, sink cert.Sink, rv stri
 	}
 	defer watcher.Stop()
 	// As for Secrets, start a fresh resync deadline once the WATCH opens.
-	resync := time.NewTimer(s.opts.ResyncEvery)
-	defer resync.Stop()
+	resync, stopResync := s.resyncTimer()
+	defer stopResync()
 	s.setWatching(cert.KindKubeConfigMap, true)
 	defer s.setWatching(cert.KindKubeConfigMap, false)
 	started := time.Now()
@@ -835,7 +851,7 @@ func (s *Source) watchConfigMapLoop(ctx context.Context, sink cert.Sink, rv stri
 		select {
 		case <-ctx.Done():
 			return false, false
-		case <-resync.C:
+		case <-resync:
 			s.log.Debug("resync timer fired (configmaps)")
 			return true, false
 		case <-s.relistConfigMaps:

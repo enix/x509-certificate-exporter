@@ -442,12 +442,16 @@ interval can increase API traffic without speeding up WATCH events.
   The exporter parses matching objects on each LIST and on WATCH add
   and update events, even for metadata-only changes.
 - **Full re-lists.** Each WATCH starts at the resource version of the
-  preceding LIST. A disconnect triggers a fresh LIST, even if the API
-  server sent bookmarks. The exporter also re-lists after 30 minutes
-  of uninterrupted watching by default. To change this interval, set
-  `secretsExporter.refreshInterval` to a positive duration in whole
-  hours, minutes or seconds, such as `1h30m`. Shorter intervals increase
-  API load.
+  preceding LIST. By default the exporter repeats the LIST after one
+  hour of uninterrupted watching. Set `secretsExporter.refreshInterval`
+  to a positive duration in whole hours, minutes or seconds, such as
+  `1h30m`. A missing or null `refreshInterval` on a Kubernetes source
+  in the exporter configuration uses the same `1h` default.
+- **Disabling the timer.** Use exactly `0s` to turn off periodic
+  re-lists. WATCH events still update metrics. The exporter still lists
+  objects on startup and on reconnection, even if the API server sent
+  bookmarks. Rotations of a `passphraseSecretRef` outside the WATCH
+  can go unnoticed until the next LIST or keystore Secret update.
 - **Namespace label changes.** When a namespace enters the selection,
   the exporter requests a full re-list of the watched resources. When
   it leaves, the exporter removes its metrics immediately. Label edits

@@ -1385,7 +1385,8 @@
           "type": "object"
         },
         "refreshInterval": {
-          "pattern": "^(0+[hms])*0*[1-9][0-9]*[hms]([0-9]+[hms])*$",
+          "default": "1h",
+          "pattern": "^(0s|(0+[hms])*0*[1-9][0-9]*[hms]([0-9]+[hms])*)$",
           "required": [],
           "type": [
             "string",

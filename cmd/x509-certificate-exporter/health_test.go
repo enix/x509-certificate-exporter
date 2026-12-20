@@ -72,7 +72,7 @@ func TestSourceHealthAtStartupAndExit(t *testing.T) {
 func TestSourceHealthRecoveryDoesNotAdvanceReadiness(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		path := filepath.Join(t.TempDir(), "kubeconfig")
-		s := config.Source{Name: "test", Kind: config.KindKubeconfig, Paths: []string{path}, RefreshInterval: time.Minute}
+		s := config.Source{Name: "test", Kind: config.KindKubeconfig, Paths: []string{path}, RefreshInterval: new(time.Minute)}
 		logger := slog.New(slog.DiscardHandler)
 		reg := registry.New(registry.Config{}, logger)
 		check := sourceHealthCheck(t, reg)

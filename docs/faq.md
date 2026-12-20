@@ -94,8 +94,11 @@ versions only. It never caches Secret contents.
 
 If the namespace, type or labels place the reference outside the
 WATCH, its changes are picked up when the keystore itself changes or
-at the next full LIST. There is no separate polling loop. A reconnect
-may cause a LIST sooner than the default 30-minute resync interval.
+at the next full LIST. There is no separate polling loop. The default
+resync interval is one hour. Set `refreshInterval: 0s` on a Kubernetes
+source to disable the timer. Reconnects and newly selected namespaces
+still trigger re-lists. With the timer off and the WATCH uninterrupted,
+a rotation outside that WATCH can remain invisible indefinitely.
 
 If a targeted refresh fails temporarily, the exporter keeps the previous
 results until the next relevant event or full LIST. A missing Secret

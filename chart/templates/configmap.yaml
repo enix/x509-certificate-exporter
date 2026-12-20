@@ -34,7 +34,7 @@ when the complete document is encoded for a Secret. */}}
       - kind: kubernetes
         name: cluster-secrets
         {{- with $interval := .Values.secretsExporter.refreshInterval }}
-        {{- /* The schema checks units and positivity. Go's duration parser also rejects overflow. */}}
+        {{- /* The schema checks units and allows 0s. Go's duration parser also rejects overflow. */}}
         {{- $_ := mustDateModify $interval now }}
         refreshInterval: {{ $interval | quote }}
         {{- end }}

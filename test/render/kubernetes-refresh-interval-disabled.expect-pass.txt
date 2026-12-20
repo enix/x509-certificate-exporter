@@ -1,0 +1,2 @@
+name: cluster-secrets
+refreshInterval: "0s"

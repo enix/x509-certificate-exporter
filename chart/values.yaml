@@ -455,13 +455,15 @@ secretsExporter:
 
   # @schema
   # type: [string, 'null']
-  # pattern: '^(0+[hms])*0*[1-9][0-9]*[hms]([0-9]+[hms])*$'
+  # pattern: '^(0s|(0+[hms])*0*[1-9][0-9]*[hms]([0-9]+[hms])*)$'
   # @schema
-  # -- (string) Time each Secret or ConfigMap WATCH stays open before a
-  # full re-list. Use a positive duration in whole hours, minutes or
-  # seconds, such as `1h30m` or `45s`. Null keeps the exporter default
-  # of 30 minutes. Short intervals increase Kubernetes API load.
-  refreshInterval: null
+  # -- Time each Secret or ConfigMap WATCH runs before a full re-list.
+  # Use a positive duration in whole hours, minutes or seconds, such as
+  # `1h30m` or `45s`. Only `0s` disables the periodic re-list. Initial
+  # sync, reconnects, newly selected namespaces and WATCH events still
+  # work. Null keeps the exporter default of `1h`. Short intervals
+  # increase Kubernetes API load.
+  refreshInterval: 1h
 
   kubeApiRateLimits:
     # -- Should requests to the Kubernetes API server be rate-limited

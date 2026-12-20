@@ -26,13 +26,61 @@ func TestFilePollIntervalOnlyAppliesToPolledSources(t *testing.T) {
 		{Kind: KindKubeconfig},
 		{Kind: KindKubernetes},
 		{Kind: KindCABundle},
-		{Kind: KindCABundle, RefreshInterval: time.Hour},
+		{Kind: KindCABundle, RefreshInterval: new(time.Hour)},
+		{Kind: KindFile, RefreshInterval: new(time.Duration)},
+		{Kind: KindKubeconfig, RefreshInterval: new(time.Duration)},
+		{Kind: KindCABundle, RefreshInterval: new(time.Duration)},
 	}
 	mergeDefaults(&c)
-	for i, want := range []time.Duration{17 * time.Second, 17 * time.Second, 0, 0, time.Hour} {
-		if got := c.Sources[i].RefreshInterval; got != want {
+	fileInterval := c.Cache.FilePoll.Interval
+	for i, want := range []time.Duration{fileInterval, fileInterval, 0, 0, time.Hour, fileInterval, fileInterval, 0} {
+		if got := c.Sources[i].Interval(); got != want {
 			t.Errorf("%s refresh interval = %v, want %v", c.Sources[i].Kind, got, want)
 		}
+		if c.Sources[i].DisablePeriodicResync() {
+			t.Errorf("%s unexpectedly disabled periodic resync", c.Sources[i].Kind)
+		}
+	}
+}
+
+func TestKubernetesRefreshInterval(t *testing.T) {
+	const base = `sources:
+  - kind: kubernetes
+    name: test
+    configMaps:
+      keyPatterns: ["ca.crt"]
+`
+	for _, tt := range []struct {
+		name, setting string
+		want          time.Duration
+		disabled      bool
+	}{
+		{"omitted", "", 0, false},
+		{"null", "refreshInterval: null", 0, false},
+		{"disabled", "refreshInterval: 0s", 0, true},
+		{"custom", "refreshInterval: 1h30m", 90 * time.Minute, false},
+		{"negative", "refreshInterval: -1s", -time.Second, false},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "config.yaml")
+			if err := os.WriteFile(path, []byte(base+"    "+tt.setting+"\n"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			cfg, err := LoadFile(path)
+			if tt.want < 0 {
+				if err == nil || !strings.Contains(err.Error(), "sources[0].refreshInterval") {
+					t.Fatalf("want refreshInterval error, got %v", err)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			s := cfg.Sources[0]
+			if s.Interval() != tt.want || s.DisablePeriodicResync() != tt.disabled {
+				t.Fatalf("interval=%v disabled=%t, want %v and %t", s.Interval(), s.DisablePeriodicResync(), tt.want, tt.disabled)
+			}
+		})
 	}
 }
 

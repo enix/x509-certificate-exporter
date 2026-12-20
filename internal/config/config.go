@@ -69,8 +69,8 @@ type Config struct {
 }
 
 type Server struct {
-	Listen        string        `yaml:"listen"`
-	WebConfigFile string        `yaml:"webConfigFile"`
+	Listen        string `yaml:"listen"`
+	WebConfigFile string `yaml:"webConfigFile"`
 	// ProbeListen, when non-empty, runs a second http.Server on this
 	// address serving only /healthz and /readyz over plain HTTP. Lets
 	// kubelet probes succeed when the main /metrics port is gated by
@@ -100,16 +100,16 @@ type Pprof struct {
 
 // Source is a tagged union by Kind.
 type Source struct {
-	Kind              string        `yaml:"kind"`
-	Name              string        `yaml:"name"`
-	Paths             []string      `yaml:"paths,omitempty"`
-	ExcludePaths      []string      `yaml:"excludePaths,omitempty"`
-	FollowSymlinks    *bool         `yaml:"followSymlinks,omitempty"`
-	FollowSymlinkDirs bool          `yaml:"followSymlinkDirs,omitempty"`
-	RefreshInterval   time.Duration `yaml:"refreshInterval,omitempty"`
-	Formats           []string      `yaml:"formats,omitempty"`
-	Pkcs12            *Pkcs12       `yaml:"pkcs12,omitempty"`
-	Jks               *Jks          `yaml:"jks,omitempty"`
+	Kind              string         `yaml:"kind"`
+	Name              string         `yaml:"name"`
+	Paths             []string       `yaml:"paths,omitempty"`
+	ExcludePaths      []string       `yaml:"excludePaths,omitempty"`
+	FollowSymlinks    *bool          `yaml:"followSymlinks,omitempty"`
+	FollowSymlinkDirs bool           `yaml:"followSymlinkDirs,omitempty"`
+	RefreshInterval   *time.Duration `yaml:"refreshInterval,omitempty"`
+	Formats           []string       `yaml:"formats,omitempty"`
+	Pkcs12            *Pkcs12        `yaml:"pkcs12,omitempty"`
+	Jks               *Jks           `yaml:"jks,omitempty"`
 
 	// PathMappings translates host paths to local mounts. File sources
 	// use it to identify overlapping paths and to scope symlink targets.
@@ -136,6 +136,19 @@ type Source struct {
 	// of higher memory peaks; lowering it helps on memory-constrained
 	// clusters with very large Helm release secrets or ConfigMaps.
 	ListPageSize int64 `yaml:"listPageSize,omitempty"`
+}
+
+// Interval returns the configured duration or zero for the source's
+// own default. Only Kubernetes watches distinguish an explicit zero.
+func (s Source) Interval() time.Duration {
+	if s.RefreshInterval == nil {
+		return 0
+	}
+	return *s.RefreshInterval
+}
+
+func (s Source) DisablePeriodicResync() bool {
+	return s.Kind == KindKubernetes && s.RefreshInterval != nil && *s.RefreshInterval == 0
 }
 
 type Pkcs12 struct {
@@ -225,15 +238,15 @@ type CABundleResources struct {
 }
 
 type Metrics struct {
-	ExposeRelative               bool     `yaml:"exposeRelative"`
-	ExposePerCertError           bool     `yaml:"exposePerCertError"`
-	ExposeNotBefore              bool     `yaml:"exposeNotBefore"`
+	ExposeRelative     bool `yaml:"exposeRelative"`
+	ExposePerCertError bool `yaml:"exposePerCertError"`
+	ExposeNotBefore    bool `yaml:"exposeNotBefore"`
 	// ExposeExpired controls the per-cert `x509_cert_expired` gauge. It
 	// defaults to `true` (the metric is essential for the canonical
 	// "is this cert expired" alert); setting it false halves the
 	// per-cert series count for users who alert exclusively on
 	// `not_after - time()`.
-	ExposeExpired                bool     `yaml:"exposeExpired"`
+	ExposeExpired bool `yaml:"exposeExpired"`
 	// ExposeDiagnostics gates a group of self-introspection metrics
 	// (parse latency, kube API latency, source scope, namespace
 	// informer queue depth) that help debugging the exporter itself
@@ -346,8 +359,8 @@ func mergeDefaults(c *Config) {
 		}
 		// Kubernetes watches and CA bundle informers have their own resync
 		// defaults. Only local pollers inherit cache.filePoll.interval.
-		if s.RefreshInterval == 0 && (s.Kind == KindFile || s.Kind == KindKubeconfig) {
-			s.RefreshInterval = c.Cache.FilePoll.Interval
+		if s.Interval() == 0 && (s.Kind == KindFile || s.Kind == KindKubeconfig) {
+			s.RefreshInterval = new(c.Cache.FilePoll.Interval)
 		}
 		if len(s.Formats) == 0 && s.Kind == KindFile {
 			s.Formats = []string{cert.FormatPEM}
@@ -398,6 +411,9 @@ func validateSource(i int, s Source) error {
 			return fmt.Errorf("%s.paths: required for kubeconfig sources", prefix)
 		}
 	case KindKubernetes:
+		if s.Interval() < 0 {
+			return fmt.Errorf("%s.refreshInterval: must be non-negative (use 0s to disable periodic re-lists)", prefix)
+		}
 		if s.Namespaces != nil {
 			if err := validateGlobs(prefix+".namespaces.include", s.Namespaces.Include); err != nil {
 				return err

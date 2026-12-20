@@ -6,3 +6,5 @@ hostPathsExporter:
   daemonSets:
     secrets:
       refreshInterval: 1m30s
+    fallback:
+      refreshInterval: ""

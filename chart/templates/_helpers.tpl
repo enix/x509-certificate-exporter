@@ -316,7 +316,7 @@ Literal files share a mount only when their cleaned paths coincide.
   {{- $prefixes = append $prefixes (include "x509-certificate-exporter.watchDirStaticPrefix" $entry) -}}
 {{- end -}}
 {{- range $entry := dig "watchSpecificExtensionDirectories" .defaults.watchSpecificExtensionDirectories .ds -}}
-  {{- if not (and (kindIs "map" $entry) (kindIs "string" $entry.directory) (kindIs "string" $entry.extension)) -}}
+  {{- if not (and (kindIs "map" $entry) (kindIs "string" $entry.directory) (kindIs "string" $entry.extension) $entry.extension) -}}
     {{- fail "watchSpecificExtensionDirectories entries must specify directory and extension" -}}
   {{- end -}}
   {{- if not (isAbs $entry.directory) -}}

@@ -1,0 +1,1 @@
+hostPathsExporter.daemonSets.node.refreshInterval must be a duration string

@@ -167,9 +167,17 @@ data:
 
     cache:
       filePoll:
-        {{- $interval := default "300s" (dig "refreshInterval" $.Values.hostPathsExporter.refreshInterval $dsDef) }}
-        {{- /* Validate the effective override with Go's duration parser. */}}
-        {{- $_ := mustDateModify $interval now }}
+        {{- $interval := dig "refreshInterval" $.Values.hostPathsExporter.refreshInterval $dsDef }}
+        {{- if not (or (kindIs "string" $interval) (kindIs "invalid" $interval)) }}
+          {{- fail (printf "hostPathsExporter.daemonSets.%s.refreshInterval must be a duration string" $dsName) }}
+        {{- end }}
+        {{- $interval = default "300s" $interval }}
+        {{- /* File sources always poll. Non-positive durations would silently fall back to 30s. */}}
+        {{- $start := now }}
+        {{- $end := mustDateModify $interval $start }}
+        {{- if not ($end.After $start) }}
+          {{- fail (printf "hostPathsExporter.refreshInterval must be positive for DaemonSet %q (got %q)" $dsName $interval) }}
+        {{- end }}
         interval: {{ $interval | quote }}
         skipUnchanged: true
 

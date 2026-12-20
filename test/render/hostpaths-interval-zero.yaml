@@ -1,0 +1,5 @@
+hostPathsExporter:
+  refreshInterval: 0s
+  daemonSets:
+    node:
+      watchFiles: [/etc/node.pem]

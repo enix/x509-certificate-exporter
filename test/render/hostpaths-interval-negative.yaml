@@ -1,0 +1,5 @@
+hostPathsExporter:
+  watchKubeconfFiles: [/etc/kubernetes/admin.conf]
+  daemonSets:
+    node:
+      refreshInterval: -1s

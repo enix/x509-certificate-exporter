@@ -1,0 +1,6 @@
+hostPathsExporter:
+  daemonSets:
+    node:
+      watchSpecificExtensionDirectories:
+        - directory: /etc/ssl
+          extension: ""

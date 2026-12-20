@@ -123,10 +123,13 @@ jobs:
       packages: write # push to ghcr.io
       id-token: write # OIDC for cosign keyless + SLSA provenance signing
       attestations: write # upload SLSA build provenance to the GitHub Attestations API
+    outputs:
+      image_name: ${{ steps.settings.outputs.image_name }}
     env:
       IMAGE_NAME: ${{ vars.IMAGE_NAME }}
     steps:
       - name: Validate environment variables
+        id: settings
         run: |
           set -euo pipefail
           [ -n "${IMAGE_NAME:-}" ] || {
@@ -134,6 +137,7 @@ jobs:
             echo "::error::Set it at Settings → Environments → release → Variables"
             exit 1
           }
+          echo "image_name=$IMAGE_NAME" >> "$GITHUB_OUTPUT"
 
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -269,6 +273,8 @@ jobs:
       contents: read
       id-token: write # OIDC for cosign keyless
     env:
+      # Reuse the image name from the build even across separate approvals.
+      IMAGE_NAME: ${{ needs.goreleaser.outputs.image_name }}
       CHART_NAME: ${{ vars.CHART_NAME }}
       CHART_REGISTRY: ${{ vars.CHART_REGISTRY }}
     steps:
@@ -276,6 +282,7 @@ jobs:
         run: |
           set -euo pipefail
           missing=()
+          [ -n "${IMAGE_NAME:-}" ]     || missing+=("IMAGE_NAME")
           [ -n "${CHART_NAME:-}" ]     || missing+=("CHART_NAME")
           [ -n "${CHART_REGISTRY:-}" ] || missing+=("CHART_REGISTRY")
           if [ ${#missing[@]} -gt 0 ]; then
@@ -289,6 +296,9 @@ jobs:
           version: "4.3.3"
       - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
       - uses: oras-project/setup-oras@7aaaa39a92a58d993bf61fb110ec1fe52ce4b965 # v2
+
+      - name: Package the chart with the published image and release metadata
+        run: python3 scripts/package-chart.py
 
       # Three logins to the same host (CHART_REGISTRY) because helm,
       # cosign and oras each maintain their own credential stores:
@@ -309,40 +319,6 @@ jobs:
           echo "$CHART_REGISTRY_TOKEN" | helm registry login -u "$CHART_REGISTRY_USERNAME" --password-stdin "$host"
           echo "$CHART_REGISTRY_TOKEN" | cosign login -u "$CHART_REGISTRY_USERNAME" --password-stdin "$host"
           echo "$CHART_REGISTRY_TOKEN" | oras login -u "$CHART_REGISTRY_USERNAME" --password-stdin "$host"
-      - name: Override chart name if needed
-        run: |
-          set -euo pipefail
-          source_name=$(awk '/^name:/ {print $2; exit}' chart/Chart.yaml)
-          if [ "$source_name" != "$CHART_NAME" ]; then
-            sed -i "s|^name:.*|name: $CHART_NAME|" chart/Chart.yaml
-            echo "Renamed chart from '$source_name' to '$CHART_NAME'"
-          fi
-      # Mark the chart as a prerelease on ArtifactHub when the triggering
-      # tag carries a SemVer prerelease identifier (anything after a `-`,
-      # e.g. v1.2.3-rc1, v1.2.3-beta.2). Matches goreleaser's
-      # `prerelease: auto` rule for the GitHub Release. Patched in-flight
-      # — never committed back to chart/Chart.yaml.
-      - name: Set artifacthub.io/prerelease annotation
-        run: |
-          set -euo pipefail
-          if [[ "$GITHUB_REF_NAME" == *-* ]]; then
-            prerelease=true
-          else
-            prerelease=false
-          fi
-          sed -i "s|^  artifacthub.io/prerelease:.*|  artifacthub.io/prerelease: \"${prerelease}\"|" chart/Chart.yaml
-          echo "artifacthub.io/prerelease=${prerelease} (from tag ${GITHUB_REF_NAME})"
-      - name: Copy LICENSE into chart
-        run: cp LICENSE chart/LICENSE
-      - name: Helm package
-        run: |
-          set -euo pipefail
-          version="${GITHUB_REF_NAME#v}"
-          mkdir -p dist
-          helm package chart/ \
-            --destination dist/ \
-            --version "$version" \
-            --app-version "$version"
       - name: Helm push to OCI registry
         id: push
         run: |

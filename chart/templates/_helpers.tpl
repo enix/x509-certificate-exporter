@@ -6,6 +6,15 @@ Expand the name of the chart.
 {{- default .Chart.Name .Values.nameOverride | trunc 63 | trimSuffix "-" -}}
 {{- end -}}
 
+{{/* A custom chart name can also be the name of the enabled sidecar. */}}
+{{- define "x509-certificate-exporter.containerName" -}}
+{{- if and .Values.rbacProxy.enabled (eq .Chart.Name "kube-rbac-proxy") -}}
+x509-certificate-exporter
+{{- else -}}
+{{ .Chart.Name }}
+{{- end -}}
+{{- end -}}
+
 {{/*
 Create a default fully qualified app name.
 We truncate at 63 chars because some Kubernetes name fields are limited to this (by the DNS naming spec).
@@ -104,8 +113,8 @@ app.kubernetes.io/managed-by: {{ .Release.Service }}
 Selector labels
 */}}
 {{- define "x509-certificate-exporter.selectorLabels" -}}
-app.kubernetes.io/name: {{ include "x509-certificate-exporter.name" . }}
-app.kubernetes.io/instance: {{ .Release.Name }}
+app.kubernetes.io/name: {{ include "x509-certificate-exporter.name" . | quote }}
+app.kubernetes.io/instance: {{ .Release.Name | quote }}
 {{- end -}}
 
 {{/*

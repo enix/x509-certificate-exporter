@@ -81,7 +81,7 @@ spec:
       priorityClassName: {{ . | quote }}
       {{- end }}
       containers:
-      - name: {{ $.Chart.Name }}
+      - name: {{ include "x509-certificate-exporter.containerName" $ | quote }}
         {{- with (dig "securityContext" $.Values.hostPathsExporter.securityContext $dsDef) }}
         securityContext:
           {{- . | toYaml | trim | nindent 10 }}

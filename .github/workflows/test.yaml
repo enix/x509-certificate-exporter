@@ -70,6 +70,9 @@ jobs:
               - '.github/workflows/test.yaml'
             scripts:
               - 'scripts/**'
+              - 'chart/**'
+              - 'LICENSE'
+              - '.github/workflows/release.yaml'
               - 'test/e2e/ports.py'
               - '.goreleaser.yaml'
               - 'Taskfile.yml'

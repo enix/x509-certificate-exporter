@@ -198,6 +198,24 @@ Locally:
 The whole pipeline is declared in [`.goreleaser.yaml`](./.goreleaser.yaml).
 CI runs it via [`.github/workflows/release.yaml`](./.github/workflows/release.yaml).
 
+### Previewing the release chart
+
+The chart job takes `IMAGE_NAME` from the image build and `CHART_NAME`
+from the release environment. The two can differ. The image repository
+is `enix/<IMAGE_NAME>`, matching GoReleaser. Use a DNS label for
+`CHART_NAME` because both workloads use it as the container name. Keep
+it stable on upgrades so Helm can find previously installed resources.
+
+Run the same packaging step locally with Python 3 and Helm. This example
+creates a prerelease archive in `dist/` without publishing it or editing
+the source chart.
+
+```sh
+CHART_NAME=demo-chart IMAGE_NAME=demo-exporter GITHUB_REF_NAME=v4.2.0-rc.1 \
+  python3 scripts/package-chart.py
+helm template sample dist/demo-chart-4.2.0-rc.1.tgz
+```
+
 ### Task — the developer façade
 
 [go-task](https://taskfile.dev) is a Make replacement that's nice to
@@ -653,7 +671,7 @@ Verification commands for downstream consumers are documented in the
 | `task test` | Run unit, Dagger module, script, fuzz, Helm and end-to-end tests sequentially |
 | `task test:unit` | Unit tests with race detector + coverage (Dagger) |
 | `task test:dagger` | Test `dagger/rendercheck` without SDK bindings. CI also runs `dagger develop` and tests the full module. |
-| `task test:scripts` | Exercise Dagger installation, Renovate updates, dev teardown and e2e port forwarding offline |
+| `task test:scripts` | Exercise release chart packaging, Dagger installation, Renovate updates, dev teardown and e2e port forwarding offline |
 | `task test:fuzz` | Smoke-run every `Fuzz*` target (5s each) |
 | `task test:helm-examples` | Assert every `docs/examples/**/*.values.yaml` is accepted by the chart (Dagger) |
 | `task test:helm-fixtures` | Schema regression net — every `test/schema/{valid,invalid}/*.yaml` against the chart, with paired `.expect.txt` (Dagger) |

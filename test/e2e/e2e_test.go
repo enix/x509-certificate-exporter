@@ -63,14 +63,14 @@ func scrape(t *testing.T) map[string]*dto.MetricFamily {
 			}
 			mergeFamilies(merged, fams)
 		}
-		if ok && hasInitialReadyState(merged) {
+		if ok && hasInitialMetrics(merged) {
 			return merged
 		}
 		lastErr = err
 		lastFams = merged
 		time.Sleep(scrapeBackoff)
 	}
-	t.Fatalf("exporter never returned ready metrics: lastErr=%v\n%s", lastErr, summarise(lastFams))
+	t.Fatalf("exporter never returned expected initial metrics: lastErr=%v\n%s", lastErr, summarise(lastFams))
 	return nil
 }
 
@@ -88,7 +88,7 @@ func mergeFamilies(dst, src map[string]*dto.MetricFamily) {
 	}
 }
 
-// summarise gives a one-shot snapshot of why hasInitialReadyState is failing.
+// summarise gives a one-shot snapshot of why hasInitialMetrics is failing.
 func summarise(fams map[string]*dto.MetricFamily) string {
 	if fams == nil {
 		return "(no metrics scraped)"
@@ -134,46 +134,24 @@ func tryScrape(url string) (map[string]*dto.MetricFamily, error) {
 	return p.TextToMetricFamilies(resp.Body)
 }
 
-// hasInitialReadyState waits for every expected source to report
-// x509_source_up == 1 AND for cert series from each to materialise. The
-// chart deploys two distinct sources we scrape independently — a K8s
-// LIST+WATCH one (cluster-secrets) and a file walker (host-paths-nodes)
-// — and either can converge on an empty result faster than the other,
-// so we explicitly require both before letting the assertion phase run.
-func hasInitialReadyState(fams map[string]*dto.MetricFamily) bool {
-	upFam := fams["x509_source_up"]
-	if upFam == nil {
-		return false
-	}
-	wantSources := map[string]bool{
-		"cluster-secrets":   false,
-		"host-paths-nodes":  false,
-	}
-	for _, m := range upFam.GetMetric() {
-		if m.GetGauge().GetValue() != 1 {
-			continue
-		}
-		var name string
-		for _, l := range m.GetLabel() {
-			if l.GetName() == "source_name" {
-				name = l.GetValue()
-				break
-			}
-		}
-		if _, want := wantSources[name]; want {
-			wantSources[name] = true
-		}
-	}
-	for _, ok := range wantSources {
-		if !ok {
+// The hostPath fixture deliberately includes an out-of-scope link. Wait
+// for evidence that the walker processed it and the valid files. A zero
+// health gauge alone could also just mean that the first scan is pending.
+func hasInitialMetrics(fams map[string]*dto.MetricFamily) bool {
+	up := fams["x509_source_up"]
+	for _, source := range []string{"cluster-secrets", "cluster-cabundles"} {
+		m := find(up, map[string]string{"source_name": source})
+		if m == nil || m.GetGauge().GetValue() != 1 {
 			return false
 		}
 	}
+	rejected := find(fams["x509_source_errors_total"], map[string]string{
+		"source_kind": "file", "source_name": "host-paths-nodes", "reason": "out_of_scope_symlink",
+	})
+	if rejected == nil || rejected.GetCounter().GetValue() == 0 {
+		return false
+	}
 
-	// Also wait until at least one filepath-tagged cert series has shown
-	// up — otherwise the hostPath walker may have completed its first walk
-	// (so up=1) without yet having emitted any cert because the seed Job
-	// raced ahead of it. The assertion loop wants concrete series.
 	naFam := fams["x509_cert_not_after"]
 	if naFam == nil {
 		return false
@@ -268,16 +246,22 @@ func TestExporterCoversAllScenarios(t *testing.T) {
 		if fam == nil {
 			t.Fatal("x509_source_up missing")
 		}
-		want := map[string]string{
-			"source_kind": "kubernetes",
-			"source_name": "cluster-secrets",
-		}
-		m := find(fam, want)
-		if m == nil {
-			t.Fatalf("no x509_source_up series with %v", want)
-		}
-		if m.GetGauge().GetValue() != 1 {
-			t.Fatalf("x509_source_up{kubernetes/cluster-secrets} = %v, want 1", m.GetGauge().GetValue())
+		for _, tc := range []struct {
+			kind, name string
+			want       float64
+		}{
+			{"kubernetes", "cluster-secrets", 1},
+			{"cabundle", "cluster-cabundles", 1},
+			{"file", "host-paths-nodes", 0}, // escape.pem is rejected on every scan.
+		} {
+			m := find(fam, map[string]string{"source_kind": tc.kind, "source_name": tc.name})
+			if m == nil || m.GetGauge() == nil {
+				t.Errorf("missing x509_source_up for %s/%s", tc.kind, tc.name)
+				continue
+			}
+			if got := m.GetGauge().GetValue(); got != tc.want {
+				t.Errorf("x509_source_up for %s/%s = %v, want %v", tc.kind, tc.name, got, tc.want)
+			}
 		}
 	})
 

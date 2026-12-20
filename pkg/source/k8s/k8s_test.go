@@ -130,7 +130,8 @@ func TestHealthRequiresEveryConfiguredWatch(t *testing.T) {
 		check("both watches established", true)
 		secrets.Stop()
 		check("Secret WATCH closed", false)
-		time.Sleep(3 * time.Second)
+		// After one jittered backoff (at most 2.5s), before two (at least 3s).
+		time.Sleep(2750 * time.Millisecond)
 		check("Secret relist failed", false)
 		time.Sleep(3 * time.Second)
 		check("Secret WATCH re-established", true)

@@ -1,13 +1,15 @@
 package pkcs12
 
 import (
+	"bytes"
 	"crypto/ecdsa"
 	"crypto/elliptic"
 	"crypto/rand"
 	"crypto/x509"
 	"crypto/x509/pkix"
+	"encoding/pem"
 	"math/big"
-	"os"
+	"os/exec"
 	"strings"
 	"testing"
 	"time"
@@ -97,9 +99,11 @@ func TestParseBadPassphrase(t *testing.T) {
 	caKey, caCert := genCA(t, "rootCA")
 	leafKey, leafCert := genLeaf(t, "leaf", caKey, caCert)
 	data, _ := pk.Modern.Encode(leafKey, leafCert, []*x509.Certificate{caCert}, passphrase)
-	b := New().Parse(data, cert.SourceRef{}, cert.ParseOptions{Pkcs12Passphrase: "wrong"})
-	if !b.HasFatalError() || b.Errors[0].Reason != cert.ReasonBadPassphrase {
-		t.Fatalf("expected bad_passphrase, got %v", b.Errors)
+	for _, pass := range []string{"wrong", "outside-bmp-😀"} {
+		b := New().Parse(data, cert.SourceRef{}, cert.ParseOptions{Pkcs12Passphrase: pass})
+		if !b.HasFatalError() || b.Errors[0].Reason != cert.ReasonBadPassphrase {
+			t.Fatalf("expected bad_passphrase, got %v", b.Errors)
+		}
 	}
 }
 
@@ -125,29 +129,41 @@ func TestParseEmptyTrustStore(t *testing.T) {
 	}
 }
 
-// OpenSSL 4 generated these truststores from the same public certificate.
-//
-//	openssl req -new -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 \
-//	  -noenc -subj '/CN=x509-synthetic-test' -keyout /dev/null -out public.pem
-//	openssl pkcs12 -export -in public.pem -nokeys -jdktrust anyExtendedKeyUsage \
-//	  -passout 'pass:fixture-é' -out testdata/openssl-bmp.p12
-//	openssl pkcs12 -export -in public.pem -nokeys -jdktrust anyExtendedKeyUsage \
-//	  -passout 'pass:fixture-é-😀' -out testdata/openssl-supplementary.p12
+// Generate both truststores in memory from the same public certificate.
+// The Dagger test image supplies OpenSSL even on hosts without the CLI.
 func TestOpenSSLUnicodePassphrase(t *testing.T) {
-	data, err := os.ReadFile("testdata/openssl-bmp.p12")
+	openssl, err := exec.LookPath("openssl")
+	if err != nil {
+		t.Skip("OpenSSL unavailable")
+	}
+	help, err := exec.CommandContext(t.Context(), openssl, "pkcs12", "-help").CombinedOutput()
 	if err != nil {
 		t.Fatal(err)
 	}
-	b := New().Parse(data, cert.SourceRef{}, cert.ParseOptions{Pkcs12Passphrase: "fixture-é"})
-	if len(b.Errors) != 0 || len(b.Items) != 1 || b.Items[0].Cert.Subject.CommonName != "x509-synthetic-test" {
+	if !bytes.Contains(help, []byte("-jdktrust")) {
+		t.Skip("OpenSSL lacks PKCS#12 truststore support")
+	}
+
+	_, ca := genCA(t, "x509-synthetic-test")
+	export := func(phrase string) []byte {
+		t.Helper()
+		cmd := exec.CommandContext(t.Context(), openssl, "pkcs12", "-export", "-nokeys",
+			"-jdktrust", "anyExtendedKeyUsage", "-passout", "pass:"+phrase)
+		cmd.Stdin = bytes.NewReader(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: ca.Raw}))
+		data, err := cmd.Output()
+		if err != nil {
+			t.Fatalf("openssl pkcs12 -export: %v", err)
+		}
+		return data
+	}
+	const bmp = "fixture-é"
+	b := New().Parse(export(bmp), cert.SourceRef{}, cert.ParseOptions{Pkcs12Passphrase: bmp})
+	if len(b.Errors) != 0 || len(b.Items) != 1 || !b.Items[0].Cert.Equal(ca) {
 		t.Fatalf("want one certificate with a BMP passphrase, got %d items and %v", len(b.Items), b.Errors)
 	}
 
-	data, err = os.ReadFile("testdata/openssl-supplementary.p12")
-	if err != nil {
-		t.Fatal(err)
-	}
 	const pass = "fixture-é-😀"
+	data := export(pass)
 	for _, tryEmpty := range []bool{false, true} {
 		b = New().Parse(data, cert.SourceRef{}, cert.ParseOptions{Pkcs12Passphrase: pass, Pkcs12TryEmpty: tryEmpty})
 		if len(b.Items) != 0 || len(b.Errors) != 1 || !b.HasFatalError() || b.Errors[0].Reason != cert.ReasonBadPassphrase {

@@ -12,10 +12,11 @@ import (
 
 // Test runs unit tests via gotestsum with the race detector enabled
 // and a coverage profile saved. The race detector requires CGO, which
-// on Alpine pulls gcc + musl-dev.
+// on Alpine pulls gcc + musl-dev. OpenSSL generates the public PKCS#12
+// truststores used by the interoperability test.
 func (m *X509Ce) Test(ctx context.Context) (string, error) {
 	return goBase(m.Source).
-		WithExec([]string{"apk", "add", "--no-cache", "gcc", "musl-dev"}).
+		WithExec([]string{"apk", "add", "--no-cache", "gcc", "musl-dev", "openssl"}).
 		WithEnvVariable("CGO_ENABLED", "1").
 		WithExec([]string{"go", "install", "gotest.tools/gotestsum@" + gotestsumModule}).
 		WithExec([]string{

@@ -36,7 +36,7 @@ The exporter splits its output into four families:
 | Per-source | `x509_source_bundles` | gauge | always |
 | Per-source | `x509_source_errors_total` | counter | always |
 | Per-source | `x509_kube_watch_resyncs_total` | counter | Kubernetes sources only |
-| Per-source | `x509_kube_transport_errors_total` | counter | Kubernetes sources only |
+| Per-source | `x509_kube_transport_errors_total` | counter | `kubernetes` and `cabundle` sources |
 | Per-source | `x509_pkcs12_passphrase_failures_total` | counter | auto: when any source declares `format: pkcs12` |
 | Per-source | `x509_jks_passphrase_failures_total` | counter | auto: when any source declares `format: jks` |
 | Per-source | `x509_cert_collision_total` | counter | always |
@@ -382,7 +382,7 @@ The condition for a value of `1` depends on the source.
 | `file` | The last scan completed without errors walking paths or reading files. |
 | `kubeconfig` | The last scan could read and decode every kubeconfig and read its referenced certificate files. |
 | `kubernetes` | All configured Secret and ConfigMap watches are open after their respective LISTs. The gauge drops to `0` during relists and retries, then recovers when all watches reopen. |
-| `cabundle` | All configured informer caches have completed their initial sync and the source is running. Check `x509_kube_transport_errors_total` for subsequent watch failures. |
+| `cabundle` | All informer caches have synced and every enabled resource has an active WATCH. A disconnected WATCH drops the gauge to `0`. A streaming initial list must reach its end bookmark before that WATCH counts as active. |
 
 An empty inventory can be healthy. A certificate parse error is reported
 through [source errors](#x509_source_errors_total) and leaves collection
@@ -491,22 +491,23 @@ rate(x509_kube_watch_resyncs_total[15m]) * 60 > 1
 
 ### `x509_kube_transport_errors_total`
 
-Transport-level failures of the Kubernetes source's LIST/WATCH loop and
-namespace informer. Distinct from
-[`x509_source_errors_total`](#x509_source_errors_total) (which counts
-bundle-level parse errors and per-HTTP-response error codes from the
-apiserver): this counter captures higher-level operational state —
-LIST returning an error, WATCH failing to start, the WATCH stream
-surfacing an `Error` event, watches flapping (closing within a few
-seconds of opening), and the namespace informer failing to converge.
-None of these were previously visible as metrics — only in logs.
+Counts failures of Kubernetes LIST and WATCH operations, including
+errors reported by the namespace and CA bundle informers. Use
+[`x509_source_up`](#x509_source_up) to check whether collection has
+recovered. A normal stream closure can trigger a reconnect without
+incrementing the counter.
 
 - **Type**: counter
 - **Labels**: `source_name`, `resource`, `reason`
-- **Emitted only for Kubernetes sources.**
+- **Emitted for `kubernetes` and `cabundle` sources.**
 
-`resource` is one of `secrets`, `configmaps`, `namespaces`. `reason` is
-one of:
+For `cabundle`, the first informer error creates the counter with
+`reason="watch_error_event"` and the affected resource kind as `resource`
+(`MutatingWebhookConfiguration`, `ValidatingWebhookConfiguration`,
+`APIService` or `CustomResourceDefinition`).
+
+For `kubernetes`, `resource` is one of `secrets`, `configmaps` or
+`namespaces`. The table lists the possible values of `reason`.
 
 | Reason | Trigger |
 | --- | --- |
@@ -810,7 +811,7 @@ response matching a reason below creates its counter. See the
 | `kube-configmap` | `kubernetes` (ConfigMap rules) | Kubernetes ConfigMaps | Bundle, error and collision metrics |
 | `kube-cabundle` | `cabundle` | Inline `caBundle` fields on admission, API-aggregation and CRD conversion webhook resources | Bundle, error and collision metrics |
 | `kubernetes` | `kubernetes` | Secret and ConfigMap collection | `x509_source_up` |
-| `cabundle` | `cabundle` | CA bundle informer sync | `x509_source_up` |
+| `cabundle` | `cabundle` | CA bundle informer sync and WATCH health | `x509_source_up` |
 | `kubernetes` | (none — synthetic) | Transport layer (client-go HTTP round-trips) | `x509_source_errors_total` with `source_name="kube-api"` (see [transport-level reasons](#transport-level-kubernetes-api)) |
 
 ### Cardinality budget

@@ -29,15 +29,11 @@ import (
 	admissionv1 "k8s.io/api/admissionregistration/v1"
 	apiextensionsv1 "k8s.io/apiextensions-api/pkg/apis/apiextensions/v1"
 	apiextclient "k8s.io/apiextensions-api/pkg/client/clientset/clientset"
-	apiextinformers "k8s.io/apiextensions-api/pkg/client/informers/externalversions"
-	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
-	"k8s.io/client-go/informers"
 	"k8s.io/client-go/kubernetes"
 	"k8s.io/client-go/rest"
 	"k8s.io/client-go/tools/cache"
 	apiregistrationv1 "k8s.io/kube-aggregator/pkg/apis/apiregistration/v1"
 	aggregatorclient "k8s.io/kube-aggregator/pkg/client/clientset_generated/clientset"
-	aggregatorinformers "k8s.io/kube-aggregator/pkg/client/informers/externalversions"
 
 	"github.com/enix/x509-certificate-exporter/v4/pkg/cert"
 	pemparse "github.com/enix/x509-certificate-exporter/v4/pkg/cert/pem"
@@ -82,10 +78,8 @@ type Options struct {
 	RESTConfig *rest.Config
 	// Resources selects which K8s resource kinds to watch.
 	Resources Resources
-	// ResyncEvery is the SharedInformerFactory resync period. A resync
-	// fabricates synthetic Update events for every cached object so
-	// the source picks up out-of-band CA rotations the watch may have
-	// missed. Defaults to 30 minutes.
+	// ResyncEvery controls how often informers replay cached objects.
+	// Only a LIST or WATCH can deliver remote changes. Defaults to 30 minutes.
 	ResyncEvery time.Duration
 	// IncludeNames / ExcludeNames are shell-glob patterns applied
 	// client-side to the resource's metadata.name. Empty IncludeNames
@@ -102,6 +96,9 @@ type Options struct {
 	// OnReady is invoked once after the initial informer sync — true
 	// on success, false if sync was cancelled or hit a fatal error.
 	OnReady func(bool)
+	// OnHealth reports whether the caches have synced and every enabled
+	// resource has a live watch. Calls are serialised and should return promptly.
+	OnHealth func(bool)
 	// Recorder receives transport-level error events from the informers'
 	// reflectors (list/watch failures, reconnect storms). Nil keeps the
 	// log-only behaviour. Mirrors the kubernetes Source's Recorder so
@@ -201,77 +198,50 @@ func (s *Source) Run(ctx context.Context, sink cert.Sink) error {
 		return err
 	}
 
-	coreOpts := []informers.SharedInformerOption{}
-	aggOpts := []aggregatorinformers.SharedInformerOption{}
-	extOpts := []apiextinformers.SharedInformerOption{}
-	if s.opts.LabelSelector != "" {
-		tweak := func(lo *metav1.ListOptions) { lo.LabelSelector = s.opts.LabelSelector }
-		coreOpts = append(coreOpts, informers.WithTweakListOptions(tweak))
-		aggOpts = append(aggOpts, aggregatorinformers.WithTweakListOptions(tweak))
-		extOpts = append(extOpts, apiextinformers.WithTweakListOptions(tweak))
-	}
-
+	health := &watchHealth{report: s.opts.OnHealth, watching: make(map[string]bool)}
 	var infs []cache.SharedInformer
-	starters := []func(<-chan struct{}){}
-
-	if s.opts.Resources.Mutating || s.opts.Resources.Validating {
-		factory := informers.NewSharedInformerFactoryWithOptions(
-			s.opts.Client, s.opts.ResyncEvery, coreOpts...)
-		if s.opts.Resources.Mutating {
-			inf := factory.Admissionregistration().V1().MutatingWebhookConfigurations().Informer()
-			_, _ = inf.AddEventHandler(cache.ResourceEventHandlerFuncs{
-				AddFunc:    func(obj any) { s.onMWC(sink, obj, false) },
-				UpdateFunc: func(_, obj any) { s.onMWC(sink, obj, false) },
-				DeleteFunc: func(obj any) { s.onMWC(sink, obj, true) },
-			})
-			_ = inf.SetWatchErrorHandler(s.watchErrHandler(kindMutating))
-			infs = append(infs, inf)
-		}
-		if s.opts.Resources.Validating {
-			inf := factory.Admissionregistration().V1().ValidatingWebhookConfigurations().Informer()
-			_, _ = inf.AddEventHandler(cache.ResourceEventHandlerFuncs{
-				AddFunc:    func(obj any) { s.onVWC(sink, obj, false) },
-				UpdateFunc: func(_, obj any) { s.onVWC(sink, obj, false) },
-				DeleteFunc: func(obj any) { s.onVWC(sink, obj, true) },
-			})
-			_ = inf.SetWatchErrorHandler(s.watchErrHandler(kindValidating))
-			infs = append(infs, inf)
-		}
-		starters = append(starters, factory.Start)
+	add := func(inf cache.SharedInformer, handle func(cert.Sink, any, bool)) {
+		_, _ = inf.AddEventHandler(cache.ResourceEventHandlerFuncs{
+			AddFunc:    func(obj any) { handle(sink, obj, false) },
+			UpdateFunc: func(_, obj any) { handle(sink, obj, false) },
+			DeleteFunc: func(obj any) { handle(sink, obj, true) },
+		})
+		infs = append(infs, inf)
 	}
 
+	if s.opts.Resources.Mutating {
+		client := s.opts.Client
+		resource := client.AdmissionregistrationV1().MutatingWebhookConfigurations()
+		add(newInformer(s, health, kindMutating, client, resource, &admissionv1.MutatingWebhookConfiguration{}), s.onMWC)
+	}
+	if s.opts.Resources.Validating {
+		client := s.opts.Client
+		resource := client.AdmissionregistrationV1().ValidatingWebhookConfigurations()
+		add(newInformer(s, health, kindValidating, client, resource, &admissionv1.ValidatingWebhookConfiguration{}), s.onVWC)
+	}
 	if s.opts.Resources.APIService {
-		factory := aggregatorinformers.NewSharedInformerFactoryWithOptions(
-			s.opts.AggregatorClient, s.opts.ResyncEvery, aggOpts...)
-		inf := factory.Apiregistration().V1().APIServices().Informer()
-		_, _ = inf.AddEventHandler(cache.ResourceEventHandlerFuncs{
-			AddFunc:    func(obj any) { s.onAPIService(sink, obj, false) },
-			UpdateFunc: func(_, obj any) { s.onAPIService(sink, obj, false) },
-			DeleteFunc: func(obj any) { s.onAPIService(sink, obj, true) },
-		})
-		_ = inf.SetWatchErrorHandler(s.watchErrHandler(kindAPIService))
-		infs = append(infs, inf)
-		starters = append(starters, factory.Start)
+		client := s.opts.AggregatorClient
+		resource := client.ApiregistrationV1().APIServices()
+		add(newInformer(s, health, kindAPIService, client, resource, &apiregistrationv1.APIService{}), s.onAPIService)
 	}
-
 	if s.opts.Resources.CRDConversion {
-		factory := apiextinformers.NewSharedInformerFactoryWithOptions(
-			s.opts.APIExtensionsClient, s.opts.ResyncEvery, extOpts...)
-		inf := factory.Apiextensions().V1().CustomResourceDefinitions().Informer()
-		_, _ = inf.AddEventHandler(cache.ResourceEventHandlerFuncs{
-			AddFunc:    func(obj any) { s.onCRD(sink, obj, false) },
-			UpdateFunc: func(_, obj any) { s.onCRD(sink, obj, false) },
-			DeleteFunc: func(obj any) { s.onCRD(sink, obj, true) },
-		})
-		_ = inf.SetWatchErrorHandler(s.watchErrHandler(kindCRD))
-		infs = append(infs, inf)
-		starters = append(starters, factory.Start)
+		client := s.opts.APIExtensionsClient
+		resource := client.ApiextensionsV1().CustomResourceDefinitions()
+		add(newInformer(s, health, kindCRD, client, resource, &apiextensionsv1.CustomResourceDefinition{}), s.onCRD)
 	}
 
-	for _, start := range starters {
-		start(ctx.Done())
+	// Mark the source down immediately, then let in-flight handlers finish
+	// before returning the sink to the caller.
+	ctx, cancel := context.WithCancel(ctx)
+	var workers sync.WaitGroup
+	defer workers.Wait()
+	defer cancel()
+	defer health.setSynced(false)
+	for _, inf := range infs {
+		workers.Go(func() { inf.RunWithContext(ctx) })
 	}
 	syncOK := waitForCacheSync(ctx, infs)
+	health.setSynced(syncOK)
 	if s.opts.OnReady != nil {
 		s.opts.OnReady(syncOK)
 	}

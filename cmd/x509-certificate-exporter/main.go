@@ -443,14 +443,7 @@ func buildSource(ctx context.Context, s config.Source, cfg config.Config, ready 
 	case config.KindKubernetes:
 		return buildKubeSource(ctx, s, ready, reg, logger)
 	case config.KindCABundle:
-		// Shared informers report initial cache sync. Their subsequent
-		// watch failures are tracked by the transport error counters.
-		return buildCABundleSource(s, func(ok bool) {
-			health(ok)
-			if ready != nil {
-				ready(ok)
-			}
-		}, reg, logger)
+		return buildCABundleSource(s, ready, reg, logger)
 	}
 	return nil, fmt.Errorf("unknown kind %q", s.Kind)
 }
@@ -766,6 +759,7 @@ func buildCABundleSource(s config.Source, ready func(bool), reg *registry.Regist
 		LabelSelector: buildLabelSelector(cb.IncludeLabels, cb.ExcludeLabels),
 		ExposedLabels: cb.ExposeLabels,
 		OnReady:       ready,
+		OnHealth:      func(up bool) { reg.MarkSourceUp(s.Kind, s.Name, up) },
 		Recorder:      reg,
 	}
 	return cabundlesource.New(opts, logger), nil

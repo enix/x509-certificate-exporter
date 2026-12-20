@@ -106,8 +106,9 @@ only affects the scan if the name matches a followed file or could lead
 to a match through a followed directory.
 
 With `sources[].pathMappings`, a `kubeconfig` source reads certificate
-references within its mapped directories. Absolute host paths use the
-longest matching directory prefix. A reference outside these directories
+references within its mapped directories. Relative paths start at the
+kubeconfig's host directory. Both forms use the longest matching host
+directory prefix. A reference outside these directories
 produces `read_failed` and sets `x509_source_up` to 0. With no mappings,
 the exporter reads paths directly, relative to the kubeconfig for
 relative references.

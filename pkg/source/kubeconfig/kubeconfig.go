@@ -33,8 +33,8 @@ const DefaultRefreshInterval = 30 * time.Second
 type Options struct {
 	Name  string
 	Paths []string
-	// PathMappings translates absolute certificate references from host
-	// directories to their mounts. With mappings, referenced certificates
+	// PathMappings translates certificate references from host directories
+	// to their mounts. With mappings, referenced certificates
 	// must be under a declared mount. Paths are already container-local.
 	PathMappings    []fileglob.PathMapping
 	RefreshInterval time.Duration
@@ -239,8 +239,25 @@ func (s *Source) readReference(configPath, ref string) ([]byte, error) {
 		configPath = abs
 	}
 	absolute := filepath.IsAbs(ref)
+	mappedRelative := false
 	if !absolute {
-		ref = filepath.Join(filepath.Dir(configPath), ref)
+		// Adjacent host directories can be mounted at unrelated local
+		// paths. Resolve relative names on the host before translating
+		// them, using the kubeconfig's most specific local mapping.
+		base := filepath.Dir(configPath)
+		var own string
+		for _, m := range s.opts.PathMappings {
+			if !filepath.IsAbs(m.To) || !filepath.IsAbs(m.From) {
+				continue
+			}
+			to := filepath.Clean(m.To)
+			if rel, ok := relativeTo(to, configPath); ok && len(to) > len(own) {
+				own = to
+				base = filepath.Dir(filepath.Join(m.From, rel))
+				mappedRelative = true
+			}
+		}
+		ref = filepath.Join(base, ref)
 	}
 	if len(s.opts.PathMappings) == 0 {
 		return os.ReadFile(ref)
@@ -254,7 +271,7 @@ func (s *Source) readReference(configPath, ref string) ([]byte, error) {
 		to := filepath.Clean(m.To)
 		// Choose the most specific host directory. For aliases of the
 		// same directory, prefer the mount containing this kubeconfig.
-		if absolute && filepath.IsAbs(m.From) {
+		if (absolute || mappedRelative) && filepath.IsAbs(m.From) {
 			from := filepath.Clean(m.From)
 			if rel, ok := relativeTo(from, ref); ok {
 				_, own := relativeTo(to, configPath)
@@ -263,9 +280,8 @@ func (s *Source) readReference(configPath, ref string) ([]byte, error) {
 				}
 			}
 		}
-		// Relative references and already-local absolute paths can be
-		// opened directly within a declared mount.
-		if host == "" && len(to) > len(mount) {
+		// Do not reinterpret a reconstructed host path as a local name.
+		if !mappedRelative && host == "" && len(to) > len(mount) {
 			if rel, ok := relativeTo(to, ref); ok {
 				mount, name = to, rel
 			}

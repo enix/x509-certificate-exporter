@@ -269,9 +269,11 @@ match one Unicode code point, so `?.pem` matches `é.pem`.
 For each entry in `watchKubeconfFiles`, the chart mounts the file's parent
 directory. A kubeconfig at `/etc/kubernetes/admin.conf` can reference the
 same CA as `pki/ca.crt` or `/etc/kubernetes/pki/ca.crt`. The exporter
-resolves relative paths from the kubeconfig's directory and translates
-absolute host paths through the most specific matching mount. Embedded
-certificate data takes precedence over file references.
+resolves relative paths from the kubeconfig's host directory and uses
+the most specific matching mount for both forms. For example, a file in
+`/etc/kubernetes/clients` can reference `../pki/ca.crt` when another
+watched kubeconfig mounts `/etc/kubernetes/pki` in the same DaemonSet.
+Embedded certificate data takes precedence over file references.
 
 **Upgrading custom mounts.** The kubeconfig source only reads referenced
 files within its own `watchKubeconfFiles` mounts. Separate `watchFiles`,

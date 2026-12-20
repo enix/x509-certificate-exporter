@@ -205,6 +205,30 @@ users:
 	}
 }
 
+func TestRelativeReferenceAcrossKubeconfigMounts(t *testing.T) {
+	host := filepath.Join(t.TempDir(), "host")
+	clients, pki := t.TempDir(), t.TempDir()
+	src := New(Options{PathMappings: []fileglob.PathMapping{
+		{From: filepath.Join(host, "clients"), To: clients},
+		{From: filepath.Join(host, "pki"), To: pki},
+	}}, nopLogger())
+	if err := os.Mkdir(filepath.Join(clients, "team"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(pki, "ca.pem"), []byte("ca"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	config := filepath.Join(clients, "team", "admin.conf")
+	for _, ref := range []string{
+		filepath.Join(host, "pki", "ca.pem"),
+		filepath.Join("..", "..", "pki", "ca.pem"),
+	} {
+		if got, err := src.readReference(config, ref); err != nil || string(got) != "ca" {
+			t.Errorf("reference %q: got %q, err=%v", ref, got, err)
+		}
+	}
+}
+
 func TestKubeconfigMappingBoundaries(t *testing.T) {
 	dir := t.TempDir()
 	mount := filepath.Join(dir, "mounted")

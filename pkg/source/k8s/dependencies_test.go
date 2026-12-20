@@ -44,7 +44,11 @@ func TestSharedPassphraseReference(t *testing.T) {
 		client.ClearActions()
 		sink.upsert = nil
 		parser.opts = nil
-		src.onSecretEvent(ctx, sink, vault, false)
+		q := newReferenceQueue(src)
+		q.onEvent(ctx, sink, vault, false)
+		for q.hasWork() {
+			q.step(ctx, sink)
+		}
 		var got []string
 		for _, b := range sink.upsert {
 			got = append(got, b.Source.Location+"/"+b.Source.Key)
@@ -100,7 +104,7 @@ func TestPassphraseDependencyCleanup(t *testing.T) {
 			sink := &fakeSink{}
 			ns := &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: "team"}}
 			src.onNamespace(sink, ns, false)
-			src.onSecretEvent(t.Context(), sink, store, false)
+			newReferenceQueue(src).onEvent(t.Context(), sink, store, false)
 			if len(sink.upsert) != 1 || len(sink.upsert[0].Errors) != 0 {
 				t.Fatal("expected one successful upsert")
 			}
@@ -119,5 +123,60 @@ func TestPassphraseDependencyCleanup(t *testing.T) {
 				t.Fatal("unexpected dependency retained")
 			}
 		})
+	}
+}
+
+func TestReferenceQueueYieldsToNewerWatchEvents(t *testing.T) {
+	ctx := t.Context()
+	vault := &corev1.Secret{
+		ObjectMeta: metav1.ObjectMeta{Namespace: "ns", Name: "vault", ResourceVersion: "1"},
+		Data:       map[string][]byte{"pass": []byte("first")},
+	}
+	store := &corev1.Secret{
+		ObjectMeta: metav1.ObjectMeta{Namespace: "ns", Name: "store"},
+		Data:       map[string][]byte{"store.p12": {}},
+	}
+	other := store.DeepCopy()
+	other.Name = "other"
+	parser := &recordingParser{}
+	src := newSource(t, SecretTypeRule{
+		KeyRe: regexp.MustCompile(`\.p12$`), Parser: parser,
+		PassphraseSecretRef: &PassphraseSecretRef{Name: vault.Name, Key: "pass"},
+	}, vault, store, other)
+	sink := &fakeSink{}
+	src.onSecret(ctx, sink, store, false)
+	src.onSecret(ctx, sink, other, false)
+	q := newReferenceQueue(src)
+	rotate := func(value string) {
+		t.Helper()
+		vault.ResourceVersion = value
+		vault.Data["pass"] = []byte(value)
+		if _, err := src.opts.Client.CoreV1().Secrets("ns").Update(ctx, vault, metav1.UpdateOptions{}); err != nil {
+			t.Fatal(err)
+		}
+		q.onEvent(ctx, sink, vault, false)
+	}
+
+	rotate("second")
+	q.step(ctx, sink) // GET the reference, leave both keystores queued
+	if len(q.owners) != 2 || len(sink.upsert) != 2 {
+		t.Fatal("reading a reference must yield before listing its dependents")
+	}
+	q.step(ctx, sink) // LIST a single owner
+	if len(q.owners) != 1 || len(sink.upsert) != 3 {
+		t.Fatal("a single step must not block WATCH events for the entire batch")
+	}
+	rotate("third") // supersede the in-flight value
+	q.step(ctx, sink)
+	if len(q.owners) != 2 || len(sink.upsert) != 3 {
+		t.Fatal("a newer rotation must supersede the remaining reads")
+	}
+	q.onEvent(ctx, sink, store, true) // stale LIST must not revive this owner
+	for q.hasWork() {
+		q.step(ctx, sink)
+	}
+	if len(sink.delete) != 1 || len(sink.upsert) != 4 || sink.upsert[3].Source.Location != "ns/other" ||
+		parser.lastOpts(t).Pkcs12Passphrase != "third" || q.read.secret != nil {
+		t.Fatal("queued reads ignored a newer WATCH event or retained Secret data")
 	}
 }

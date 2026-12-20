@@ -75,11 +75,31 @@ What the exporter needs to function:
   sibling Secret key, an external file, or another Secret referenced
   by `passphraseSecretRef`.
 
-It never opens TLS connections to verify the certificate, never
-re-signs anything, never writes back. The complete egress surface in
-Kubernetes mode is the API server (LIST + WATCH), and in
-standalone mode is the metrics listener plus the optional `pprof`
-listener if `diagnostics.pprof.enabled: true`.
+The exporter never connects to a service to verify its certificate,
+re-signs a certificate or writes back to its sources. In Kubernetes
+mode it uses LIST and WATCH to read objects and GET to read referenced
+Secrets.
+
+## How do Kubernetes passphrase rotations work?
+
+With `passphraseKey`, updating the keystore Secret triggers a new parse.
+With `passphraseSecretRef`, the exporter also follows changes to the
+referenced Secret. A WATCH event triggers a GET of that reference.
+The exporter shares this GET across all dependents. A new resource
+version or a deletion triggers a name-scoped LIST for each affected
+keystore Secret, using the original selectors. The exporter handles WATCH events
+between those requests. API rate limits and the number of dependents
+affect how long a rotation takes. The dependency index keeps names and
+versions only. It never caches Secret contents.
+
+If the namespace, type or labels place the reference outside the
+WATCH, its changes are picked up when the keystore itself changes or
+at the next full LIST. There is no separate polling loop. A reconnect
+may cause a LIST sooner than the default 30-minute resync interval.
+
+If a targeted refresh fails temporarily, the exporter keeps the previous
+results until the next relevant event or full LIST. A missing Secret
+or key follows the usual `tryEmptyPassphrase` and `bad_passphrase` rules.
 
 ## Which certificate and passphrase encodings work?
 

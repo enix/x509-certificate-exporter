@@ -29,6 +29,8 @@
 //   - First sync gates the source's "ready" state.
 //   - Delete events propagate immediately so deleted Secrets/ConfigMaps
 //     disappear from the registry.
+//   - Passphrase references follow the existing Secret WATCH. Changes
+//     outside that stream are picked up when the keystore is read again.
 //   - A namespace label change short-circuits the resync timer so
 //     newly-allowed objects come back without waiting up to ResyncEvery.
 //
@@ -623,12 +625,19 @@ func (s *Source) watchSecretLoop(ctx context.Context, sink cert.Sink, rv string)
 	// A slow LIST or reconnect must not consume the next WATCH interval.
 	resync := time.NewTimer(s.opts.ResyncEvery)
 	defer resync.Stop()
+	queue := newReferenceQueue(s)
+	ready := make(chan struct{})
+	close(ready)
 	s.setWatching(cert.KindKubeSecret, true)
 	defer s.setWatching(cert.KindKubeSecret, false)
 	started := time.Now()
 	s.log.Debug("watching secrets", "resource_version", rv)
 
 	for {
+		var work <-chan struct{}
+		if queue.hasWork() {
+			work = ready
+		}
 		select {
 		case <-ctx.Done():
 			return false, false
@@ -638,6 +647,8 @@ func (s *Source) watchSecretLoop(ctx context.Context, sink cert.Sink, rv string)
 		case <-s.relistSecrets:
 			s.log.Debug("namespace labels changed, triggering immediate resync")
 			return true, false
+		case <-work:
+			queue.step(ctx, sink)
 		case event, ok := <-watcher.ResultChan():
 			if !ok {
 				flap := time.Since(started) < WatchFlapThreshold
@@ -647,11 +658,11 @@ func (s *Source) watchSecretLoop(ctx context.Context, sink cert.Sink, rv string)
 			switch event.Type {
 			case watch.Added, watch.Modified:
 				if sec, ok := event.Object.(*corev1.Secret); ok {
-					s.onSecretEvent(ctx, sink, sec, false)
+					queue.onEvent(ctx, sink, sec, false)
 				}
 			case watch.Deleted:
 				if sec, ok := event.Object.(*corev1.Secret); ok {
-					s.onSecretEvent(ctx, sink, sec, true)
+					queue.onEvent(ctx, sink, sec, true)
 				}
 			case watch.Bookmark:
 				// Bookmarks advance the API server's notion of the watch
@@ -974,6 +985,16 @@ func (s *Source) processSecret(ctx context.Context, sink cert.Sink, sec *corev1.
 			}
 			b := parse.Bundle(sink, rule.Parser, v, ref, po)
 			bundles = append(bundles, b)
+		}
+	}
+	if changed != nil {
+		// A second reference in this same keystore may be temporarily
+		// unavailable. Keep all existing keys until a complete refresh
+		// succeeds. A confirmed deletion still follows the rule's fallback.
+		for _, read := range reads {
+			if read.failed() {
+				return
+			}
 		}
 	}
 	s.reconcileWithReferences(sink, id, bundles, reads)

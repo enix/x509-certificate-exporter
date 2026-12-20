@@ -78,24 +78,79 @@ func (r referenceRead) passphrase(key string) (string, error) {
 	return strings.TrimRight(string(v), "\r\n"), nil
 }
 
-// Only WATCH events trigger dependent reads. Processing a LIST entry or
-// re-reading a keystore must not propagate notifications through cycles.
-func (s *Source) onSecretEvent(ctx context.Context, sink cert.Sink, sec *corev1.Secret, deleted bool) {
+func (r referenceRead) failed() bool {
+	return r.err != nil && !apierrors.IsNotFound(r.err)
+}
+
+// The Secret worker queues only reference names and holds at most one
+// in-flight GET. Yield to WATCH events between keystores, even when many
+// of them share one passphrase. A new WATCH starts with an empty queue
+// because the full LIST has already re-read all matching keystores.
+type referenceQueue struct {
+	source  *Source
+	pending map[types.NamespacedName]struct{}
+	read    referenceRead
+	owners  map[objectID]struct{}
+}
+
+func newReferenceQueue(s *Source) *referenceQueue {
+	return &referenceQueue{source: s, pending: make(map[types.NamespacedName]struct{})}
+}
+
+func (q *referenceQueue) hasWork() bool {
+	return len(q.pending) > 0 || len(q.owners) > 0
+}
+
+// Only WATCH events enqueue notifications. Re-reading a keystore cannot
+// recursively trigger refreshes, even if references form a cycle.
+func (q *referenceQueue) onEvent(ctx context.Context, sink cert.Sink, sec *corev1.Secret, deleted bool) {
+	s := q.source
 	s.onSecret(ctx, sink, sec, deleted)
-	// A referenced Secret may be outside the local name or namespace
-	// filters. A DELETED event can also mean it lost a selector label.
 	name := types.NamespacedName{Namespace: sec.Namespace, Name: sec.Name}
+	// The event just reconciled this owner from scratch. Never overwrite
+	// it later using an older in-flight reference.
+	if len(q.owners) > 0 {
+		delete(q.owners, objectID{kind: cert.KindKubeSecret, location: name.String()})
+		if len(q.owners) == 0 || q.read.name == name {
+			q.read, q.owners = referenceRead{}, nil
+		}
+	}
+	// Even a name excluded from the inventory can be a reference. A
+	// DELETED event can mean it lost a selector label, so re-check by GET.
 	s.mu.Lock()
-	hasDependents := len(s.dependents[name]) > 0
+	if len(s.dependents[name]) > 0 {
+		q.pending[name] = struct{}{}
+	}
 	s.mu.Unlock()
-	if hasDependents {
-		s.refreshReference(ctx, sink, name)
+}
+
+func (q *referenceQueue) step(ctx context.Context, sink cert.Sink) {
+	for id := range q.owners {
+		delete(q.owners, id)
+		q.source.refreshKeystore(ctx, sink, id, q.read)
+		if len(q.owners) == 0 {
+			q.read, q.owners = referenceRead{}, nil
+		}
+		return
+	}
+	for name := range q.pending {
+		delete(q.pending, name)
+		q.start(ctx, name)
+		return
 	}
 }
 
-func (s *Source) refreshReference(ctx context.Context, sink cert.Sink, name types.NamespacedName) {
+func (q *referenceQueue) start(ctx context.Context, name types.NamespacedName) {
+	s := q.source
+	// Queued references may have lost their last dependent.
+	s.mu.Lock()
+	active := len(s.dependents[name]) > 0
+	s.mu.Unlock()
+	if !active {
+		return
+	}
 	read := s.readReference(ctx, name)
-	if read.err != nil && !apierrors.IsNotFound(read.err) {
+	if read.failed() {
 		if ctx.Err() == nil {
 			s.log.Warn("cannot refresh passphrase reference", "reference", name.String(), "err", read.err)
 		}
@@ -103,18 +158,16 @@ func (s *Source) refreshReference(ctx context.Context, sink cert.Sink, name type
 	}
 	version := read.version()
 	s.mu.Lock()
-	var owners []objectID
+	defer s.mu.Unlock()
 	for id, previous := range s.dependents[name] {
-		if previous != version || (!version.missing && version.version == "") {
-			owners = append(owners, id)
+		if previous == version && (version.missing || version.version != "") {
+			continue
 		}
-	}
-	s.mu.Unlock()
-	for _, id := range owners {
-		if ctx.Err() != nil {
-			return
+		if q.owners == nil {
+			q.read = read
+			q.owners = make(map[objectID]struct{})
 		}
-		s.refreshKeystore(ctx, sink, id, read)
+		q.owners[id] = struct{}{}
 	}
 }
 

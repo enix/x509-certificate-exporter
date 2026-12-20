@@ -329,11 +329,26 @@ When digest is set the tag is omitted (digest is immutable).
 {{- end -}}
 
 {{/*
+Only use versions published under this chart name. A different chart
+can share a name prefix, so require a complete version after stripping it.
+Restore SemVer build metadata after removing the chart name.
+*/}}
+{{- define "migration.versionFromLabels" -}}
+{{- $label := index (.labels | default dict) "helm.sh/chart" | default "" -}}
+{{- $prefix := printf "%s-" .chartName -}}
+{{- if hasPrefix $prefix $label -}}
+  {{- $version := trimPrefix $prefix $label | replace "_" "+" -}}
+  {{- if regexMatch `^v?[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?(\+[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?$` $version -}}
+    {{- $version -}}
+  {{- end -}}
+{{- end -}}
+{{- end -}}
+
+{{/*
 Detect the previous chart version from any chart-managed resource that
 is still in the cluster. Probes Service → Deployment → DaemonSets and
 returns the version stripped from the `helm.sh/chart` label of the
-first hit. Returns empty when not an upgrade or when no chart-labeled
-resource is found.
+first hit. Skip cleanup if that resource lacks a matching chart label.
 */}}
 {{- define "migration.prevVersion" -}}
 {{- $result := "" -}}
@@ -358,13 +373,7 @@ resource is found.
     {{- end -}}
   {{- end -}}
   {{- if $existingResource -}}
-    {{- $chartLabel := index $existingResource.metadata.labels "helm.sh/chart" -}}
-    {{- if $chartLabel -}}
-      {{/* Helm replaces `+` with `_` when building the chart label
-           (labels can't contain `+`); revert to get parseable semver
-           build metadata, e.g. `3.20.0_abcdef` → `3.20.0+abcdef`. */}}
-      {{- $result = trimPrefix "x509-certificate-exporter-" $chartLabel | replace "_" "+" -}}
-    {{- end -}}
+    {{- $result = include "migration.versionFromLabels" (dict "chartName" .Chart.Name "labels" $existingResource.metadata.labels) -}}
   {{- end -}}
 {{- end -}}
 {{- $result -}}

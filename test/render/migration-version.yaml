@@ -1,0 +1,20 @@
+# Exercise the version reader offline. A client-side helm template cannot
+# retrieve the previous release with lookup.
+extraDeploy:
+  - |
+    apiVersion: v1
+    kind: ConfigMap
+    metadata:
+      name: migration-versions
+    data:
+      defaultChart: {{ include "migration.versionFromLabels" (dict "chartName" .Chart.Name "labels" (dict "helm.sh/chart" "x509-certificate-exporter-3.20.0")) | quote }}
+      noLabels: {{ include "migration.versionFromLabels" (dict "chartName" "custom-chart") | quote }}
+    {{- range $case, $label := dict
+        "customChart" "custom-chart-4.2.7"
+        "buildMetadata" "custom-chart-3.20.1_build.2"
+        "prerelease" "custom-chart-4.1.0-rc.3_build.2"
+        "differentChart" "other-3.20.0"
+        "sharedPrefix" "custom-chart-extra-3.20.0"
+        "incompleteVersion" "custom-chart-3.20" }}
+      {{ $case }}: {{ include "migration.versionFromLabels" (dict "chartName" "custom-chart" "labels" (dict "helm.sh/chart" $label)) | quote }}
+    {{- end }}

@@ -1,0 +1,8 @@
+defaultChart: "3.20.0"
+noLabels: ""
+customChart: "4.2.7"
+buildMetadata: "3.20.1+build.2"
+prerelease: "4.1.0-rc.3+build.2"
+differentChart: ""
+sharedPrefix: ""
+incompleteVersion: ""

@@ -82,7 +82,7 @@ func ValidateMountAlignment(rendered string) (string, error) {
 				Template struct{ Spec watchPod }
 			}
 		}
-		if err := decoder.Decode(&doc); err == io.EOF {
+		if err := decoder.Decode(&doc); errors.Is(err, io.EOF) {
 			break
 		} else if err != nil {
 			return "", fmt.Errorf("yaml decode: %w", err)

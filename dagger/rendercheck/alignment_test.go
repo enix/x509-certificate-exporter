@@ -63,6 +63,8 @@ data:
 
 	for _, tc := range []struct{ name, manifest, want string }{
 		{"empty", "", "ConfigMap"},
+		{"truncated trailing document", rendered + "---\nkind: [", "yaml decode"},
+		{"malformed config", strings.Replace(rendered, "sources:", "sources: [", 1), "nested config.yaml"},
 		{"unrelated", unrelated, "ConfigMap"},
 		{"missing config", daemonSet, "ConfigMap"},
 		{"missing daemonset", config, "DaemonSet"},

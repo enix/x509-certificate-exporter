@@ -4,13 +4,11 @@ name: CodeQL
 # every PR targeting main, and weekly to pick up new query updates from
 # the GitHub Security Lab against unchanged code.
 #
-# Replaces the GitHub-managed "Default setup" — same analysis (Go +
-# Actions, default query suite, remote threat model) but committed as
-# a workflow so we get:
+# The repository workflow for Go and Actions provides
 #   - concurrency cancellation (a fresh push cancels in-flight runs)
 #   - SHA-pinned actions (Renovate-tracked, satisfies Scorecard's
 #     Pinned-Dependencies and SAST checks)
-#   - explicit path filtering (skip dev/ and test/ noise)
+#   - query selection in .github/codeql/codeql-config.yml
 
 on:
   push:

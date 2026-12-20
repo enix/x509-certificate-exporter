@@ -46,17 +46,25 @@ jobs:
               - 'dagger/**'
               - 'dagger.json'
               - '.github/actions/dagger/**'
+              - '.github/workflows/security.yaml'
             deps:
               - 'go.mod'
               - 'go.sum'
+              - 'build/Dockerfile.*'
+              - 'flake.nix'
+              - 'flake.lock'
+              - '.trivyignore'
               - 'dagger/**'
               - 'dagger.json'
               - '.github/actions/dagger/**'
+              - '.github/workflows/security.yaml'
             chart:
               - 'chart/**'
+              - '.trivyignore'
               - 'dagger/**'
               - 'dagger.json'
               - '.github/actions/dagger/**'
+              - '.github/workflows/security.yaml'
 
   # Secret leak detection. Always runs — any file can leak. Routed
   # through the Dagger Module's `Gitleaks` function (see CLAUDE.md for

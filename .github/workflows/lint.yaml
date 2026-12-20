@@ -59,6 +59,9 @@ jobs:
       - uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4
         id: filter
         with:
+          # Treat a negated Markdown pattern as an exclusion. With the
+          # default "some", each one also selects every unrelated path.
+          predicate-quantifier: some-with-excludes
           # `dagger/**` is included in every filter because a change to
           # the pipeline definition (image versions, lint args, etc.)
           # affects what the linter actually does.
@@ -71,16 +74,19 @@ jobs:
               - 'dagger/**'
               - 'dagger.json'
               - '.github/actions/dagger/**'
+              - '.github/workflows/lint.yaml'
             helm:
               - 'chart/**'
               - 'dagger/**'
               - 'dagger.json'
               - '.github/actions/dagger/**'
+              - '.github/workflows/lint.yaml'
             renovate:
               - 'renovate.json5'
               - 'dagger/**'
               - 'dagger.json'
               - '.github/actions/dagger/**'
+              - '.github/workflows/lint.yaml'
             markdown:
               # Mirror the `ignores` list in .markdownlint-cli2.jsonc so a
               # change to one of those files doesn't pointlessly fire the
@@ -98,6 +104,7 @@ jobs:
               - 'dagger/**'
               - 'dagger.json'
               - '.github/actions/dagger/**'
+              - '.github/workflows/lint.yaml'
 
   lint-go:
     name: Go

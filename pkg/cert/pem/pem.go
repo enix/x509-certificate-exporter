@@ -65,7 +65,7 @@ func (Parser) Parse(data []byte, ref cert.SourceRef, _ cert.ParseOptions) cert.B
 		}
 		switch block.Type {
 		case "CERTIFICATE", "TRUSTED CERTIFICATE":
-			x, err := x509.ParseCertificate(block.Bytes)
+			x, err := parseCertificate(block)
 			if err != nil {
 				b.Errors = append(b.Errors, cert.ItemError{
 					Index:  idx,

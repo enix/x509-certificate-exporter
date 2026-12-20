@@ -18,6 +18,7 @@ func FuzzParse(f *testing.F) {
 		[]byte("-----BEGIN CERTIFICATE-----\nQUFB\n-----END CERTIFICATE-----\n"),
 		[]byte("-----BEGIN CERTIFICATE-----\n-----END CERTIFICATE-----\n"),
 		[]byte("-----BEGIN TRUSTED CERTIFICATE-----\nQUFB\n-----END TRUSTED CERTIFICATE-----\n"),
+		opensslTrusted,
 		[]byte("-----BEGIN PRIVATE KEY-----\nQUFB\n-----END PRIVATE KEY-----\n"),
 		// CRL blocks — the new RevocationItems path. Without a seed the
 		// fuzzer never mutates towards the X509 CRL branch.

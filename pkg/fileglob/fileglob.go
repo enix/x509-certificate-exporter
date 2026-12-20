@@ -392,7 +392,11 @@ func (e *Error) Error() string {
 	if e == nil {
 		return "<nil>"
 	}
-	return e.Reason + " on " + e.Path + ": " + e.Err.Error()
+	msg := e.Reason + " on " + e.Path
+	if e.Err != nil {
+		msg += ": " + e.Err.Error()
+	}
+	return msg
 }
 
 // PathMapping rewrites an absolute path-prefix encountered while resolving

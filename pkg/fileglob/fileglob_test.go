@@ -536,8 +536,12 @@ func TestWalkMaxDepth(t *testing.T) {
 
 func TestErrorString(t *testing.T) {
 	e := &Error{Path: "/x", Reason: "broken_symlink", Err: errors.New("boom")}
-	if !strings.Contains(e.Error(), "broken_symlink") {
-		t.Fail()
+	if got := e.Error(); got != "broken_symlink on /x: boom" {
+		t.Errorf("with cause: %q", got)
+	}
+	e.Err = nil
+	if got := e.Error(); got != "broken_symlink on /x" {
+		t.Errorf("without cause: %q", got)
 	}
 	var nilErr *Error
 	if nilErr.Error() != "<nil>" {

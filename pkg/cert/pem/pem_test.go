@@ -1,6 +1,7 @@
 package pem
 
 import (
+	"bytes"
 	"crypto/ecdsa"
 	"crypto/elliptic"
 	"crypto/rand"
@@ -99,6 +100,62 @@ func TestParseBadCertBlock(t *testing.T) {
 	}
 	if b.Errors[0].Index != 0 {
 		t.Fatalf("bad block was index 0, got %d", b.Errors[0].Index)
+	}
+	if got := b.Items[0]; got.Index != 1 || got.Role != cert.RoleLeaf {
+		t.Fatalf("first valid cert: index=%d role=%s, want 1 and leaf", got.Index, got.Role)
+	}
+}
+
+func TestMalformedEnvelopeRecovery(t *testing.T) {
+	_, good := gen(t, "leaf", false)
+	for _, tc := range []struct {
+		name string
+		bad  string
+	}{
+		{"base64", "-----BEGIN CERTIFICATE-----\n!!!\n-----END CERTIFICATE-----\n"},
+		{"missing footer", "-----BEGIN CERTIFICATE-----\n"},
+		{"header", "-----BEGIN CERTIFICATE-----\nInvalid Header\n\nAQID\n-----END CERTIFICATE-----\n"},
+		{"mismatched type", "-----BEGIN TRUSTED CERTIFICATE-----\nAQID\n-----END CERTIFICATE-----\n"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			data := append([]byte(tc.bad), good...)
+			b := New().Parse(data, cert.SourceRef{}, cert.ParseOptions{})
+			if len(b.Errors) != 1 || b.Errors[0].Index != 0 || b.Errors[0].Reason != cert.ReasonBadPEM || b.Errors[0].Err == nil {
+				t.Fatalf("want bad_pem at index 0, got %v", b.Errors)
+			}
+			if len(b.Items) != 1 || b.Items[0].Index != 1 || b.Items[0].Role != cert.RoleLeaf {
+				t.Fatalf("want one leaf at index 1, got %+v", b.Items)
+			}
+		})
+	}
+}
+
+func TestMalformedEnvelopeOnly(t *testing.T) {
+	data := []byte("-----BEGIN CERTIFICATE-----\n!!!\n-----END CERTIFICATE-----\n")
+	b := New().Parse(data, cert.SourceRef{}, cert.ParseOptions{})
+	if len(b.Items) != 0 || len(b.Errors) != 1 || b.Errors[0].Index != 0 || b.Errors[0].Reason != cert.ReasonBadPEM {
+		t.Fatalf("want one bad_pem at index 0, got %+v", b)
+	}
+}
+
+func TestMalformedEnvelopesKeepSeparateIndices(t *testing.T) {
+	_, leaf := gen(t, "leaf", false)
+	crl := genCRL(t, "issuer", 1, time.Now().Add(time.Hour))
+	data := bytes.Join([][]byte{
+		[]byte("leading text -----BEGIN CERTIFICATE-----\n"),
+		[]byte("-----BEGIN PRIVATE KEY-----\n!!!\n-----END PRIVATE KEY-----\n"),
+		leaf,
+		[]byte("-----BEGIN X509 CRL----- \t\r\n!!!\r\n-----END X509 CRL-----\r\n"),
+		bytes.ReplaceAll(crl, []byte("\n"), []byte("\r\n")),
+		[]byte("-----BEGIN CERTIFICATE-----"),
+	}, nil)
+	b := New().Parse(data, cert.SourceRef{}, cert.ParseOptions{})
+	if len(b.Items) != 1 || b.Items[0].Index != 0 || len(b.RevocationItems) != 1 || b.RevocationItems[0].Index != 1 {
+		t.Fatalf("unexpected certs or CRLs: %+v", b)
+	}
+	if len(b.Errors) != 2 || b.Errors[0].Index != 0 || b.Errors[0].Reason != cert.ReasonBadCRL ||
+		b.Errors[1].Index != 1 || b.Errors[1].Reason != cert.ReasonBadPEM {
+		t.Fatalf("want bad_crl at index 0 and bad_pem at index 1, got %v", b.Errors)
 	}
 }
 

@@ -7,7 +7,7 @@
 //   - silently ignore other block types (private keys, DH params, etc.);
 //   - a malformed block of a known kind becomes an ItemError, the bundle keeps
 //     processing the next blocks;
-//   - a file with zero parsed Items and zero RevocationItems produces a
+//   - a file without any known PEM blocks produces a
 //     Bundle-level error with Index == -1 and reason "no_certificate_found";
 //   - all good certs and CRLs are exposed as separate entries, no aggregation.
 package pem
@@ -16,6 +16,7 @@ import (
 	"bytes"
 	"crypto/x509"
 	encpem "encoding/pem"
+	"errors"
 
 	"github.com/enix/x509-certificate-exporter/v4/pkg/cert"
 )
@@ -44,14 +45,23 @@ func (Parser) Format() string { return cert.FormatPEM }
 func (Parser) Parse(data []byte, ref cert.SourceRef, _ cert.ParseOptions) cert.Bundle {
 	b := cert.Bundle{Source: ref}
 
-	rest := data
 	idx := 0
 	crlIdx := 0
-	for {
-		var block *encpem.Block
-		block, rest = encpem.Decode(rest)
+	for len(data) > 0 {
+		candidate, rest := splitBlock(data)
+		data = rest
+		block, _ := encpem.Decode(candidate)
 		if block == nil {
-			break
+			line, _, _ := bytes.Cut(candidate, []byte("\n"))
+			switch string(bytes.TrimRight(line, " \t\r")) {
+			case "-----BEGIN CERTIFICATE-----", "-----BEGIN TRUSTED CERTIFICATE-----":
+				b.Errors = append(b.Errors, cert.ItemError{Index: idx, Reason: cert.ReasonBadPEM, Err: errEnvelope})
+				idx++
+			case "-----BEGIN X509 CRL-----":
+				b.Errors = append(b.Errors, cert.ItemError{Index: crlIdx, Reason: cert.ReasonBadCRL, Err: errEnvelope})
+				crlIdx++
+			}
+			continue
 		}
 		switch block.Type {
 		case "CERTIFICATE", "TRUSTED CERTIFICATE":
@@ -68,7 +78,7 @@ func (Parser) Parse(data []byte, ref cert.SourceRef, _ cert.ParseOptions) cert.B
 			b.Items = append(b.Items, cert.Item{
 				Index: idx,
 				Cert:  x,
-				Role:  classify(x, idx),
+				Role:  classify(x, len(b.Items)),
 			})
 			idx++
 		case "X509 CRL":
@@ -94,12 +104,7 @@ func (Parser) Parse(data []byte, ref cert.SourceRef, _ cert.ParseOptions) cert.B
 	}
 
 	if len(b.Items) == 0 && len(b.RevocationItems) == 0 && len(b.Errors) == 0 {
-		// No PEM blocks at all (or only non-cert blocks). Distinguish
-		// "garbage" from "valid PEM with no cert blocks":
-		// pem.Decode returned nil from the first call when data has no
-		// PEM markers at all; in either case the user-visible signal is
-		// the same — no certificate found.
-		_ = rest
+		// No known blocks, including the case of a file containing only keys.
 		b.Errors = append(b.Errors, cert.ItemError{
 			Index:  -1,
 			Reason: cert.ReasonNoCertificateFound,
@@ -109,9 +114,9 @@ func (Parser) Parse(data []byte, ref cert.SourceRef, _ cert.ParseOptions) cert.B
 }
 
 // classify makes a best-effort guess at the role of a cert in a chain.
-// First cert is assumed to be the leaf unless it is itself a CA; subsequent
-// certs are intermediates unless self-signed.
-func classify(x *x509.Certificate, idx int) cert.Role {
+// A non-CA certificate is a leaf only in the first successfully parsed
+// position. Invalid blocks still have their own indices in the bundle.
+func classify(x *x509.Certificate, position int) cert.Role {
 	if x == nil {
 		return cert.RoleUnknown
 	}
@@ -122,7 +127,7 @@ func classify(x *x509.Certificate, idx int) cert.Role {
 		}
 		return cert.RoleIntermediate
 	}
-	if idx == 0 {
+	if position == 0 {
 		return cert.RoleLeaf
 	}
 	return cert.RoleUnknown
@@ -130,4 +135,16 @@ func classify(x *x509.Certificate, idx int) cert.Role {
 
 func isSelfSigned(x *x509.Certificate) bool {
 	return bytes.Equal(x.RawIssuer, x.RawSubject)
+}
+
+var errEnvelope = errors.New("invalid PEM envelope")
+
+// Decode silently skips malformed blocks. Bound each call by the next
+// BEGIN line so a missing footer cannot hide a failure or consume a
+// subsequent block. Every call advances, even through non-PEM preambles.
+func splitBlock(data []byte) (candidate, rest []byte) {
+	if i := bytes.Index(data, []byte("\n-----BEGIN ")); i >= 0 {
+		return data[:i+1], data[i+1:]
+	}
+	return data, nil
 }

@@ -276,7 +276,8 @@ func (s *Source) processEntry(ctx context.Context, sink cert.Sink, e fileglob.En
 		return false
 	}
 
-	// Try formats in order.
+	// Try formats in order until one produces a certificate or CRL.
+	var indexedFailure cert.Bundle
 	for i, p := range s.opts.Formats {
 		ref := cert.SourceRef{
 			Kind: cert.KindFile, Format: p.Format(),
@@ -289,10 +290,18 @@ func (s *Source) processEntry(ctx context.Context, sink cert.Sink, e fileglob.En
 			ref.Attributes["pattern"] = e.Pattern
 		}
 		b := parse.Bundle(sink, p, data, ref, s.opts.ParseOpts)
-		// If all formats fail, the last error must replace any previously
-		// published certificate for this path.
-		if b.HasFatalError() && i+1 < len(s.opts.Formats) {
-			continue
+		if len(b.Items) == 0 && len(b.RevocationItems) == 0 {
+			// A recognised but malformed block is more informative than a
+			// generic failure from a later parser. Keep it if all formats fail.
+			if len(b.Errors) > 0 && !b.HasFatalError() {
+				indexedFailure = b
+			}
+			if i+1 < len(s.opts.Formats) {
+				continue
+			}
+			if len(indexedFailure.Errors) > 0 {
+				b = indexedFailure
+			}
 		}
 		s.mu.Lock()
 		s.cache[path] = cacheEntry{entry: entry, target: target, bundle: b}

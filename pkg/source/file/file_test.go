@@ -874,6 +874,51 @@ func TestParseDuration(t *testing.T) {
 	})
 }
 
+func TestMultiFormatMalformedPEM(t *testing.T) {
+	p := filepath.Join(t.TempDir(), "cert.pem")
+	writePEM(t, p, "leaf")
+	good, err := os.ReadFile(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	bad := []byte("-----BEGIN CERTIFICATE-----\n!!!\n-----END CERTIFICATE-----\n")
+	for _, tc := range []struct {
+		name      string
+		data      []byte
+		wantItems int
+	}{
+		{"invalid block only", bad, 0},
+		{"valid leaf after invalid block", append(bad, good...), 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if err := os.WriteFile(p, tc.data, 0o600); err != nil {
+				t.Fatal(err)
+			}
+			opts := Options{
+				Name: "files", Patterns: []fileglob.Pattern{fileglob.MustCompile(p)},
+				Formats: []cert.FormatParser{pem.New(), der.New()},
+			}
+			want := map[string]uint64{cert.FormatPEM: 1}
+			if tc.wantItems == 0 {
+				want[cert.FormatDER] = 1
+			}
+			parsetest.Check(t, want, func(sink cert.Sink) {
+				New(opts, nopLogger()).runOnce(t.Context(), sink, true)
+			})
+			sink := &fakeSink{}
+			New(opts, nopLogger()).runOnce(t.Context(), sink, true)
+			if len(sink.upsert) != 1 {
+				t.Fatalf("got %d published bundles", len(sink.upsert))
+			}
+			b := sink.upsert[0]
+			if b.Source.Format != cert.FormatPEM || len(b.Items) != tc.wantItems || len(b.Errors) != 1 ||
+				b.Errors[0].Index != 0 || b.Errors[0].Reason != cert.ReasonBadPEM {
+				t.Fatalf("expected the PEM diagnosis, got %+v", b)
+			}
+		})
+	}
+}
+
 func TestMultiFormatReplacement(t *testing.T) {
 	p := filepath.Join(t.TempDir(), "cert")
 	writePEM(t, p, "original")

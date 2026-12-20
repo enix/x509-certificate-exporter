@@ -76,8 +76,8 @@ tasks:
   build:image:host:
     desc: "Build the host-arch image variants locally via GoReleaser snapshot — fast iteration, no QEMU cross-build"
     # GORELEASER_LOCAL_PLATFORM=1 flips two switches at once:
-    #   1. builds[]: swaps the full 23-target cross-OS matrix for a
-    #      Linux-only x509ce-local build (amd64).
+    #   1. builds[]: x509ce-local compiles Linux binaries for amd64,
+    #      arm64 and riscv64.
     #   2. dockers_v2: enables only the scratch-local / busybox-local
     #      entries, which build for `linux/{{ .Runtime.Goarch }}` —
     #      the host arch, no QEMU emulation.
@@ -211,9 +211,11 @@ tasks:
 
   # ─── Tests ───────────────────────────────────────────────────────────────
   test:
-    desc: "Run all tests (unit + fuzz + helm-examples + helm-fixtures + helm-render + e2e)"
+    desc: "Run all tests (unit + dagger + scripts + fuzz + helm-examples + helm-fixtures + helm-render + e2e)"
     cmds:
       - task: test:unit
+      - task: test:dagger
+      - task: test:scripts
       - task: test:fuzz
       - task: test:helm-examples
       - task: test:helm-fixtures
@@ -224,6 +226,18 @@ tasks:
     desc: "Unit tests with race detector + coverage (gotestsum)"
     cmds:
       - dagger call --progress tty test
+
+  test:dagger:
+    desc: "Test the Helm render validator without starting Dagger"
+    # CI also tests the full module after generating its SDK bindings.
+    # Keep local tests from rewriting dagger/go.mod via dagger develop.
+    cmds:
+      - go -C dagger test -mod=readonly -vet=all ./rendercheck/...
+
+  test:scripts:
+    desc: "Test developer scripts offline with the Python standard library"
+    cmds:
+      - python3 -B -m unittest discover -s scripts/tests -v
 
   test:fuzz:
     desc: "Smoke-run every fuzzer (5s each) — fails on any new crash"

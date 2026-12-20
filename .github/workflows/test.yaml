@@ -30,6 +30,8 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       go: ${{ steps.filter.outputs.go }}
+      dagger: ${{ steps.filter.outputs.dagger }}
+      scripts: ${{ steps.filter.outputs.scripts }}
       fuzz: ${{ steps.filter.outputs.fuzz }}
       e2e: ${{ steps.filter.outputs.e2e }}
       helm_examples: ${{ steps.filter.outputs.helm_examples }}
@@ -60,6 +62,19 @@ jobs:
               - '.github/actions/dagger/**'
               - 'dagger.json'
               - '.github/workflows/test.yaml'
+            dagger:
+              - 'dagger/**'
+              - 'dagger.json'
+              - 'go.mod'
+              - '.github/actions/dagger/**'
+              - '.github/workflows/test.yaml'
+            scripts:
+              - 'scripts/**'
+              - 'Taskfile.yml'
+              - 'flake.nix'
+              - 'dagger.json'
+              - 'renovate.json5'
+              - '.github/workflows/test.yaml'
             fuzz:
               - '**/*.go'
               - '**/testdata/**'
@@ -68,6 +83,8 @@ jobs:
               - 'Taskfile.yml'
               - 'flake.nix'
               - 'flake.lock'
+              - 'scripts/dagger-cli.sh'
+              - 'dagger.json'
               - '.github/workflows/test.yaml'
             e2e:
               - '**/*.go'
@@ -85,6 +102,8 @@ jobs:
               - 'flake.nix'
               - 'flake.lock'
               - 'Taskfile.yml'
+              - 'scripts/dagger-cli.sh'
+              - 'dagger.json'
               - '.github/workflows/test.yaml'
             helm_examples:
               - 'chart/**'
@@ -123,6 +142,43 @@ jobs:
       - uses: ./.github/actions/dagger
         with:
           args: test
+
+  # The root module's go test ./... stops at dagger/go.mod. Generate
+  # the ignored SDK bindings here, independently of the write-back job.
+  dagger:
+    name: Dagger module tests
+    needs: changes
+    if: |
+      always() &&
+      (github.event_name != 'pull_request' || needs.changes.outputs.dagger == 'true')
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
+        with:
+          go-version-file: go.mod
+          cache-dependency-path: dagger/go.sum
+      - uses: ./.github/actions/dagger
+        with:
+          verb: develop
+      - run: go -C dagger test -mod=readonly -vet=all ./...
+
+  scripts:
+    name: Developer scripts
+    needs: changes
+    if: |
+      always() &&
+      (github.event_name != 'pull_request' || needs.changes.outputs.scripts == 'true')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - run: python3 -B -m unittest discover -s scripts/tests -v
 
   fuzz:
     name: Fuzz smoke

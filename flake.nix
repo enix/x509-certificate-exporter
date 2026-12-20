@@ -113,6 +113,7 @@
           ] ++ (with pkgs; [
             go
             go-task
+            python3
             tilt
             k3d
             kubectl

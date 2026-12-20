@@ -72,7 +72,7 @@ versions of every CLI used in the dev loop. Activate it with:
 nix develop
 ```
 
-You'll find yourself in a shell where `go`, `dagger`, `goreleaser`,
+You'll find yourself in a shell where `go`, `dagger`, `goreleaser`, `python3`,
 `task`, `tilt`, `k3d`, `kubectl` and `helm` are all on the `$PATH`, all
 consistent with what CI uses. Exit with `Ctrl-D`.
 
@@ -109,8 +109,9 @@ at the versions Nixpkgs currently ships (run `nix develop` once on a
 peer's machine to read the exact versions, or check `flake.lock`):
 
 - **Go** ≥ what `go.mod` declares
-- **[Dagger CLI](https://dagger.io)** (only needed if you want
-  `dagger` on your `$PATH`; the SDK in `dagger/` runs without it)
+- **[Dagger CLI](https://dagger.io)** matching `engineVersion` in
+  `dagger.json` for the Dagger-backed tasks
+- **Bash** and **Python 3** for the developer scripts and their tests
 - **[GoReleaser](https://goreleaser.com/install/)** (for local image
   snapshots via `task build:image:host` / `task build:image:all`)
 - **[Task](https://taskfile.dev/installation/)** ≥ 3
@@ -208,10 +209,10 @@ GoReleaser invocations, or direct CLI calls:
 ```sh
 task --list                   # show every available task with description
 task build:binary:host        # `goreleaser build --single-target` — host-arch binary, stable symlink at dist/x509-certificate-exporter
-task build:image:host         # `goreleaser release --snapshot ...` host-arch only
+task build:image:host         # compile all three Linux binaries and build host-arch images
 task build:image:all          # same but every cross-arch variant
 task lint                     # runs lint:go, lint:helm, lint:renovate, lint:markdown
-task test                     # runs test:unit, test:fuzz, test:helm-examples, test:helm-fixtures, test:e2e
+task test                     # run unit, Dagger module, script, fuzz, Helm and end-to-end tests
 ```
 
 Whenever you're not sure what command to run, `task --list` is the answer.
@@ -399,7 +400,7 @@ getting slow, see the troubleshooting section for cache cleanup.
 ### Running unit tests
 
 ```sh
-task test:unit                # → go run ./dagger test
+task test:unit                # dagger call test
 ```
 
 This runs `gotestsum` (a friendlier wrapper over `go test`) with:
@@ -644,11 +645,14 @@ Verification commands for downstream consumers are documented in the
 | `task dev:up` | Tilt up — full dev loop |
 | `task dev:down` | Tilt down + full cluster teardown |
 | `task dev:cluster:down` | Destroy dev cluster + registry |
-| `task test` | Run unit + fuzz smoke + helm-examples + helm-fixtures + e2e tests sequentially |
+| `task test` | Run unit, Dagger module, script, fuzz, Helm and end-to-end tests sequentially |
 | `task test:unit` | Unit tests with race detector + coverage (Dagger) |
+| `task test:dagger` | Test `dagger/rendercheck` without SDK bindings. CI also runs `dagger develop` and tests the full module. |
+| `task test:scripts` | Run offline regression tests for Dagger CLI installation and Renovate updates with Bash and Python 3 |
 | `task test:fuzz` | Smoke-run every `Fuzz*` target (5s each) |
 | `task test:helm-examples` | Assert every `docs/examples/**/*.values.yaml` is accepted by the chart (Dagger) |
 | `task test:helm-fixtures` | Schema regression net — every `test/schema/{valid,invalid}/*.yaml` against the chart, with paired `.expect.txt` (Dagger) |
+| `task test:helm-render` | Check rendered mounts, template errors, proxy settings and alert rules (Dagger) |
 | `task test:e2e` | Full e2e against fresh throwaway cluster |
 | `task lint` | All linters (Go + Helm + Renovate + Markdown) |
 | `task lint:{go,helm,renovate,markdown}` | Single linter (Dagger) |

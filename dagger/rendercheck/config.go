@@ -14,6 +14,7 @@ import (
 // backing object. Other workloads may still legitimately use ConfigMaps.
 func ValidateConfigFixture(fixture, rendered string) error {
 	name, kind, literal := "release-name-x509-certificate-exporter", "Secret", ""
+	var interval string
 	switch fixture {
 	case "config-jks-literal":
 		name, literal = "sample", "fixture-jks-literal"
@@ -21,6 +22,12 @@ func ValidateConfigFixture(fixture, rendered string) error {
 		literal = "fixture-pkcs12-literal"
 	case "config-passphrase-refs":
 		kind = "ConfigMap"
+	case "kubernetes-refresh-interval":
+		kind, interval = "ConfigMap", "1h30m"
+	case "kubernetes-refresh-interval-default":
+		kind, interval = "ConfigMap", "1h"
+	case "kubernetes-refresh-interval-disabled":
+		kind, interval = "ConfigMap", "0s"
 	default:
 		return nil
 	}
@@ -66,6 +73,9 @@ func ValidateConfigFixture(fixture, rendered string) error {
 	if _, err := pod.exporterMounts(kind, configName); err != nil {
 		return err
 	}
+	if interval != "" {
+		return validateKubernetesInterval(config, interval)
+	}
 	if kind == "ConfigMap" {
 		return nil
 	}
@@ -96,4 +106,27 @@ func ValidateConfigFixture(fixture, rendered string) error {
 		}
 	}
 	return errors.New("missing literal passphrase in decoded Secret config.yaml")
+}
+
+// A duration nested under secrets or attached to another source would
+// still satisfy a plain substring check, but leave the default in effect.
+func validateKubernetesInterval(config, want string) error {
+	var cfg struct {
+		Sources []struct {
+			Kind, Name      string
+			RefreshInterval string `yaml:"refreshInterval"`
+		}
+	}
+	if err := yaml.Unmarshal([]byte(config), &cfg); err != nil {
+		return fmt.Errorf("parse ConfigMap config.yaml: %w", err)
+	}
+	for _, s := range cfg.Sources {
+		if s.Kind == "kubernetes" && s.Name == "cluster-secrets" {
+			if s.RefreshInterval != want {
+				return fmt.Errorf("cluster-secrets refreshInterval = %q, want %q", s.RefreshInterval, want)
+			}
+			return nil
+		}
+	}
+	return errors.New("missing Kubernetes source cluster-secrets in config.yaml")
 }

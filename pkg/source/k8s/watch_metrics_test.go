@@ -72,6 +72,23 @@ func testWatchResyncMetrics(t *testing.T, resource string) {
 			t.Fatalf("%s: got %d WATCH attempts, want %d", stage, got, wantAttempts)
 		}
 		checkWatchSeries(t, g, "x509_kube_watch_resyncs_total", resource, map[string]float64{source: wantForced})
+		// The alert sums all reasons. One failed watch must not count twice
+		// just because the next attempt also needs backoff.
+		families, err := g.Gather()
+		if err != nil {
+			t.Fatal(err)
+		}
+		var failures float64
+		for _, family := range families {
+			if family.GetName() == "x509_kube_transport_errors_total" {
+				for _, m := range family.Metric {
+					failures += m.GetCounter().GetValue()
+				}
+			}
+		}
+		if failures != wantForced {
+			t.Fatalf("%s: got %.0f transport errors, want %.0f", stage, failures, wantForced)
+		}
 	}
 	check("failed to open", 1, 1)
 	// Advance beyond the jittered backoff and flap threshold on each retry.
@@ -81,7 +98,7 @@ func testWatchResyncMetrics(t *testing.T, resource string) {
 	stream.Error(&metav1.Status{Code: 410, Reason: metav1.StatusReasonExpired})
 	check("expired", 3, 2)
 	stream.Error(&metav1.Status{Code: 500})
-	check("early error also flaps", 3, 3)
+	check("early error backs off", 3, 3)
 	time.Sleep(recovered)
 	check("reopened", 4, 3)
 	stream.Stop()

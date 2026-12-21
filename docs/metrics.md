@@ -557,8 +557,11 @@ three per enabled caBundle kind. The default chart enables neither.
 | `list_failed` | LIST call returned an error (per attempt, including inside the retry/backoff loop). |
 | `watch_start_failed` | `Watch()` call failed to open a stream. |
 | `watch_error_event` | An `Error` event arrived on the watch stream (token expiry, server-side stream termination, etc.). |
-| `watch_flapped` | A Secret or ConfigMap watch closed within `WatchFlapThreshold` (5s) of opening. |
+| `watch_flapped` | A Secret or ConfigMap watch closed within `WatchFlapThreshold` (5s) of opening without an error event. |
 | `namespace_sync_failed` | The namespace informer failed to converge before context cancellation (set only when label-based namespace rules are in use, i.e. the informer is actually started). |
+
+Each failed WATCH counts once. An early error event or a failed start
+still triggers backoff, but only its specific reason increments.
 
 The Helm chart ships a two-band PrometheusRule on this counter:
 `KubeTransportErrors` (warning) fires when the 15-minute increase summed

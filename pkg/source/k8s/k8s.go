@@ -299,8 +299,8 @@ func (s *Source) recordTransportErr(resource, reason string) {
 	s.opts.Recorder.MarkTransportError(s.opts.Name, resource, reason)
 }
 
-// Count forced relists separately from transport errors. An early WATCH
-// error also counts as a flap, but triggers only one relist. The extra
+// Count forced relists separately from transport errors. Each watch
+// failure has one reason, even when it also triggers backoff. The extra
 // metric is optional for callers implementing Recorder.
 func (s *Source) recordWatchResync(resource string) {
 	if recorder, ok := s.opts.Recorder.(interface {
@@ -541,19 +541,18 @@ func (s *Source) runSecretsDirect(ctx context.Context, sink cert.Sink, firstSync
 			close(firstSyncDone)
 		}
 
-		needResync, flap := s.watchSecretLoop(ctx, sink, rv)
+		needResync, backoff := s.watchSecretLoop(ctx, sink, rv)
 		if !needResync {
 			return // ctx cancelled
 		}
-		if flap {
-			// Watch closed (or failed to start) within WatchFlapThreshold:
+		if backoff {
+			// Watch failed to start or closed within WatchFlapThreshold:
 			// avoid the tight LIST→WATCH-close→LIST loop by sleeping for
 			// an exponentially-increasing, jittered backoff before the
 			// next iteration. Tracked separately from listBackoff because
 			// LIST and WATCH have independent failure modes.
 			jittered := time.Duration(float64(watchBackoff) * (0.75 + rand.Float64()*0.5))
-			s.log.Warn("secret watch flapped, backing off before re-list", "wait", jittered)
-			s.recordTransportErr("secrets", cert.ReasonWatchFlapped)
+			s.log.Warn("secret watch failed, backing off before re-list", "wait", jittered)
 			select {
 			case <-ctx.Done():
 				return
@@ -642,12 +641,12 @@ func (s *Source) resyncTimer() (<-chan time.Time, func()) {
 // Returns:
 //
 //   - needResync: true if the caller should re-list, false if ctx was cancelled.
-//   - flap: true when the watch closed because of an error/EOF within
+//   - backoff: true when the watch failed to open or closed within
 //     WatchFlapThreshold of starting. The caller uses this to apply an
 //     extra backoff on top of any LIST retry, so an auth-token-expiry or
 //     network blip that re-establishes a watch only to immediately drop
 //     it doesn't translate into a tight LIST/WATCH loop.
-func (s *Source) watchSecretLoop(ctx context.Context, sink cert.Sink, rv string) (needResync, flap bool) {
+func (s *Source) watchSecretLoop(ctx context.Context, sink cert.Sink, rv string) (needResync, backoff bool) {
 	watcher, err := kubeinformer.OpenWatch(ctx, s.opts.Client.CoreV1().Secrets(s.opts.Namespace).Watch, metav1.ListOptions{
 		LabelSelector:       s.opts.SecretSelector.LabelSelector,
 		FieldSelector:       s.opts.SecretSelector.FieldSelector,
@@ -661,7 +660,7 @@ func (s *Source) watchSecretLoop(ctx context.Context, sink cert.Sink, rv string)
 		s.log.Error("secret watch start failed, triggering resync", "err", err)
 		s.recordTransportErr("secrets", cert.ReasonWatchStartFailed)
 		s.recordWatchResync("secrets")
-		return true, true // failed to even open the stream — treat like a flap
+		return true, true
 	}
 	defer watcher.Stop()
 	// A slow LIST or reconnect must not consume the next WATCH interval.
@@ -698,6 +697,7 @@ func (s *Source) watchSecretLoop(ctx context.Context, sink cert.Sink, rv string)
 			if !ok {
 				flap := time.Since(started) < WatchFlapThreshold
 				if flap {
+					s.recordTransportErr("secrets", cert.ReasonWatchFlapped)
 					s.recordWatchResync("secrets")
 				}
 				s.log.Debug("secret watch channel closed, triggering resync", "flap", flap)
@@ -783,14 +783,13 @@ func (s *Source) runConfigMapsDirect(ctx context.Context, sink cert.Sink, firstS
 			close(firstSyncDone)
 		}
 
-		needResync, flap := s.watchConfigMapLoop(ctx, sink, rv)
+		needResync, backoff := s.watchConfigMapLoop(ctx, sink, rv)
 		if !needResync {
 			return // ctx cancelled
 		}
-		if flap {
+		if backoff {
 			jittered := time.Duration(float64(watchBackoff) * (0.75 + rand.Float64()*0.5))
-			s.log.Warn("configmap watch flapped, backing off before re-list", "wait", jittered)
-			s.recordTransportErr("configmaps", cert.ReasonWatchFlapped)
+			s.log.Warn("configmap watch failed, backing off before re-list", "wait", jittered)
 			select {
 			case <-ctx.Done():
 				return
@@ -855,8 +854,8 @@ func (s *Source) listConfigMapPages(ctx context.Context, sink cert.Sink) (rv str
 }
 
 // watchConfigMapLoop is the WATCH counterpart to watchSecretLoop. See
-// that function's doc-comment for the meaning of needResync and flap.
-func (s *Source) watchConfigMapLoop(ctx context.Context, sink cert.Sink, rv string) (needResync, flap bool) {
+// that function's doc-comment for the meaning of needResync and backoff.
+func (s *Source) watchConfigMapLoop(ctx context.Context, sink cert.Sink, rv string) (needResync, backoff bool) {
 	watcher, err := kubeinformer.OpenWatch(ctx, s.opts.Client.CoreV1().ConfigMaps(s.opts.Namespace).Watch, metav1.ListOptions{
 		LabelSelector:       s.opts.ConfigMapSelector.LabelSelector,
 		FieldSelector:       s.opts.ConfigMapSelector.FieldSelector,
@@ -898,6 +897,7 @@ func (s *Source) watchConfigMapLoop(ctx context.Context, sink cert.Sink, rv stri
 			if !ok {
 				flap := time.Since(started) < WatchFlapThreshold
 				if flap {
+					s.recordTransportErr("configmaps", cert.ReasonWatchFlapped)
 					s.recordWatchResync("configmaps")
 				}
 				s.log.Debug("configmap watch channel closed, triggering resync", "flap", flap)

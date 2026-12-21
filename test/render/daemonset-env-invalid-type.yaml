@@ -1,0 +1,6 @@
+hostPathsExporter:
+  daemonSets:
+    nodes:
+      watchFiles: [/etc/node.pem]
+      env:
+        SITE: west

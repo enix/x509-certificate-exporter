@@ -1,0 +1,36 @@
+fullnameOverride: sample
+secretsExporter:
+  enabled: false
+hostPathsExporter:
+  watchFiles: [/etc/node.pem]
+  env:
+    - name: SITE
+      value: default
+    - name: PATH_HINT
+      value: "$(SITE)/cert"
+    - name: POD
+      valueFrom:
+        fieldRef:
+          fieldPath: metadata.name
+    - name: ID
+      value: static
+  daemonSets:
+    custom:
+      env:
+        - name: ZONE
+          value: initial
+        - name: ID
+          valueFrom:
+            fieldRef:
+              fieldPath: metadata.name
+        - name: POD
+          value: ""
+        - name: SITE
+          value: west
+        - name: ADDRESS
+          value: "$(ZONE)/$(ID)"
+        - name: ZONE
+          value: west-1
+    empty:
+      env: []
+    inherited: {}

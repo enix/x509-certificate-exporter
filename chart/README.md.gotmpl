@@ -348,6 +348,33 @@ relative target that stays within the same mount.
 
 Distribution-specific starter values live in [`docs/examples/`][examples].
 
+### DaemonSet environment variables
+
+The chart reads `hostPathsExporter.env` first and then each DaemonSet's
+`env`. The first occurrence of a name sets its position. The last
+definition replaces the entire entry, so switching between `value` and
+`valueFrom` leaves only the requested field. An empty local list keeps
+all inherited variables.
+
+Kubernetes expands `$(VAR)` references in order. Declare dependencies
+before the first occurrence of the variable that uses them. In this
+example, `PATH_HINT` expands to `west/cert` on the `workers` DaemonSet.
+
+```yaml
+hostPathsExporter:
+  env:
+    - name: SITE
+      value: default
+    - name: PATH_HINT
+      value: "$(SITE)/cert"
+  daemonSets:
+    workers:
+      watchFiles: [/etc/kubernetes/pki/ca.crt]
+      env:
+        - name: SITE
+          value: west
+```
+
 ### Custom Resources for the Prometheus Operator
 
 With [prometheus-operator][po], the chart creates a `ServiceMonitor`

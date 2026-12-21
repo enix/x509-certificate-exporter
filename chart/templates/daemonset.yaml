@@ -3,7 +3,6 @@
 {{- $paths := include "x509-certificate-exporter.watchPaths" (dict "defaults" $.Values.hostPathsExporter "ds" $dsDef "name" $dsName) | fromJson }}
 {{- $extraVolumes := concat (dig "extraVolumes" $.Values.hostPathsExporter.extraVolumes $dsDef) $.Values.extraVolumes }}
 {{- $extraVolumeMounts := concat (dig "extraVolumeMounts" $.Values.hostPathsExporter.extraVolumeMounts $dsDef) $.Values.extraVolumeMounts }}
-{{- $extraEnvs := concat (default (list) $.Values.hostPathsExporter.env) (default (list) $dsDef.env) }}
 {{- $component := dict "app.kubernetes.io/component" (printf "host-%s" $dsName) }}
 ---
 apiVersion: apps/v1
@@ -83,9 +82,9 @@ spec:
         {{- end }}
         image: {{ include "x509-certificate-exporter.image" $ }}
         imagePullPolicy: {{ $.Values.image.pullPolicy }}
-        {{- if $extraEnvs }}
+        {{- with include "x509-certificate-exporter.daemonSetEnv" (dict "defaults" $.Values.hostPathsExporter.env "local" $dsDef.env "name" $dsName) }}
         env:
-        {{- toYaml $extraEnvs | trim | nindent 8 }}
+        {{- . | nindent 8 }}
         {{- end }}
         args:
         - --config=/etc/x509-certificate-exporter/config.yaml

@@ -348,6 +348,33 @@ relative target that stays within the same mount.
 
 Distribution-specific starter values live in [`docs/examples/`][examples].
 
+### DaemonSet environment variables
+
+The chart reads `hostPathsExporter.env` first and then each DaemonSet's
+`env`. The first occurrence of a name sets its position. The last
+definition replaces the entire entry, so switching between `value` and
+`valueFrom` leaves only the requested field. An empty local list keeps
+all inherited variables.
+
+Kubernetes expands `$(VAR)` references in order. Declare dependencies
+before the first occurrence of the variable that uses them. In this
+example, `PATH_HINT` expands to `west/cert` on the `workers` DaemonSet.
+
+```yaml
+hostPathsExporter:
+  env:
+    - name: SITE
+      value: default
+    - name: PATH_HINT
+      value: "$(SITE)/cert"
+  daemonSets:
+    workers:
+      watchFiles: [/etc/kubernetes/pki/ca.crt]
+      env:
+        - name: SITE
+          value: west
+```
+
 ### Custom Resources for the Prometheus Operator
 
 With [prometheus-operator][po], the chart creates a `ServiceMonitor`
@@ -505,7 +532,7 @@ prometheusPodMonitor:
 | secretsExporter.kubeApiRateLimits.queriesPerSecond | int | `5` | Maximum rate of queries sent to the API server (per second) |
 | secretsExporter.kubeApiRateLimits.burstQueries | int | `10` | Burst bucket size for queries sent to the API server |
 | secretsExporter.listPageSize | int | `0` | Page size used by the paginated initial LIST against the Kubernetes API. The exporter processes each page inline and releases it to the GC before fetching the next, so peak memory during sync is roughly proportional to this × average secret size. Default `50` is conservative enough to keep the pod under 100 Mi even on clusters with many large Helm release secrets; raise it for faster sync on smaller objects, lower it on memory-constrained pods. `0` keeps the built-in default. |
-| secretsExporter.env | list | `[]` | Additional environment variables for containers |
+| secretsExporter.env | list | `[]` | Additional environment variables for the Secrets and caBundle exporter container |
 | cabundlesExporter.enabled | bool | `false` | Should the cluster-wide caBundle exporter be active. Watches inline `caBundle` PEM fields of admission resources (and other API discovery resources) cluster-wide and emits one series per (resource, webhook entry). Opt-in because it requires cluster-scoped get+list+watch on the corresponding API groups. |
 | cabundlesExporter.resources | object | `{"apiservice":false,"crdConversion":false,"mutating":true,"validating":true}` | Per-resource opt-in. Each true flag adds the corresponding rule to the ClusterRole and starts the matching informer. Toggle off the resource kinds you don't use to keep the RBAC scope minimal. |
 | cabundlesExporter.resources.mutating | bool | `true` | Watch `MutatingWebhookConfiguration` resources (admissionregistration.k8s.io/v1). |
@@ -542,7 +569,7 @@ prometheusPodMonitor:
 | hostPathsExporter.watchSpecificExtensionDirectories | list | `[]` | List of `{directory: /etc/ssl/certs, extension: crt}` entries to scan one level deep. Specify the extension without a leading dot. |
 | hostPathsExporter.watchFiles | list | `[]` | [SEE README] List of file paths of the host for PEM encoded certificates to be watched and exported as metrics (one level deep) |
 | hostPathsExporter.watchKubeconfFiles | list | `[]` | [SEE README] Host kubeconfig paths to scan for embedded certificates and referenced PEM files. The chart mounts each kubeconfig's parent directory. |
-| hostPathsExporter.env | list | `[]` | Additional environment variables for containers |
+| hostPathsExporter.env | list | `[]` | Environment variables for hostPath exporters. DaemonSets replace inherited entries by name in place, then append new names in local order. Declare dependencies before variables that reference them. |
 | hostPathsExporter.daemonSets | object | `{}` | [SEE README] Map to define one or many DaemonSets running hostPath exporters. Key is used as a name ; value is a map to override all default settings set by `hostPathsExporter.*`. |
 | podListenPort | int | `9793` | TCP port to expose Pods on (whether kube-rbac-proxy is enabled or not) |
 | probeListenPort | int | `0` | TCP port for a separate plain-HTTP server exposing only `/healthz` and `/readyz`, used as the kubelet probe target. `0` disables it; the chart auto-enables `8080` when the main `/metrics` port is auth-gated (`webConfiguration` set or `rbacProxy.enabled`), so kubelet probes can succeed without a TLS / mTLS / Bearer credential. Set explicitly to override the auto-default. This port, `podListenPort` and the proxy upstream port (when enabled) must be distinct. |

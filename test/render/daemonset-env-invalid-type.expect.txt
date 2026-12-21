@@ -1,0 +1,1 @@
+hostPathsExporter.daemonSets.nodes.env must be an array

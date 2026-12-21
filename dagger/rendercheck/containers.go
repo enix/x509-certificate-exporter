@@ -38,6 +38,30 @@ func ValidateHTTPProbes(rendered string) error {
 	})
 }
 
+// ValidateDaemonSetEnv checks order as well as complete replacement of
+// value and valueFrom entries in the daemonset-env fixture.
+func ValidateDaemonSetEnv(rendered string) error {
+	type container struct{ Env []map[string]any }
+	hint := map[string]any{"name": "PATH_HINT", "value": "$(SITE)/cert"}
+	field := map[string]any{"fieldRef": map[string]any{"fieldPath": "metadata.name"}}
+	inherited := container{Env: []map[string]any{
+		{"name": "SITE", "value": "default"}, hint,
+		{"name": "POD", "valueFrom": field},
+		{"name": "ID", "value": "static"},
+	}}
+	return checkContainers(rendered, map[string]container{
+		"sample-custom": {Env: []map[string]any{
+			{"name": "SITE", "value": "west"}, hint,
+			{"name": "POD", "value": ""},
+			{"name": "ID", "valueFrom": field},
+			{"name": "ZONE", "value": "west-1"},
+			{"name": "ADDRESS", "value": "$(ZONE)/$(ID)"},
+		}},
+		"sample-empty":     inherited,
+		"sample-inherited": inherited,
+	})
+}
+
 // Decode only fields under test in single-container workload fixtures.
 // Compare each workload separately so an inherited value cannot mask a
 // missing override on another DaemonSet.

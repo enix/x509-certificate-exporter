@@ -1,0 +1,7 @@
+hostPathsExporter:
+  daemonSets:
+    nodes:
+      watchFiles: [/etc/node.pem]
+      env:
+        - name: 7
+          value: sample

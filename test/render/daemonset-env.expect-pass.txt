@@ -1,0 +1,4 @@
+# ValidateDaemonSetEnv checks the complete ordered lists per workload.
+name: PATH_HINT
+name: ADDRESS
+value: west-1

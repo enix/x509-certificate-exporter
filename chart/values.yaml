@@ -499,7 +499,7 @@ secretsExporter:
   # type: array
   # items: {type: object}
   # @schema
-  # -- Additional environment variables for containers
+  # -- Additional environment variables for the Secrets and caBundle exporter container
   env: []
   # - name: GOMAXPROCS
   #   value: "1"
@@ -728,7 +728,7 @@ hostPathsExporter:
   # type: array
   # items: {type: object}
   # @schema
-  # -- Additional environment variables for containers
+  # -- Environment variables for hostPath exporters. DaemonSets replace inherited entries by name in place, then append new names in local order. Declare dependencies before variables that reference them.
   env: []
   # - name: GOMAXPROCS
   #   value: "1"

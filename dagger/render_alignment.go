@@ -132,6 +132,7 @@ func (m *X509Ce) TestHelmRender(ctx context.Context) (string, error) {
 	}
 	sort.Strings(expectPassFiles)
 	manifestChecks := map[string]func(string) error{
+		"daemonset-env":    rendercheck.ValidateDaemonSetEnv,
 		"http-probes":      rendercheck.ValidateHTTPProbes,
 		"metadata":         rendercheck.ValidateMetadata,
 		"names-as-strings": rendercheck.ValidateStringNames,

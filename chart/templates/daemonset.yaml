@@ -104,19 +104,9 @@ spec:
         - name: config
           mountPath: /etc/x509-certificate-exporter
           readOnly: true
-        {{- range $prefix := $paths.prefixes }}
+        {{- range $prefix := $paths.mountDirs }}
         - name: dir-{{ $prefix | sha1sum }}
-          mountPath: {{ printf "/mnt/watch/dir-%s/%s" ($prefix | sha1sum) $prefix | clean | quote }}
-          readOnly: true
-        {{- end }}
-        {{- range $paths.watchFiles }}
-        - name: file-{{ . | sha1sum }}
-          mountPath: {{ printf "/mnt/watch/file-%s/%s" (. | sha1sum) (. | dir) | clean | quote }}
-          readOnly: true
-        {{- end }}
-        {{- range $paths.watchKubeconfFiles }}
-        - name: kube-{{ . | sha1sum }}
-          mountPath: {{ printf "/mnt/watch/kube-%s/%s" (. | sha1sum) (. | dir) | clean | quote }}
+          mountPath: {{ include "x509-certificate-exporter.watchMountPath" $prefix | quote }}
           readOnly: true
         {{- end }}
         {{- if or $.Values.webConfiguration $.Values.webConfigurationExistingSecret }}
@@ -180,26 +170,10 @@ spec:
       {{- if hasKey $dsDef "hostPathVolumeType" }}
         {{- $hostPathType = $dsDef.hostPathVolumeType }}
       {{- end }}
-      {{- range $prefix := $paths.prefixes }}
+      {{- range $prefix := $paths.mountDirs }}
       - name: dir-{{ $prefix | sha1sum }}
         hostPath:
           path: {{ $prefix | quote }}
-          {{- if $hostPathType }}
-          type: {{ $hostPathType | quote }}
-          {{- end }}
-      {{- end }}
-      {{- range $paths.watchFiles }}
-      - name: file-{{ . | sha1sum }}
-        hostPath:
-          path: {{ . | dir | quote }}
-          {{- if $hostPathType }}
-          type: {{ $hostPathType | quote }}
-          {{- end }}
-      {{- end }}
-      {{- range $paths.watchKubeconfFiles }}
-      - name: kube-{{ . | sha1sum }}
-        hostPath:
-          path: {{ . | dir | quote }}
           {{- if $hostPathType }}
           type: {{ $hostPathType | quote }}
           {{- end }}

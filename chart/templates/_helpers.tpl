@@ -350,21 +350,26 @@ recursive pattern under a concrete directory.
 {{- end -}}
 {{- end -}}
 
-{{/* A host directory is a literal mount. Quote it only in file patterns,
-     before appending the filename glob. Mappings use the raw directory. */}}
-{{- define "x509-certificate-exporter.literalDirectory" -}}
-{{- . | replace "[" "[[]" | replace "*" "[*]" | replace "?" "[?]" -}}
+{{/* Keep the three components removed by metrics.trimPathComponents. */}}
+{{- define "x509-certificate-exporter.watchMountPath" -}}
+{{- printf "/mnt/watch/dir-%s/%s" (. | sha1sum) . | clean -}}
+{{- end -}}
+
+{{/* Quote literal directories only in file patterns, before appending
+     the filename glob. Mappings and kubeconfigs use the raw mount. */}}
+{{- define "x509-certificate-exporter.filePatternBase" -}}
+{{- include "x509-certificate-exporter.watchMountPath" . | replace "[" "[[]" | replace "*" "[*]" | replace "?" "[?]" -}}
 {{- end -}}
 
 {{/*
-Resolve each DaemonSet's inherited watches once per template. Directory
-patterns share mounts by static prefix but keep their separate scan rules.
-Literal files share a mount only when their cleaned paths coincide.
+Share one mount per exact directory within a DaemonSet. Keep separate
+mapping lists so sharing a Pod never extends another source's scope.
 */}}
 {{- define "x509-certificate-exporter.watchPaths" -}}
-{{- $prefixes := list -}}
+{{- $fileDirs := list -}}
+{{- $kubeDirs := list -}}
 {{- range $entry := dig "watchDirectories" .defaults.watchDirectories .ds -}}
-  {{- $prefixes = append $prefixes (include "x509-certificate-exporter.watchDirStaticPrefix" $entry) -}}
+  {{- $fileDirs = append $fileDirs (include "x509-certificate-exporter.watchDirStaticPrefix" $entry) -}}
 {{- end -}}
 {{- range $entry := dig "watchSpecificExtensionDirectories" .defaults.watchSpecificExtensionDirectories .ds -}}
   {{- if not (and (kindIs "map" $entry) (kindIs "string" $entry.directory) (kindIs "string" $entry.extension) $entry.extension) -}}
@@ -376,23 +381,32 @@ Literal files share a mount only when their cleaned paths coincide.
   {{- if contains "/" $entry.extension -}}
     {{- fail (printf "invalid watchSpecificExtensionDirectories extension %q: cannot contain a slash" $entry.extension) -}}
   {{- end -}}
-  {{- $prefixes = append $prefixes ($entry.directory | clean) -}}
+  {{- $fileDirs = append $fileDirs ($entry.directory | clean) -}}
 {{- end -}}
-{{- $paths := dict "prefixes" ($prefixes | uniq) -}}
+{{- $paths := dict -}}
 {{- range $key := list "watchFiles" "watchKubeconfFiles" -}}
   {{- $files := list -}}
   {{- range $file := dig $key (index $.defaults $key) $.ds -}}
     {{- if not (and (kindIs "string" $file) (isAbs $file)) -}}
       {{- fail (printf "invalid %s entry %q: expected an absolute host path" $key $file) -}}
     {{- end -}}
-    {{- if eq (clean $file) "/" -}}
+    {{- $cleaned := clean $file -}}
+    {{- if eq $cleaned "/" -}}
       {{- fail (printf "invalid %s entry %q: expected a file, got the root directory" $key $file) -}}
     {{- end -}}
-    {{- $files = append $files (clean $file) -}}
+    {{- $files = append $files $cleaned -}}
+    {{- if eq $key "watchFiles" -}}
+      {{- $fileDirs = append $fileDirs (dir $cleaned) -}}
+    {{- else -}}
+      {{- $kubeDirs = append $kubeDirs (dir $cleaned) -}}
+    {{- end -}}
   {{- end -}}
   {{- $_ := set $paths $key ($files | uniq) -}}
 {{- end -}}
-{{- if not (or $paths.prefixes $paths.watchFiles $paths.watchKubeconfFiles) -}}
+{{- $_ := set $paths "fileDirs" ($fileDirs | uniq) -}}
+{{- $_ := set $paths "kubeDirs" ($kubeDirs | uniq) -}}
+{{- $_ := set $paths "mountDirs" (concat $paths.fileDirs $paths.kubeDirs | uniq) -}}
+{{- if not $paths.mountDirs -}}
   {{- fail (printf "hostPathsExporter.daemonSets.%s requires at least one watched path after applying overrides" .name) -}}
 {{- end -}}
 {{- $paths | toJson -}}

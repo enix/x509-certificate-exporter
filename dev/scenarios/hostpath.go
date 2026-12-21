@@ -229,6 +229,6 @@ func buildHostPath() {
 // applied to host-path file sources: the in-pod /mnt/watch/<kind>-<sha1>
 // prefix is stripped (3 path components), and the registry's trimPath helper
 // re-prepends the leading slash. So a hostPath of `/var/lib/x509ce-e2e/...`
-// — mounted in-pod at `/mnt/watch/file-<sha1>/var/lib/x509ce-e2e/...` —
+// — mounted in-pod at `/mnt/watch/dir-<sha1>/var/lib/x509ce-e2e/...` —
 // surfaces in metrics as exactly `/var/lib/x509ce-e2e/...`.
 func trimLabel(absPath string) string { return absPath }

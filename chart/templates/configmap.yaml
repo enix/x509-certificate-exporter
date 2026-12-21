@@ -190,7 +190,7 @@ data:
         skipUnchanged: true
 
     sources:
-      {{- if or $paths.prefixes $paths.watchFiles }}
+      {{- if $paths.fileDirs }}
       - kind: file
         name: host-paths-{{ $dsName }}
         followSymlinks: {{ not (dig "skipSymlinks" $root.Values.hostPathsExporter.skipSymlinks $dsDef) }}
@@ -198,7 +198,7 @@ data:
           {{- range $entry := dig "watchDirectories" $root.Values.hostPathsExporter.watchDirectories $dsDef }}
           {{- $cleaned := $entry | clean }}
           {{- $prefix := include "x509-certificate-exporter.watchDirStaticPrefix" $entry }}
-          {{- $mountBase := printf "/mnt/watch/dir-%s/%s" ($prefix | sha1sum) $prefix | clean }}
+          {{- $mountBase := include "x509-certificate-exporter.watchMountPath" $prefix }}
           {{- if eq $prefix $cleaned }}
           - {{ printf "%s/*" $mountBase | quote }}
           {{- else }}
@@ -206,11 +206,10 @@ data:
           {{- end }}
           {{- end }}
           {{- range dig "watchSpecificExtensionDirectories" $root.Values.hostPathsExporter.watchSpecificExtensionDirectories $dsDef }}
-          {{- $dir := .directory | clean }}
-          - {{ printf "/mnt/watch/dir-%s/%s/*.%s" ($dir | sha1sum) (include "x509-certificate-exporter.literalDirectory" $dir) .extension | clean | quote }}
+          - {{ printf "%s/*.%s" (include "x509-certificate-exporter.filePatternBase" (clean .directory)) .extension | quote }}
           {{- end }}
           {{- range $paths.watchFiles }}
-          - {{ printf "/mnt/watch/file-%s%s/%s" (. | sha1sum) (include "x509-certificate-exporter.literalDirectory" (dir .)) (base .) | clean | quote }}
+          - {{ printf "%s/%s" (include "x509-certificate-exporter.filePatternBase" (dir .)) (base .) | quote }}
           {{- end }}
         # Map host-namespace path prefixes (where symlink targets are
         # recorded) to the paths the exporter actually sees inside the pod.
@@ -218,13 +217,9 @@ data:
         # list also confines symlink resolution to these scopes — anything
         # that escapes raises x509_source_errors_total{reason="out_of_scope_symlink"}.
         pathMappings:
-          {{- range $prefix := $paths.prefixes }}
+          {{- range $prefix := $paths.fileDirs }}
           - from: {{ $prefix | quote }}
-            to: {{ printf "/mnt/watch/dir-%s/%s" ($prefix | sha1sum) $prefix | clean | quote }}
-          {{- end }}
-          {{- range $paths.watchFiles }}
-          - from: {{ . | dir | quote }}
-            to: {{ printf "/mnt/watch/file-%s%s" (. | sha1sum) (. | dir) | clean | quote }}
+            to: {{ include "x509-certificate-exporter.watchMountPath" $prefix | quote }}
           {{- end }}
         formats: [pem]
       {{- end }}
@@ -233,12 +228,12 @@ data:
         name: host-kubeconfigs-{{ $dsName }}
         paths:
           {{- range $paths.watchKubeconfFiles }}
-          - {{ printf "/mnt/watch/kube-%s%s" (. | sha1sum) . | clean | quote }}
+          - {{ printf "%s/%s" (include "x509-certificate-exporter.watchMountPath" (dir .)) (base .) | quote }}
           {{- end }}
         pathMappings:
-          {{- range $paths.watchKubeconfFiles }}
-          - from: {{ . | dir | quote }}
-            to: {{ printf "/mnt/watch/kube-%s%s" (. | sha1sum) (. | dir) | clean | quote }}
+          {{- range $prefix := $paths.kubeDirs }}
+          - from: {{ $prefix | quote }}
+            to: {{ include "x509-certificate-exporter.watchMountPath" $prefix | quote }}
           {{- end }}
       {{- end }}
 {{- end }}

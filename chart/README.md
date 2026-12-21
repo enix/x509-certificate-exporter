@@ -324,6 +324,19 @@ such as `/etc/pki/ca.pem` and `/etc/pki/./ca.pem` produce a single
 mount and scan. Quote paths containing YAML punctuation in your values
 file, for example `"/etc/site: west/client #2.conf"`.
 
+Each DaemonSet mounts a given host directory once, read-only. For example,
+`/etc/kubernetes/admin.conf` and `/etc/kubernetes/scheduler.conf` share
+one mount. A watch on `/etc/kubernetes/pki` keeps a separate mount.
+Files and kubeconfigs can share the same directory while retaining
+their own scan paths and path mappings.
+
+**Upgrade note.** The internal paths `/mnt/watch/file-…` and
+`/mnt/watch/kube-…` now use `/mnt/watch/dir-…` with a hash of the
+directory. Update any custom references to the old volume names or
+mount paths. The `filepath` label still shows the host path. A series
+with a `discriminator` can get a new value at rollout because its hash
+includes the full internal path.
+
 Overlapping file rules in the same DaemonSet collect each host path once
 per scan. Two different filenames containing the same certificate still
 produce separate observations. In patterns, `?` and character classes each

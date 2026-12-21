@@ -52,16 +52,8 @@ spec:
   - 'hostPath'
   - 'secret'
   allowedHostPaths:
-  {{- range $prefix := $paths.prefixes }}
+  {{- range $prefix := $paths.mountDirs }}
   - pathPrefix: {{ $prefix | quote }}
-    readOnly: true
-  {{- end }}
-  {{- range $paths.watchFiles }}
-  - pathPrefix: {{ . | dir | quote }}
-    readOnly: true
-  {{- end }}
-  {{- range $paths.watchKubeconfFiles }}
-  - pathPrefix: {{ . | dir | quote }}
     readOnly: true
   {{- end }}
   hostNetwork: false

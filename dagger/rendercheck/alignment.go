@@ -139,6 +139,13 @@ func ValidateMountAlignment(rendered string) (string, error) {
 	if err != nil {
 		return "", err
 	}
+	byHost := make(map[string]string)
+	for mount, host := range mounts {
+		if previous, ok := byHost[host]; ok {
+			return "", fmt.Errorf("%s: host directory %q mounted twice at %q and %q", name, host, previous, mount)
+		}
+		byHost[host] = mount
+	}
 	var cfg struct {
 		Sources []struct {
 			Kind         string
@@ -160,7 +167,10 @@ func ValidateMountAlignment(rendered string) (string, error) {
 		"/etc/ssl/certs/*.pem":               "file",
 		"/var/lib/kubelet/pods/*.cer":        "file",
 		"/etc/kubernetes/admin-cert.pem":     "file",
+		"/etc/kubernetes/worker.crt":         "file",
+		"/etc/kubernetes/pki/ca.crt":         "file",
 		"/etc/kubernetes/admin.conf":         "kubeconfig",
+		"/etc/kubernetes/scheduler.conf":     "kubeconfig",
 		"/etc/pki #1/cert: node.pem":         "file",
 		"/etc/site: west/client #2.conf":     "kubeconfig",
 	}

@@ -1,5 +1,5 @@
-// Package kubeinformer observes the LIST and WATCH calls that feed
-// namespace and CA bundle informers.
+// Package kubeinformer bounds Kubernetes requests and observes the
+// LIST and WATCH calls that feed namespace and CA bundle informers.
 package kubeinformer
 
 import (
@@ -15,6 +15,10 @@ import (
 
 	"github.com/enix/x509-certificate-exporter/v4/pkg/cert"
 )
+
+// RequestTimeout applies to one LIST page or establishing a WATCH.
+// A healthy stream can run for much longer.
+const RequestTimeout = 30 * time.Second
 
 // Client is the subset shared by the generated typed resource clients.
 type Client[L runtime.Object] interface {
@@ -47,7 +51,9 @@ func New[L runtime.Object](clientset any, resource Client[L], obj runtime.Object
 	lw := &cache.ListWatch{
 		ListWithContextFunc: func(ctx context.Context, opts metav1.ListOptions) (runtime.Object, error) {
 			opts.LabelSelector, opts.FieldSelector = o.LabelSelector, o.FieldSelector
-			list, err := resource.List(ctx, opts)
+			listCtx, cancel := context.WithTimeout(ctx, RequestTimeout)
+			defer cancel()
+			list, err := resource.List(listCtx, opts)
 			if err != nil {
 				o.record(ctx, cert.ReasonListFailed)
 			}
@@ -55,7 +61,7 @@ func New[L runtime.Object](clientset any, resource Client[L], obj runtime.Object
 		},
 		WatchFuncWithContext: func(ctx context.Context, opts metav1.ListOptions) (watch.Interface, error) {
 			opts.LabelSelector, opts.FieldSelector = o.LabelSelector, o.FieldSelector
-			w, err := resource.Watch(ctx, opts)
+			w, err := OpenWatch(ctx, resource.Watch, opts)
 			if err != nil {
 				o.record(ctx, cert.ReasonWatchStartFailed)
 				return nil, err
@@ -81,6 +87,31 @@ type trackedWatch struct {
 
 func (w *trackedWatch) ResultChan() <-chan watch.Event { return w.events }
 func (w *trackedWatch) Stop()                          { w.stop() }
+
+// OpenWatch cancels an attempt if the API never responds. The request
+// context owns the stream too, so disarm the timer as soon as Watch
+// returns and keep the context alive until the caller stops the watch.
+func OpenWatch(ctx context.Context, open func(context.Context, metav1.ListOptions) (watch.Interface, error), opts metav1.ListOptions) (watch.Interface, error) {
+	streamCtx, cancel := context.WithCancel(ctx)
+	timer := time.AfterFunc(RequestTimeout, cancel)
+	w, err := open(streamCtx, opts)
+	if !timer.Stop() {
+		// The timer may have raced with a successful response.
+		cancel()
+		if w != nil {
+			w.Stop()
+		}
+		return nil, context.DeadlineExceeded
+	}
+	if err != nil {
+		cancel()
+		return nil, err
+	}
+	return &trackedWatch{events: w.ResultChan(), stop: sync.OnceFunc(func() {
+		cancel()
+		w.Stop()
+	})}, nil
+}
 
 // The reflector stops the old watch before opening its replacement.
 // A streaming LIST reuses its watch after the initial-events-end bookmark.

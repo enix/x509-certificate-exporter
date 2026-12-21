@@ -92,12 +92,9 @@ const (
 	// stay stale for minutes after the cluster is healthy again. Stays
 	// generous enough to not hammer a sustained outage.
 	MaxBackoff = 1 * time.Minute
-	// ListRequestTimeout bounds a single LIST call. The k8s client
-	// applies no per-request deadline of its own, so a hung apiserver
-	// would otherwise pin the source goroutine indefinitely. WATCH calls
-	// don't need this guard — the apiserver enforces a ~5–10 min max
-	// stream lifetime on its side.
-	ListRequestTimeout = 30 * time.Second
+	// ListRequestTimeout bounds each LIST page and reference lookup.
+	// Opening a WATCH uses the same limit, independent of stream lifetime.
+	ListRequestTimeout = kubeinformer.RequestTimeout
 	// WatchFlapThreshold classifies a WATCH that closes within this
 	// duration as a flap. Such closes trigger a separate backoff on top
 	// of the LIST retry logic so that an auth-token-expiry or transient
@@ -651,7 +648,7 @@ func (s *Source) resyncTimer() (<-chan time.Time, func()) {
 //     network blip that re-establishes a watch only to immediately drop
 //     it doesn't translate into a tight LIST/WATCH loop.
 func (s *Source) watchSecretLoop(ctx context.Context, sink cert.Sink, rv string) (needResync, flap bool) {
-	watcher, err := s.opts.Client.CoreV1().Secrets(s.opts.Namespace).Watch(ctx, metav1.ListOptions{
+	watcher, err := kubeinformer.OpenWatch(ctx, s.opts.Client.CoreV1().Secrets(s.opts.Namespace).Watch, metav1.ListOptions{
 		LabelSelector:       s.opts.SecretSelector.LabelSelector,
 		FieldSelector:       s.opts.SecretSelector.FieldSelector,
 		ResourceVersion:     rv,
@@ -860,7 +857,7 @@ func (s *Source) listConfigMapPages(ctx context.Context, sink cert.Sink) (rv str
 // watchConfigMapLoop is the WATCH counterpart to watchSecretLoop. See
 // that function's doc-comment for the meaning of needResync and flap.
 func (s *Source) watchConfigMapLoop(ctx context.Context, sink cert.Sink, rv string) (needResync, flap bool) {
-	watcher, err := s.opts.Client.CoreV1().ConfigMaps(s.opts.Namespace).Watch(ctx, metav1.ListOptions{
+	watcher, err := kubeinformer.OpenWatch(ctx, s.opts.Client.CoreV1().ConfigMaps(s.opts.Namespace).Watch, metav1.ListOptions{
 		LabelSelector:       s.opts.ConfigMapSelector.LabelSelector,
 		FieldSelector:       s.opts.ConfigMapSelector.FieldSelector,
 		ResourceVersion:     rv,

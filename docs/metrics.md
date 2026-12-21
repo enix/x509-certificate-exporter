@@ -531,6 +531,11 @@ errors reported by the namespace and CA bundle informers. Use
 recovered. A normal stream closure can trigger a reconnect without
 incrementing the counter.
 
+Each LIST page and each attempt to open a WATCH has a 30-second
+timeout. A timeout counts as `list_failed` or `watch_start_failed` and
+the source retries. Once the stream opens, this deadline no longer
+applies. Disabling scheduled re-lists does not disable these retries.
+
 - **Type**: counter
 - **Labels**: `source_name`, `resource`, `reason`
 - **Emitted for `kubernetes` and `cabundle` sources.**

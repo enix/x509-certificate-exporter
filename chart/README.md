@@ -317,7 +317,10 @@ The shipped alerts:
 | `CertificateNotYetValid` | `(x509_cert_not_before - time()) > 0` (requires `exposeNotBeforeMetric`) | warning |
 | `CertificateCollision` | `increase(x509_cert_collision_dropped_total[1h]) > 0` (only fires under `Collision=Never`) | warning |
 | `CRLNeedsRefresh` | nextUpdate within `crlWarningDaysLeft` and not yet stale | warning |
-| `CRLStale` | `x509_crl_stale > 0` | critical |
+| `CRLStale` | `x509_crl_next_update < time()` | critical |
+
+Both CRL alerts compare `x509_crl_next_update` with the Prometheus
+evaluation time. They also work with `exposeExpiredMetric=false`.
 
 `CertificateRenewal`, `CertificateExpiration`, `CRLNeedsRefresh` and
 `CRLStale` are always created — they are the exporter's core value.
@@ -399,7 +402,7 @@ prometheusPodMonitor:
 | exposePerCertificateErrorMetrics | bool | `false` | Enable additional metrics to report per-certificate errors ; helps with identifying the origin of read errors without having to look at exporter logs, at the expense of additional storage on Prometheus |
 | exposeRelativeMetrics | bool | `false` | Enable additional metrics with relative durations instead of absolute timestamps ; not recommended with Prometheus |
 | exposeNotBeforeMetric | bool | `false` | Expose `x509_cert_not_before` (Unix timestamp of the certificate's NotBefore). Off by default — most users only alert on expiry; enable if you specifically need to detect "issued in the future" misconfigurations or clock skew. |
-| exposeExpiredMetric | bool | `true` | Expose `x509_cert_expired` (1 if the certificate is expired, 0 otherwise). On by default ; turn off to halve the per-cert series count if you only alert on `x509_cert_not_after - time()`. |
+| exposeExpiredMetric | bool | `true` | Expose the `x509_cert_expired` and `x509_crl_stale` gauges. The built-in expiry and CRL alerts use timestamps and still work with these gauges disabled. |
 | exposeDiagnosticMetrics | bool | `false` | Expose self-introspection metrics for debugging the exporter itself (`x509_parse_duration_seconds`, `x509_kube_request_duration_seconds`, `x509_kube_informer_scope`, `x509_informer_queue_depth`). Off by default ; enable when you actually need to look inside. |
 | metricLabelsFilterList | list | `nil` | Select subject and issuer fields on certificate and CRL metrics. Use full labels such as `subject_CN` and `issuer_O`, or a bare field such as `CN` to select it for both. Null or an empty list keeps all fields. A list containing only location labels omits all subject and issuer fields. Identity and location labels remain available. Filtering can affect collision handling and the issuer panels in Grafana. |
 | grafana.createDashboard | bool | `false` | Should the Grafana dashboard be deployed as a ConfigMap (requires Grafana sidecar) |
@@ -544,7 +547,7 @@ prometheusPodMonitor:
 | prometheusRules.certificateCollisionSeverity | string | `"warning"` | Severity for the CertificateCollision alerting rule |
 | prometheusRules.crlWarningDaysLeft | int | `7` | Raise a warning alert when fewer than this many days are left before a CRL reaches its nextUpdate. CRLs are typically refreshed daily to weekly; 7 days gives a comfortable margin for a publisher running on a weekly cadence. |
 | prometheusRules.crlNeedsRefreshSeverity | string | `"warning"` | Severity for the CRLNeedsRefresh alerting rule |
-| prometheusRules.crlStaleSeverity | string | `"critical"` | Severity for the CRLStale alerting rule (fires once `x509_crl_stale > 0`, i.e. the CRL's nextUpdate is in the past) |
+| prometheusRules.crlStaleSeverity | string | `"critical"` | Severity for the CRLStale alerting rule (the CRL's nextUpdate is in the past) |
 | prometheusRules.disableBuiltinAlertGroup | bool | `false` | Skip all built-in alerts when using extraAlertGroups |
 | prometheusRules.extraAlertGroups | list | `[]` | Additional alert groups for custom configuration (example in `values.yaml`) |
 | prometheusRules.alertExprOverrides | object | `{}` | Map of alertName -> Prometheus expression that replaces the default `expr:` of the built-in rule with the same name. Useful for adding label filters in multi-cluster setups (`max by (cluster, …) (x509_cert_not_after - time()) < …`), swapping in aggregation functions, or anything else that doesn't fit through the existing knobs. |

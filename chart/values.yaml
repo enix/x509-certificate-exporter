@@ -125,7 +125,7 @@ exposeRelativeMetrics: false
 # -- Expose `x509_cert_not_before` (Unix timestamp of the certificate's NotBefore). Off by default — most users only alert on expiry; enable if you specifically need to detect "issued in the future" misconfigurations or clock skew.
 exposeNotBeforeMetric: false
 
-# -- Expose `x509_cert_expired` (1 if the certificate is expired, 0 otherwise). On by default ; turn off to halve the per-cert series count if you only alert on `x509_cert_not_after - time()`.
+# -- Expose the `x509_cert_expired` and `x509_crl_stale` gauges. The built-in expiry and CRL alerts use timestamps and still work with these gauges disabled.
 exposeExpiredMetric: true
 
 # -- Expose self-introspection metrics for debugging the exporter itself (`x509_parse_duration_seconds`, `x509_kube_request_duration_seconds`, `x509_kube_informer_scope`, `x509_informer_queue_depth`). Off by default ; enable when you actually need to look inside.
@@ -1045,7 +1045,7 @@ prometheusRules:
   # @schema
   # enum: [info, warning, critical]
   # @schema
-  # -- Severity for the CRLStale alerting rule (fires once `x509_crl_stale > 0`, i.e. the CRL's nextUpdate is in the past)
+  # -- Severity for the CRLStale alerting rule (the CRL's nextUpdate is in the past)
   crlStaleSeverity: critical
 
   # -- Skip all built-in alerts when using extraAlertGroups

@@ -201,7 +201,7 @@ spec:
     # being watched (the underlying `x509_crl_*` series simply don't
     # exist), so there's no benefit to a toggle.
     - alert: '{{ printf "%s %s" $rulePrefix "CRLNeedsRefresh" | trim }}'
-      expr: {{ default (printf "(x509_crl_next_update - time()) < (%v * 86400) and x509_crl_stale == 0" .Values.prometheusRules.crlWarningDaysLeft) (get $exprOverrides "CRLNeedsRefresh") | quote }}
+      expr: {{ default (printf "(x509_crl_next_update - time()) < (%v * 86400) and x509_crl_next_update >= time()" .Values.prometheusRules.crlWarningDaysLeft) (get $exprOverrides "CRLNeedsRefresh") | quote }}
       for: {{ default "15m" (get $forOverrides "CRLNeedsRefresh") }}
       labels:
         severity: {{ .Values.prometheusRules.crlNeedsRefreshSeverity }}
@@ -211,7 +211,7 @@ spec:
         description: CRL issued by `{{ "{{" }} $labels.issuer_CN {{ "}}" }}` reaches its nextUpdate in {{`{{`}} humanizeDuration $value {{`}}`}} {{ $loc }}
         {{- $extraAnnotations | nindent 0 }}
     - alert: '{{ printf "%s %s" $rulePrefix "CRLStale" | trim }}'
-      expr: {{ default "x509_crl_stale > 0" (get $exprOverrides "CRLStale") | quote }}
+      expr: {{ default "x509_crl_next_update < time()" (get $exprOverrides "CRLStale") | quote }}
       for: {{ default "15m" (get $forOverrides "CRLStale") }}
       labels:
         severity: {{ .Values.prometheusRules.crlStaleSeverity }}

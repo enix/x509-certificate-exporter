@@ -47,3 +47,46 @@ tests:
       - expr: 'ALERTS{alertname="SourceDown",alertstate="firing"}'
         eval_time: 8m
         exp_samples: []
+  - name: CRL alerts work without the optional stale gauge
+    interval: 1m
+    input_series:
+      # nextUpdate is at minute 15. At minute 32, publish a new CRL
+      # with exactly seven days remaining (32 * 60 + 7 * 86400).
+      - series: 'x509_crl_next_update{issuer_CN="test-ca"}'
+        values: '900+0x31 606720 606720'
+    promql_expr_test:
+      - expr: 'ALERTS{alertname=~"CRLNeedsRefresh|CRLStale"}'
+        eval_time: 14m
+        exp_samples:
+          - labels: 'ALERTS{alertname="CRLNeedsRefresh",alertstate="pending",issuer_CN="test-ca",severity="warning"}'
+            value: 1
+      # At nextUpdate the warning has held for 15 minutes. A CRL
+      # becomes stale only once the deadline is in the past.
+      - expr: 'ALERTS{alertname=~"CRLNeedsRefresh|CRLStale"}'
+        eval_time: 15m
+        exp_samples:
+          - labels: 'ALERTS{alertname="CRLNeedsRefresh",alertstate="firing",issuer_CN="test-ca",severity="warning"}'
+            value: 1
+      - expr: 'ALERTS{alertname=~"CRLNeedsRefresh|CRLStale"}'
+        eval_time: 16m
+        exp_samples:
+          - labels: 'ALERTS{alertname="CRLStale",alertstate="pending",issuer_CN="test-ca",severity="critical"}'
+            value: 1
+      - expr: 'ALERTS{alertname=~"CRLNeedsRefresh|CRLStale"}'
+        eval_time: 30m
+        exp_samples:
+          - labels: 'ALERTS{alertname="CRLStale",alertstate="pending",issuer_CN="test-ca",severity="critical"}'
+            value: 1
+      - expr: 'ALERTS{alertname=~"CRLNeedsRefresh|CRLStale"}'
+        eval_time: 31m
+        exp_samples:
+          - labels: 'ALERTS{alertname="CRLStale",alertstate="firing",issuer_CN="test-ca",severity="critical"}'
+            value: 1
+      - expr: 'ALERTS{alertname=~"CRLNeedsRefresh|CRLStale"}'
+        eval_time: 32m
+        exp_samples: []
+      - expr: 'ALERTS{alertname=~"CRLNeedsRefresh|CRLStale"}'
+        eval_time: 33m
+        exp_samples:
+          - labels: 'ALERTS{alertname="CRLNeedsRefresh",alertstate="pending",issuer_CN="test-ca",severity="warning"}'
+            value: 1

@@ -317,7 +317,10 @@ The shipped alerts:
 | `CertificateNotYetValid` | `(x509_cert_not_before - time()) > 0` (requires `exposeNotBeforeMetric`) | warning |
 | `CertificateCollision` | `increase(x509_cert_collision_dropped_total[1h]) > 0` (only fires under `Collision=Never`) | warning |
 | `CRLNeedsRefresh` | nextUpdate within `crlWarningDaysLeft` and not yet stale | warning |
-| `CRLStale` | `x509_crl_stale > 0` | critical |
+| `CRLStale` | `x509_crl_next_update < time()` | critical |
+
+Both CRL alerts compare `x509_crl_next_update` with the Prometheus
+evaluation time. They also work with `exposeExpiredMetric=false`.
 
 `CertificateRenewal`, `CertificateExpiration`, `CRLNeedsRefresh` and
 `CRLStale` are always created — they are the exporter's core value.

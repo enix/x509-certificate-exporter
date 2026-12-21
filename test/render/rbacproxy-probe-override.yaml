@@ -6,5 +6,10 @@ probeListenPort: 8081
 secretsExporter:
   readinessProbe:
     periodSeconds: 11
+    # The proxy uses its own TCP check, and the exporter uses /healthz.
+    httpGet:
+      path: /readyz
+      port: metrics
+      scheme: HTTPS
   livenessProbe:
     periodSeconds: 13

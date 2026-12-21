@@ -176,6 +176,40 @@ annotations. If `grafana.sidecarLabel` explicitly names an identity
 label, the dashboard ConfigMap uses `grafana.sidecarLabelValue` for it.
 Custom extras cannot change selectors or suppress a configuration rollout.
 
+### Pod probes
+
+The exporter uses HTTP `/healthz` for liveness and readiness by default.
+This keeps a slow initial collection visible to Prometheus. To wait for
+the first sync before marking a Pod ready, set `readinessProbe.httpGet.path`
+to `/readyz`. Later source failures are reported by `x509_source_up`.
+
+Without the RBAC proxy, set `httpGet` fields under `secretsExporter`
+or `hostPathsExporter` probes. Each DaemonSet inherits the hostPath
+settings and can override individual fields. For example, to change
+readiness for one DaemonSet while keeping the default probe port, use
+
+```yaml
+hostPathsExporter:
+  daemonSets:
+    nodes:
+      watchFiles: [/etc/kubernetes/pki/ca.crt]
+      readinessProbe:
+        httpGet:
+          path: /readyz
+```
+
+The default port is `metrics` unless a separate `probe` listener is
+enabled. That listener always uses plain HTTP, including when
+`webConfiguration` enables HTTPS on `metrics`. To switch a DaemonSet
+from an inherited HTTPS target back to the default HTTP listener,
+reset both `httpGet.port` and `httpGet.scheme` to `null`.
+
+With `rbacProxy.enabled=true`, the exporter always checks HTTP
+`/healthz` on `probe` and the proxy checks TCP on `metrics`. Both
+use the configured timings and ignore custom `httpGet` fields.
+The chart rejects `exec`, `grpc` and `tcpSocket` in exporter probes
+because Kubernetes accepts only one handler per probe.
+
 ### Watching Secrets
 
 The default install runs a single Deployment watching

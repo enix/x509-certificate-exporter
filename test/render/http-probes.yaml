@@ -1,0 +1,32 @@
+fullnameOverride: sample
+webConfigurationExistingSecret: custom
+secretsExporter:
+  readinessProbe:
+    httpGet:
+      path: /readyz
+      port: metrics
+      scheme: HTTPS
+  livenessProbe: null
+hostPathsExporter:
+  watchFiles: [/etc/node.pem]
+  readinessProbe:
+    httpGet:
+      path: /healthz
+      port: 9793
+      scheme: HTTPS
+      httpHeaders:
+        - name: X-Release
+          value: '{{ .Release.Name }}'
+  daemonSets:
+    custom:
+      readinessProbe:
+        initialDelaySeconds: 0
+        httpGet:
+          path: /readyz
+          port: null
+          scheme: null
+      livenessProbe:
+        tcpSocket: null
+        httpGet:
+          path: /custom-live
+    inherited: {}

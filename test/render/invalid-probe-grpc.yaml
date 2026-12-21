@@ -1,0 +1,11 @@
+rbacProxy:
+  enabled: true
+  tls:
+    existingSecretName: serving-cert
+hostPathsExporter:
+  livenessProbe:
+    grpc:
+      port: 50051
+  daemonSets:
+    nodes:
+      watchFiles: [/etc/node.pem]

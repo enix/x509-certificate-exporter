@@ -176,6 +176,40 @@ annotations. If `grafana.sidecarLabel` explicitly names an identity
 label, the dashboard ConfigMap uses `grafana.sidecarLabelValue` for it.
 Custom extras cannot change selectors or suppress a configuration rollout.
 
+### Pod probes
+
+The exporter uses HTTP `/healthz` for liveness and readiness by default.
+This keeps a slow initial collection visible to Prometheus. To wait for
+the first sync before marking a Pod ready, set `readinessProbe.httpGet.path`
+to `/readyz`. Later source failures are reported by `x509_source_up`.
+
+Without the RBAC proxy, set `httpGet` fields under `secretsExporter`
+or `hostPathsExporter` probes. Each DaemonSet inherits the hostPath
+settings and can override individual fields. For example, to change
+readiness for one DaemonSet while keeping the default probe port, use
+
+```yaml
+hostPathsExporter:
+  daemonSets:
+    nodes:
+      watchFiles: [/etc/kubernetes/pki/ca.crt]
+      readinessProbe:
+        httpGet:
+          path: /readyz
+```
+
+The default port is `metrics` unless a separate `probe` listener is
+enabled. That listener always uses plain HTTP, including when
+`webConfiguration` enables HTTPS on `metrics`. To switch a DaemonSet
+from an inherited HTTPS target back to the default HTTP listener,
+reset both `httpGet.port` and `httpGet.scheme` to `null`.
+
+With `rbacProxy.enabled=true`, the exporter always checks HTTP
+`/healthz` on `probe` and the proxy checks TCP on `metrics`. Both
+use the configured timings and ignore custom `httpGet` fields.
+The chart rejects `exec`, `grpc` and `tcpSocket` in exporter probes
+because Kubernetes accepts only one handler per probe.
+
 ### Watching Secrets
 
 The default install runs a single Deployment watching
@@ -439,8 +473,8 @@ prometheusPodMonitor:
 | secretsExporter.strategy | object | `{}` | DeploymentStrategy for the TLS Secrets exporter |
 | secretsExporter.revisionHistoryLimit | int | `nil` | Number of old ReplicaSets to retain for rollback |
 | secretsExporter.resources | object | see `values.yaml` | ResourceRequirements for containers of the TLS Secrets exporter |
-| secretsExporter.readinessProbe | object | see `values.yaml` | Readiness probe definition for the secrets exporter (.httpGet cannot be changed) |
-| secretsExporter.livenessProbe | object | see `values.yaml` | Liveness probe definition for the secrets exporter (.httpGet cannot be changed) |
+| secretsExporter.readinessProbe | object | see `values.yaml` | Readiness probe for the Secrets and caBundle Deployment. Customize `httpGet` when the RBAC proxy is disabled. |
+| secretsExporter.livenessProbe | object | see `values.yaml` | Liveness probe for the Secrets and caBundle Deployment. Customize `httpGet` when the RBAC proxy is disabled. |
 | secretsExporter.nodeSelector | object | `{}` | Node selector for Pods of the TLS Secrets exporter |
 | secretsExporter.tolerations | list | `[]` | Tolerations for Pods of the TLS Secrets exporter |
 | secretsExporter.affinity | object | `{}` | Affinity for Pods of the TLS Secrets exporter |
@@ -491,8 +525,8 @@ prometheusPodMonitor:
 | hostPathsExporter.updateStrategy | object | `{}` | updateStrategy for DaemonSets of hostPath exporters (default for all hostPathsExporter.daemonSets) |
 | hostPathsExporter.revisionHistoryLimit | int | `nil` | Number of old ReplicaSets to retain for rollback (default for all hostPathsExporter.daemonSets) |
 | hostPathsExporter.resources | object | see `values.yaml` | ResourceRequirements for containers of hostPath exporters (default for all hostPathsExporter.daemonSets) |
-| hostPathsExporter.readinessProbe | object | see `values.yaml` | Readiness probe definition for the host paths exporter (.httpGet cannot be changed) |
-| hostPathsExporter.livenessProbe | object | see `values.yaml` | Liveness probe definition for the host paths exporter (.httpGet cannot be changed) |
+| hostPathsExporter.readinessProbe | object | see `values.yaml` | Default readiness probe for hostPath DaemonSets. Each DaemonSet can override timing and, without the RBAC proxy, `httpGet` fields. |
+| hostPathsExporter.livenessProbe | object | see `values.yaml` | Default liveness probe for hostPath DaemonSets. Each DaemonSet can override timing and, without the RBAC proxy, `httpGet` fields. |
 | hostPathsExporter.nodeSelector | object | `{}` | Node selector for Pods of hostPath exporters (default for all hostPathsExporter.daemonSets) |
 | hostPathsExporter.tolerations | list | `[]` | Tolerations for Pods of hostPath exporters (default for all hostPathsExporter.daemonSets) |
 | hostPathsExporter.affinity | object | `{}` | Affinity for Pods of hostPath exporters (default for all hostPathsExporter.daemonSets) |

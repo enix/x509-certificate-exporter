@@ -110,26 +110,8 @@ spec:
         - name: probe
           containerPort: {{ $probePort }}
         {{- end }}
-        readinessProbe:
-        {{- with omit .Values.secretsExporter.readinessProbe "httpGet" }}
-          {{ tpl (. | toYaml) $ | indent 10 | trim }}
-        {{- end }}
-          httpGet:
-            path: /healthz
-            port: {{ if gt $probePort 0 }}probe{{ else }}metrics{{ end }}
-          {{- with and (not .Values.rbacProxy.enabled) .Values.secretsExporter.readinessProbe.httpGet }}
-            {{ tpl (. | toYaml) $ | indent 12 | trim }}
-          {{- end }}
-        livenessProbe:
-        {{- with omit .Values.secretsExporter.livenessProbe "httpGet" }}
-          {{ tpl (. | toYaml) $ | indent 10 | trim }}
-        {{- end }}
-          httpGet:
-            path: /healthz
-            port: {{ if gt $probePort 0 }}probe{{ else }}metrics{{ end }}
-          {{- with and (not .Values.rbacProxy.enabled) .Values.secretsExporter.livenessProbe.httpGet }}
-            {{ tpl (. | toYaml) $ | indent 12 | trim }}
-          {{- end }}
+        {{- $probes := dict "root" . "port" $probePort "defaults" .Values.secretsExporter "path" "secretsExporter" }}
+        {{- include "x509-certificate-exporter.probes" $probes | trim | nindent 8 }}
       {{- if .Values.rbacProxy.enabled }}
       - name: kube-rbac-proxy
         {{- with .Values.rbacProxy.securityContext }}
@@ -159,17 +141,7 @@ spec:
         - name: rbac-proxy-tls
           mountPath: /etc/rbac-proxy/tls
           readOnly: true
-        # Check the proxy's own listener without authenticating a scrape.
-        readinessProbe:
-        {{- with omit .Values.secretsExporter.readinessProbe "httpGet" }}
-          {{ tpl (. | toYaml) $ | indent 10 | trim }}
-        {{- end }}
-          tcpSocket: {port: metrics}
-        livenessProbe:
-        {{- with omit .Values.secretsExporter.livenessProbe "httpGet" }}
-          {{ tpl (. | toYaml) $ | indent 10 | trim }}
-        {{- end }}
-          tcpSocket: {port: metrics}
+        {{- include "x509-certificate-exporter.probes" (mustMerge (dict "sidecar" true) $probes) | trim | nindent 8 }}
         {{- with .Values.rbacProxy.resources }}
         resources:
         {{- . | toYaml | trim | nindent 10 }}

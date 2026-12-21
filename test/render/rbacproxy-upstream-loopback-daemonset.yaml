@@ -16,3 +16,6 @@ hostPathsExporter:
         periodSeconds: 17
       livenessProbe:
         periodSeconds: 19
+        httpGet:
+          path: /custom-live
+          port: 1234

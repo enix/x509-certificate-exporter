@@ -216,7 +216,7 @@ secretsExporter:
   # additionalProperties: true
   # properties: {}
   # @schema
-  # -- Readiness probe definition for the secrets exporter (.httpGet cannot be changed)
+  # -- Readiness probe for the Secrets and caBundle Deployment. Customize `httpGet` when the RBAC proxy is disabled.
   # @default -- see `values.yaml`
   readinessProbe:
     initialDelaySeconds: 5
@@ -226,7 +226,7 @@ secretsExporter:
   # additionalProperties: true
   # properties: {}
   # @schema
-  # -- Liveness probe definition for the secrets exporter (.httpGet cannot be changed)
+  # -- Liveness probe for the Secrets and caBundle Deployment. Customize `httpGet` when the RBAC proxy is disabled.
   # @default -- see `values.yaml`
   livenessProbe:
     initialDelaySeconds: 5
@@ -600,7 +600,7 @@ hostPathsExporter:
   # additionalProperties: true
   # properties: {}
   # @schema
-  # -- Readiness probe definition for the host paths exporter (.httpGet cannot be changed)
+  # -- Default readiness probe for hostPath DaemonSets. Each DaemonSet can override timing and, without the RBAC proxy, `httpGet` fields.
   # @default -- see `values.yaml`
   readinessProbe:
     initialDelaySeconds: 5
@@ -610,7 +610,7 @@ hostPathsExporter:
   # additionalProperties: true
   # properties: {}
   # @schema
-  # -- Liveness probe definition for the host paths exporter (.httpGet cannot be changed)
+  # -- Default liveness probe for hostPath DaemonSets. Each DaemonSet can override timing and, without the RBAC proxy, `httpGet` fields.
   # @default -- see `values.yaml`
   livenessProbe:
     initialDelaySeconds: 5

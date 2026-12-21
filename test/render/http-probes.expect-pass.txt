@@ -1,0 +1,4 @@
+# The per-container checks also verify types and the effective handlers.
+path: /custom-live
+path: /readyz
+scheme: HTTPS

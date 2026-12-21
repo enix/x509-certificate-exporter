@@ -1,8 +1,6 @@
 {{- with .Values.hostPathsExporter.daemonSets }}
 {{- range $dsName, $dsDef := . }}
 {{- $paths := include "x509-certificate-exporter.watchPaths" (dict "defaults" $.Values.hostPathsExporter "ds" $dsDef "name" $dsName) | fromJson }}
-{{- $readinessProbe := mergeOverwrite (deepCopy $.Values.hostPathsExporter.readinessProbe) (default dict $dsDef.readinessProbe) }}
-{{- $livenessProbe := mergeOverwrite (deepCopy $.Values.hostPathsExporter.livenessProbe) (default dict $dsDef.livenessProbe) }}
 {{- $extraVolumes := concat (dig "extraVolumes" $.Values.hostPathsExporter.extraVolumes $dsDef) $.Values.extraVolumes }}
 {{- $extraVolumeMounts := concat (dig "extraVolumeMounts" $.Values.hostPathsExporter.extraVolumeMounts $dsDef) $.Values.extraVolumeMounts }}
 {{- $extraEnvs := concat (default (list) $.Values.hostPathsExporter.env) (default (list) $dsDef.env) }}
@@ -128,26 +126,9 @@ spec:
         - name: probe
           containerPort: {{ $probePort }}
         {{- end }}
-        readinessProbe:
-        {{- with omit $readinessProbe "httpGet" }}
-          {{ tpl (. | toYaml) $ | indent 10 | trim }}
-        {{- end }}
-          httpGet:
-            path: /healthz
-            port: {{ if gt $probePort 0 }}probe{{ else }}metrics{{ end }}
-          {{- with and (not $.Values.rbacProxy.enabled) $.Values.hostPathsExporter.readinessProbe.httpGet }}
-            {{ tpl (. | toYaml) $ | indent 12 | trim }}
-          {{- end }}
-        livenessProbe:
-        {{- with omit $livenessProbe "httpGet" }}
-          {{ tpl (. | toYaml) $ | indent 10 | trim }}
-        {{- end }}
-          httpGet:
-            path: /healthz
-            port: {{ if gt $probePort 0 }}probe{{ else }}metrics{{ end }}
-          {{- with and (not $.Values.rbacProxy.enabled) $.Values.hostPathsExporter.livenessProbe.httpGet }}
-            {{ tpl (. | toYaml) $ | indent 12 | trim }}
-          {{- end }}
+        {{- $probes := dict "root" $ "port" $probePort "defaults" $.Values.hostPathsExporter
+              "overrides" $dsDef "path" (printf "hostPathsExporter.daemonSets.%s" $dsName) }}
+        {{- include "x509-certificate-exporter.probes" $probes | trim | nindent 8 }}
       {{- if $.Values.rbacProxy.enabled }}
       - name: kube-rbac-proxy
         {{- with $.Values.rbacProxy.securityContext }}
@@ -173,17 +154,7 @@ spec:
         - name: rbac-proxy-tls
           mountPath: /etc/rbac-proxy/tls
           readOnly: true
-        # Check the proxy's own listener without authenticating a scrape.
-        readinessProbe:
-        {{- with omit $readinessProbe "httpGet" }}
-          {{ tpl (. | toYaml) $ | indent 10 | trim }}
-        {{- end }}
-          tcpSocket: {port: metrics}
-        livenessProbe:
-        {{- with omit $livenessProbe "httpGet" }}
-          {{ tpl (. | toYaml) $ | indent 10 | trim }}
-        {{- end }}
-          tcpSocket: {port: metrics}
+        {{- include "x509-certificate-exporter.probes" (mustMerge (dict "sidecar" true) $probes) | trim | nindent 8 }}
         {{- with $.Values.rbacProxy.resources }}
         resources:
         {{- . | toYaml | trim | nindent 10 }}

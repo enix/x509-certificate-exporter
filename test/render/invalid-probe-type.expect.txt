@@ -1,0 +1,1 @@
+hostPathsExporter.daemonSets.nodes.readinessProbe must be an object

@@ -1,0 +1,4 @@
+secretsExporter:
+  livenessProbe:
+    tcpSocket:
+      port: metrics

@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"reflect"
 	"strings"
 
@@ -60,6 +61,67 @@ func ValidateDaemonSetEnv(rendered string) error {
 		"sample-empty":     inherited,
 		"sample-inherited": inherited,
 	})
+}
+
+// ValidateVolumeOverrides checks both destinations of the shared volume.
+// The proxy mounts a different volume at the same path as the exporter.
+func ValidateVolumeOverrides(rendered string) error {
+	const exporter = "x509-certificate-exporter"
+	const tls = "/etc/rbac-proxy/tls"
+	type entry struct{ volume, container, path string }
+	workloads := map[string]string{"sample": "Deployment", "sample-inherited": "DaemonSet", "sample-cleared": "DaemonSet"}
+	decoder := yaml.NewDecoder(strings.NewReader(rendered))
+	for {
+		var doc watchResource
+		if err := decoder.Decode(&doc); errors.Is(err, io.EOF) {
+			break
+		} else if err != nil {
+			return err
+		}
+		if doc.Kind != "Deployment" && doc.Kind != "DaemonSet" {
+			continue
+		}
+		name := doc.Metadata.Name
+		if workloads[name] != doc.Kind {
+			return fmt.Errorf("unexpected %s %q", doc.Kind, name)
+		}
+		delete(workloads, name)
+		want := map[entry]int{
+			{volume: "config"}: 1, {volume: "release-name"}: 1, {volume: "rbac-proxy-tls"}: 1,
+			{"config", exporter, "/etc/x509-certificate-exporter"}: 1,
+			{"release-name", exporter, tls}:                        1,
+			{"release-name", exporter, "/data/release-name"}:       1,
+			{"rbac-proxy-tls", "kube-rbac-proxy", tls}:             1,
+		}
+		if name == "sample-inherited" {
+			want[entry{volume: "cache"}] = 1
+			want[entry{"cache", exporter, "/cache"}] = 1
+		}
+		pod := doc.Spec.Template.Spec
+		got := map[entry]int{}
+		host := map[string]bool{}
+		for _, v := range pod.Volumes {
+			if v.HostPath.Path != "" {
+				host[v.Name] = true
+			} else {
+				got[entry{volume: v.Name}]++
+			}
+		}
+		for _, c := range pod.Containers {
+			for _, m := range c.Mounts {
+				if !host[m.Name] {
+					got[entry{m.Name, c.Name, m.Path}]++
+				}
+			}
+		}
+		if !maps.Equal(got, want) {
+			return fmt.Errorf("%s: got volumes and mounts %v, want %v", name, got, want)
+		}
+	}
+	if len(workloads) != 0 {
+		return fmt.Errorf("missing workloads: %v", workloads)
+	}
+	return nil
 }
 
 // Decode only fields under test in single-container workload fixtures.

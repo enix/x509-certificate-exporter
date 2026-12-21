@@ -137,6 +137,7 @@ func (m *X509Ce) TestHelmRender(ctx context.Context) (string, error) {
 		"metadata":                rendercheck.ValidateMetadata,
 		"names-as-strings":        rendercheck.ValidateStringNames,
 		"shared-external-account": rendercheck.ValidateSharedExternalAccount,
+		"volume-overrides":        rendercheck.ValidateVolumeOverrides,
 	}
 	for _, expect := range expectPassFiles {
 		name := strings.TrimSuffix(expect, ".expect-pass.txt")

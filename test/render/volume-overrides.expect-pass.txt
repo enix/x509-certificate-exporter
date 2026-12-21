@@ -1,0 +1,4 @@
+kind: DaemonSet
+kind: Deployment
+mountPath: /data/release-name
+mountPath: /cache

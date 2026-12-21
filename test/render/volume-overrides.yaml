@@ -1,0 +1,26 @@
+# One shared volume, multiple destinations. The proxy uses its own mount
+# at the same path. Clearing both local lists keeps the global entries.
+fullnameOverride: sample
+rbacProxy:
+  enabled: true
+extraVolumes:
+  - name: '{{ .Release.Name }}'
+    emptyDir: {}
+extraVolumeMounts:
+  - name: '{{ .Release.Name }}'
+    mountPath: /etc/rbac-proxy/tls
+  - name: '{{ .Release.Name }}'
+    mountPath: /data/{{ .Release.Name }}
+hostPathsExporter:
+  watchFiles: [/etc/node.pem]
+  extraVolumes:
+    - name: cache
+      emptyDir: {}
+  extraVolumeMounts:
+    - name: cache
+      mountPath: /cache
+  daemonSets:
+    inherited: {}
+    cleared:
+      extraVolumes: []
+      extraVolumeMounts: []

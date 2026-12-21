@@ -762,7 +762,7 @@ podListenPort: 9793
 # proxy upstream port (when enabled) must be distinct.
 probeListenPort: 0
 
-# -- Enable hostNetwork mode. Useful when Prometheus is deployed outside of the Kubernetes cluster
+# -- Use the node network for hostPath DaemonSets only. The Secrets and caBundle Deployment keeps its Pod network. Avoid scheduling multiple host-networked exporters on the same node with the same ports.
 hostNetwork: false
 
 web:

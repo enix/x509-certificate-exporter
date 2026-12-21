@@ -485,10 +485,11 @@ number of bundles in cache is the load metric to size against.
 Beyond the breaking changes above, v4 ships a few additions that are
 worth mentioning during a migration:
 
-- **`/healthz` and `/readyz`** are now first-class endpoints alongside
-  `/metrics`. The chart wires both into the Pod's probes by default.
-  v3 deployments that disabled probes (because they didn't work) can
-  re-enable them with no extra config.
+- **`/healthz` and `/readyz`** are available alongside `/metrics`.
+  By default, both exporter probes use `/healthz`, so Prometheus can
+  observe a stalled initial sync through `x509_source_up`. Use `/readyz`
+  to check whether all sources have completed their first sync. It stays
+  ready during later collection failures.
 - **ConfigMap watching is native.** v3 needed `--configmap-keys`; v4
   treats ConfigMaps as a regular source kind, with the same filtering
   options as Secrets (label selectors, namespace include/exclude).

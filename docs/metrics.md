@@ -26,11 +26,11 @@ The exporter splits its output into four families:
 | Per-certificate | `x509_cert_expires_in_seconds` | gauge | `metrics.exposeRelative: true` |
 | Per-certificate | `x509_cert_valid_since_seconds` | gauge | `metrics.exposeRelative: true` |
 | Per-certificate | `x509_cert_error` | gauge | `metrics.exposePerCertError: true` |
-| Per-CRL | `x509_crl_next_update` | gauge | always (when a CRL is parsed) |
+| Per-CRL | `x509_crl_next_update` | gauge | `nextUpdate` present |
 | Per-CRL | `x509_crl_this_update` | gauge | always (when a CRL is parsed) |
 | Per-CRL | `x509_crl_number` | gauge | always (when a CRL is parsed) |
-| Per-CRL | `x509_crl_stale` | gauge | `metrics.exposeExpired: true` (**on by default**) |
-| Per-CRL | `x509_crl_stale_in_seconds` | gauge | `metrics.exposeRelative: true` |
+| Per-CRL | `x509_crl_stale` | gauge | `nextUpdate` present and `metrics.exposeExpired: true` (**on by default**) |
+| Per-CRL | `x509_crl_stale_in_seconds` | gauge | `nextUpdate` present and `metrics.exposeRelative: true` |
 | Per-CRL | `x509_crl_fresh_since_seconds` | gauge | `metrics.exposeRelative: true` |
 | Per-source | `x509_source_up` | gauge | always |
 | Per-source | `x509_source_bundles` | gauge | always |
@@ -176,7 +176,7 @@ discriminator, including the CRL freshness and update timestamps.
 | --- | --- |
 | `auto` (default) | Populate `discriminator` only for colliding items. Other rows carry an empty value. |
 | `always` | Populate `discriminator` for every item. |
-| `never` | Omit the label. For identical labels, keep the certificate expiring first, the CRL with the earliest next update, or one error gauge with value 1. |
+| `never` | Omit the label. For identical labels, keep the certificate expiring first, the CRL with the earliest known next update, or one error gauge with value 1. |
 
 The discriminator is a SHA-256 prefix derived from the untrimmed source
 location and key, the item index and the certificate or CRL bytes. Failed
@@ -288,18 +288,17 @@ valid (rare but happens with clock skew or pre-issued certs).
 
 ### `x509_cert_error`
 
-`1` if the bundle item that should have been a certificate failed to
-parse (bad PEM, wrong PKCS#12 passphrase, unreadable file, …);
-`0` otherwise.
+`1` for an individual item that failed to decode, including a malformed
+certificate or CRL block. Each successfully parsed certificate reports
+`0`. Successfully parsed CRLs have their own `x509_crl_*` series.
 
 - **Type**: gauge
 - **Labels**: see [common labels](#common-labels-per-certificate-metrics)
 - **Emitted only when `metrics.exposePerCertError` is `true`.**
 
-This series gives you per-item error visibility, which is usually too
-granular for alerting (use [`x509_source_errors_total`](#x509_source_errors_total)
-instead). The intended use is per-cert dashboards where you want a "this
-specific cert failed to parse" pill next to the rest of its labels.
+Whole-input errors, such as a file that cannot be read, have no item
+index and produce no `x509_cert_error` sample. Monitor
+[`x509_source_errors_total`](#x509_source_errors_total) to include them.
 
 ---
 
@@ -323,19 +322,31 @@ appear. The same source-kind labels (`filename`/`filepath` for files,
 The `subject_*` and `serial_number` columns are empty on CRL series
 (CRLs have neither).
 
-CRLs go stale at `nextUpdate`. Once that horizon is passed, clients
-validating against the CRL must refuse to trust the issuer's certs —
-so the alerting story mirrors `x509_cert_not_after` exactly:
+Use `nextUpdate` to find CRLs that are overdue or due for refresh soon.
 
 ```promql
-# CRLs whose nextUpdate is less than 14 days away
+# Includes CRLs that are already overdue
 (x509_crl_next_update - time()) / 86400 < 14
 ```
+
+[RFC 5280 §5.1.2.5](https://www.rfc-editor.org/rfc/rfc5280.html#section-5.1.2.5)
+requires issuers to include `nextUpdate`, although the encoding permits
+omitting it. Without a deadline, the exporter still reports `thisUpdate`,
+the CRL number and, when enabled, the age. It omits `x509_crl_next_update`,
+`x509_crl_stale` and `x509_crl_stale_in_seconds`. The chart's
+`CRLMissingNextUpdate` alert warns after 15 minutes using the query below.
+
+```promql
+x509_crl_this_update unless x509_crl_next_update
+```
+
+In `never` mode a CRL with a date takes precedence over one without a
+date if their labels collide. Keep the default `auto` mode to observe both.
 
 ### `x509_crl_next_update`
 
 Unix timestamp of the CRL's `nextUpdate` field (RFC 5280 §5.1.2.5).
-The main horizon to alert on.
+Omitted if the date is absent.
 
 - **Type**: gauge
 - **Labels**: source-kind labels + `issuer_*` + `crl_number`
@@ -362,11 +373,8 @@ precision past 2^53).
 
 ### `x509_crl_stale`
 
-`1` if the current time is past `nextUpdate`, `0` otherwise. Mirrors
-[`x509_cert_expired`](#x509_cert_expired) — strictly speaking a CRL
-doesn't "expire", but the operational consequence (validation failures
-downstream) is identical, so the metric uses the same gate
-(`metrics.exposeExpired`).
+`1` if the current time is past `nextUpdate`, `0` otherwise.
+Omitted if the date is absent.
 
 - **Type**: gauge
 - **Labels**: same as `x509_crl_next_update`
@@ -374,8 +382,8 @@ downstream) is identical, so the metric uses the same gate
 
 ### `x509_crl_stale_in_seconds`
 
-Seconds until `nextUpdate` (negative once stale). Pendant of
-[`x509_cert_expires_in_seconds`](#x509_cert_expires_in_seconds).
+Seconds until `nextUpdate` (negative once stale). Omitted if the date
+is absent.
 
 - **Type**: gauge
 - **Emitted only when `metrics.exposeRelative` is `true`.**

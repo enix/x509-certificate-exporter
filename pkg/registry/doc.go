@@ -25,7 +25,7 @@
 // labels), the registry resolves the conflict according to Config.Collision:
 // CollisionAuto adds a discriminator label only on the colliding rows,
 // CollisionAlways populates it on every row, and CollisionNever omits
-// it. In never mode the earliest NotAfter or NextUpdate wins, and
+// it. In never mode the earliest known NotAfter or NextUpdate wins, and
 // duplicate item errors share one gauge. The certificate collision
 // counters only count certificate rows.
 package registry

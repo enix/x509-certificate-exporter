@@ -22,9 +22,8 @@ type descTable struct {
 	// CRL family — emitted whenever a Bundle carries RevocationItems.
 	// `stale` mirrors `expired` (gated by ExposeExpired); `staleIn` and
 	// `freshSince` are the relative counterparts gated by ExposeRelative.
-	// `crlNumber` is unconditional when the CRL carries the cRLNumber
-	// extension. `crlThisUpdate` and `crlNextUpdate` are always emitted
-	// for a parsed CRL.
+	// crlNumber and crlThisUpdate are always emitted. Only a CRL with
+	// nextUpdate has a deadline or a known staleness state.
 	crlNextUpdate, crlThisUpdate        *prometheus.Desc
 	crlNumber                           *prometheus.Desc
 	crlStale, crlStaleIn, crlFreshSince *prometheus.Desc
@@ -277,6 +276,10 @@ func (row metricRow) earlierThan(other metricRow) bool {
 		return a.NotAfter.Before(b.NotAfter)
 	case row.crl != nil:
 		a, b := row.crl, other.crl
+		// In never mode an unknown deadline must not hide a known one.
+		if a.NextUpdate.IsZero() != b.NextUpdate.IsZero() {
+			return b.NextUpdate.IsZero()
+		}
 		if a.NextUpdate.Equal(b.NextUpdate) {
 			return a.ThisUpdate.Before(b.ThisUpdate)
 		}
@@ -318,7 +321,6 @@ func (r *Registry) emitCRL(ch chan<- prometheus.Metric, row metricRow, now time.
 			ch <- prometheus.MustNewConstMetric(d, prometheus.GaugeValue, v, row.values...)
 		}
 	}
-	emit(r.descs.crlNextUpdate, float64(crl.NextUpdate.Unix()))
 	emit(r.descs.crlThisUpdate, float64(crl.ThisUpdate.Unix()))
 	var num float64
 	if crl.Number != nil {
@@ -326,11 +328,15 @@ func (r *Registry) emitCRL(ch chan<- prometheus.Metric, row metricRow, now time.
 		num, _ = new(big.Float).SetInt(crl.Number).Float64()
 	}
 	emit(r.descs.crlNumber, num)
+	emit(r.descs.crlFreshSince, secondsBetween(now, crl.ThisUpdate))
+	if crl.NextUpdate.IsZero() {
+		return
+	}
+	emit(r.descs.crlNextUpdate, float64(crl.NextUpdate.Unix()))
 	stale := 0.0
 	if now.After(crl.NextUpdate) {
 		stale = 1
 	}
 	emit(r.descs.crlStale, stale)
 	emit(r.descs.crlStaleIn, secondsBetween(crl.NextUpdate, now))
-	emit(r.descs.crlFreshSince, secondsBetween(now, crl.ThisUpdate))
 }

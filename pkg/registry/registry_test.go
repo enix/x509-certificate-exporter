@@ -317,6 +317,50 @@ func TestEmitsCRLMetricsStaleWhenPastNextUpdate(t *testing.T) {
 	t.Fatal("x509_crl_stale not emitted")
 }
 
+func TestCRLMissingNextUpdate(t *testing.T) {
+	issued := time.Unix(-3600, 0)
+	missing := &x509.RevocationList{ThisUpdate: issued, Number: big.NewInt(7)}
+	// A real deadline at the Unix epoch is present and overdue.
+	known := &x509.RevocationList{ThisUpdate: issued.Add(time.Second), NextUpdate: time.Unix(0, 0), Number: big.NewInt(7)}
+	for name, policy := range map[string]CollisionPolicy{"auto": CollisionAuto, "never": CollisionNever} {
+		t.Run(name, func(t *testing.T) {
+			r := New(Config{Collision: policy, ExposeExpired: true, ExposeRelative: true}, nopLogger())
+			g := prometheus.NewPedanticRegistry()
+			g.MustRegister(r)
+			b := cert.Bundle{
+				Source:          cert.SourceRef{Kind: cert.KindFile, Location: "/bundle.pem", SourceName: "files"},
+				RevocationItems: []cert.RevocationItem{{Index: 0, CRL: missing}},
+			}
+			r.Upsert(b)
+			rows := gatherDiscriminators(t, g, policy)
+			if len(rows) != 3 || rows["x509_crl_this_update"][""] != float64(issued.Unix()) ||
+				rows["x509_crl_number"][""] != 7 || rows["x509_crl_fresh_since_seconds"][""] <= 0 {
+				t.Fatalf("expected only inventory and age for an undated deadline, got %v", rows)
+			}
+
+			// A collision must never suppress a known deadline. In auto mode
+			// the CRL without one must still be identifiable by an unless query.
+			b.RevocationItems = []cert.RevocationItem{{Index: 0, CRL: missing}, {Index: 1, CRL: known}}
+			r.Upsert(b)
+			rows = gatherDiscriminators(t, g, policy)
+			want := 2
+			if policy == CollisionNever {
+				want = 1
+			}
+			if len(rows["x509_crl_this_update"]) != want || len(rows["x509_crl_next_update"]) != 1 ||
+				len(rows["x509_crl_stale"]) != 1 || len(rows["x509_crl_stale_in_seconds"]) != 1 {
+				t.Fatalf("unexpected series counts: %v", rows)
+			}
+			for disc, deadline := range rows["x509_crl_next_update"] {
+				if deadline != 0 || rows["x509_crl_this_update"][disc] != float64(known.ThisUpdate.Unix()) ||
+					rows["x509_crl_stale"][disc] != 1 || rows["x509_crl_stale_in_seconds"][disc] >= 0 {
+					t.Errorf("inconsistent deadline series: %v", rows)
+				}
+			}
+		})
+	}
+}
+
 func TestCRLMetricsAbsentWhenNoCRLItems(t *testing.T) {
 	r := New(Config{ExposeExpired: true, ExposeRelative: true}, nopLogger())
 	r.Upsert(bundleFile(mkCert(t, "leaf", 1), "/etc/leaf.pem"))

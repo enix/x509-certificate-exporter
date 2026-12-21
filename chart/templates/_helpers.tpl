@@ -232,16 +232,6 @@ Inspect both blocks because the chart renders them even on mixed rules. */}}
 {{- $kind -}}
 {{- end -}}
 
-{{/*
-PrometheusRule helpers. Every alert in templates/prometheusrule.yaml emits
-the same `if .Values.prometheusRules.alertExtraLabels` / `…ExtraAnnotations`
-pair, and every cert/CRL alert emits the same `{{if $labels.secret_name}}…
-in Kubernetes secret …{{else}}at location …{{end}}` literal block — the
-latter has to escape both `{{` and `}}` so Helm passes it through to
-AlertManager unchanged. Centralising both keeps drift impossible: when we
-changed the surrounding quotes to backticks in one PR, 5 alert blocks had
-to be edited; with these helpers, it's one site.
-*/}}
 {{- define "x509-certificate-exporter.alertExtraLabels" -}}
 {{- with .Values.prometheusRules.alertExtraLabels }}
 {{- toYaml . | nindent 8 }}
@@ -254,8 +244,30 @@ to be edited; with these helpers, it's one site.
 {{- end }}
 {{- end -}}
 
+{{/*
+Prometheus evaluates these templates with the labels of each alert.
+Common names can be filtered out and path trimming may leave only a filename.
+*/}}
 {{- define "x509-certificate-exporter.alertLocationSuffix" -}}
-{{ "{{if" }} $labels.secret_name {{ "}}" }}in Kubernetes secret `{{ "{{" }} $labels.secret_namespace {{ "}}" }}/{{ "{{" }} $labels.secret_name {{ "}}" }}`{{ "{{else}}" }}at location `{{ "{{" }} $labels.filepath {{ "}}" }}`{{ "{{end}}" }}
+{{- "{{if $labels.secret_name}}in Kubernetes secret `{{with $labels.secret_namespace}}{{ . }}/{{end}}{{ $labels.secret_name }}`" -}}
+{{- "{{with $labels.secret_key}} (key `{{ . }}`){{end}}" -}}
+{{- "{{else if $labels.configmap_name}}in Kubernetes ConfigMap `{{with $labels.configmap_namespace}}{{ . }}/{{end}}{{ $labels.configmap_name }}`" -}}
+{{- "{{with $labels.configmap_key}} (key `{{ . }}`){{end}}" -}}
+{{- "{{else if $labels.cabundle_resource_name}}in the caBundle of `{{with $labels.cabundle_resource_kind}}{{ . }}/{{end}}{{ $labels.cabundle_resource_name }}`" -}}
+{{- "{{with $labels.cabundle_entry}} (entry `{{ . }}`){{end}}" -}}
+{{- "{{else if or $labels.filepath $labels.filename}}" -}}
+{{- "{{if and $labels.embedded_kind $labels.embedded_key}}in kubeconfig `{{ or $labels.filepath $labels.filename }}` ({{ $labels.embedded_kind }} `{{ $labels.embedded_key }}`)" -}}
+{{- "{{else}}at location `{{ or $labels.filepath $labels.filename }}`{{end}}" -}}
+{{- "{{else if $labels.source_name}}from source `{{ $labels.source_name }}`" -}}
+{{- "{{else}}at an unknown location{{end}}" -}}
+{{- end -}}
+
+{{- define "x509-certificate-exporter.alertCertificate" -}}
+{{- "Certificate{{with $labels.subject_CN}} for `{{ . }}`{{end}}" -}}
+{{- end -}}
+
+{{- define "x509-certificate-exporter.alertCRL" -}}
+{{- "CRL{{with $labels.issuer_CN}} issued by `{{ . }}`{{end}}" -}}
 {{- end -}}
 
 {{/*

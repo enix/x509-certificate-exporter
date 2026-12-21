@@ -90,3 +90,74 @@ tests:
         exp_samples:
           - labels: 'ALERTS{alertname="CRLNeedsRefresh",alertstate="pending",issuer_CN="test-ca",severity="warning"}'
             value: 1
+  - name: certificate and CRL messages identify the resource even without a common name
+    interval: 1m
+    input_series:
+      - series: 'x509_cert_error{secret_namespace="apps",secret_name="web",secret_key="tls.crt"}'
+        values: '1+0x15'
+      - series: 'x509_cert_error{source_name="external"}'
+        values: '1+0x15'
+      - series: 'x509_cert_error'
+        values: '1+0x15'
+      # At 15m the evaluation timestamp is 900s.
+      - series: 'x509_cert_not_after{cabundle_resource_kind="ValidatingWebhookConfiguration",cabundle_resource_name="validation",cabundle_entry="check.example.org"}'
+        values: '930+0x15'
+      - series: 'x509_cert_not_after{cabundle_resource_kind="APIService",cabundle_resource_name="v1.example.org",subject_CN="api-ca"}'
+        values: '870+0x15'
+      - series: 'x509_cert_not_before{filepath="/etc/admin.conf",filename="admin.conf",embedded_kind="user",embedded_key="admin"}'
+        values: '930+0x15'
+      - series: 'x509_crl_next_update{configmap_namespace="infra",configmap_name="trust",configmap_key="ca.crl"}'
+        values: '930+0x15'
+      - series: 'x509_crl_next_update{filename="local.crl",issuer_CN="local-ca"}'
+        values: '930+0x15'
+      - series: 'x509_crl_next_update{filepath="/etc/roots.crl",filename="roots.crl"}'
+        values: '930+0x15'
+    alert_rule_test:
+      - alertname: CertificateError
+        eval_time: 15m
+        exp_alerts:
+          - exp_labels: {severity: warning, secret_namespace: apps, secret_name: web, secret_key: tls.crt}
+            exp_annotations:
+              summary: Certificate cannot be decoded
+              description: Certificate could not be decoded in Kubernetes secret `apps/web` (key `tls.crt`)
+          - exp_labels: {severity: warning, source_name: external}
+            exp_annotations:
+              summary: Certificate cannot be decoded
+              description: Certificate could not be decoded from source `external`
+          - exp_labels: {severity: warning}
+            exp_annotations:
+              summary: Certificate cannot be decoded
+              description: Certificate could not be decoded at an unknown location
+      - alertname: CertificateExpiration
+        eval_time: 15m
+        exp_alerts:
+          - exp_labels: {severity: critical, cabundle_resource_kind: ValidatingWebhookConfiguration, cabundle_resource_name: validation, cabundle_entry: check.example.org}
+            exp_annotations:
+              summary: Certificate is expiring or expired
+              description: Certificate expires in 30s in the caBundle of `ValidatingWebhookConfiguration/validation` (entry `check.example.org`)
+          - exp_labels: {severity: critical, cabundle_resource_kind: APIService, cabundle_resource_name: v1.example.org, subject_CN: api-ca}
+            exp_annotations:
+              summary: Certificate is expiring or expired
+              description: Certificate for `api-ca` expired 30s ago in the caBundle of `APIService/v1.example.org`
+      - alertname: CertificateNotYetValid
+        eval_time: 15m
+        exp_alerts:
+          - exp_labels: {severity: warning, filepath: /etc/admin.conf, filename: admin.conf, embedded_kind: user, embedded_key: admin}
+            exp_annotations:
+              summary: Certificate is not yet valid
+              description: Certificate becomes valid in 30s in kubeconfig `/etc/admin.conf` (user `admin`). Likely a clock drift, a misdated issuance, or a planned-future cert that shipped early.
+      - alertname: CRLNeedsRefresh
+        eval_time: 15m
+        exp_alerts:
+          - exp_labels: {severity: warning, configmap_namespace: infra, configmap_name: trust, configmap_key: ca.crl}
+            exp_annotations:
+              summary: CRL needs to be refreshed
+              description: CRL reaches its nextUpdate in 30s in Kubernetes ConfigMap `infra/trust` (key `ca.crl`)
+          - exp_labels: {severity: warning, filename: local.crl, issuer_CN: local-ca}
+            exp_annotations:
+              summary: CRL needs to be refreshed
+              description: CRL issued by `local-ca` reaches its nextUpdate in 30s at location `local.crl`
+          - exp_labels: {severity: warning, filepath: /etc/roots.crl, filename: roots.crl}
+            exp_annotations:
+              summary: CRL needs to be refreshed
+              description: CRL reaches its nextUpdate in 30s at location `/etc/roots.crl`

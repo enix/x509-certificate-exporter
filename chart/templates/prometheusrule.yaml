@@ -3,6 +3,8 @@
 {{- $extraLabels := include "x509-certificate-exporter.alertExtraLabels" . }}
 {{- $extraAnnotations := include "x509-certificate-exporter.alertExtraAnnotations" . }}
 {{- $loc := include "x509-certificate-exporter.alertLocationSuffix" . }}
+{{- $certificate := include "x509-certificate-exporter.alertCertificate" . }}
+{{- $crl := include "x509-certificate-exporter.alertCRL" . }}
 {{- /*
 Per-alert override maps. Pattern: at each `expr:` / `for:` line, the
 template defers to the matching key in these maps if present, else
@@ -145,7 +147,7 @@ spec:
         {{- $extraLabels | nindent 0 }}
       annotations:
         summary: Certificate should be renewed
-        description: Certificate for `{{ "{{" }} $labels.subject_CN {{ "}}" }}` should be renewed as it expires in {{`{{`}} humanizeDuration $value {{`}}`}} {{ $loc }}
+        description: {{ $certificate }} should be renewed as it expires in {{`{{`}} humanizeDuration $value {{`}}`}} {{ $loc }}
         {{- $extraAnnotations | nindent 0 }}
     # The expression keeps firing once the cert is past NotAfter (the
     # difference goes negative but stays below the threshold), so the
@@ -160,7 +162,7 @@ spec:
         {{- $extraLabels | nindent 0 }}
       annotations:
         summary: Certificate is expiring or expired
-        description: Certificate for `{{ "{{" }} $labels.subject_CN {{ "}}" }}` {{ "{{if lt $value 0.0}}" }}expired {{`{{`}} humanizeDuration $value {{`}}`}} ago{{ "{{else}}" }}expires in {{`{{`}} humanizeDuration $value {{`}}`}}{{ "{{end}}" }} {{ $loc }}
+        description: {{ $certificate }} {{ "{{if lt $value 0.0}}" }}expired {{`{{ reReplaceAll "^-" "" (humanizeDuration $value) }}`}} ago{{ "{{else}}" }}expires in {{`{{`}} humanizeDuration $value {{`}}`}}{{ "{{end}}" }} {{ $loc }}
         {{- $extraAnnotations | nindent 0 }}
     {{- if .Values.prometheusRules.alertOnCertificateNotYetValid }}
     # Depends on `exposeNotBeforeMetric: true`. Without it the
@@ -174,7 +176,7 @@ spec:
         {{- $extraLabels | nindent 0 }}
       annotations:
         summary: Certificate is not yet valid
-        description: Certificate for `{{ "{{" }} $labels.subject_CN {{ "}}" }}` becomes valid in {{`{{`}} humanizeDuration $value {{`}}`}} {{ $loc }}. Likely a clock drift, a misdated issuance, or a planned-future cert that shipped early.
+        description: {{ $certificate }} becomes valid in {{`{{`}} humanizeDuration $value {{`}}`}} {{ $loc }}. Likely a clock drift, a misdated issuance, or a planned-future cert that shipped early.
         {{- $extraAnnotations | nindent 0 }}
     {{- end }}
     {{- if .Values.prometheusRules.alertOnCertificateCollision }}
@@ -208,7 +210,7 @@ spec:
         {{- $extraLabels | nindent 0 }}
       annotations:
         summary: CRL needs to be refreshed
-        description: CRL issued by `{{ "{{" }} $labels.issuer_CN {{ "}}" }}` reaches its nextUpdate in {{`{{`}} humanizeDuration $value {{`}}`}} {{ $loc }}
+        description: {{ $crl }} reaches its nextUpdate in {{`{{`}} humanizeDuration $value {{`}}`}} {{ $loc }}
         {{- $extraAnnotations | nindent 0 }}
     - alert: '{{ printf "%s %s" $rulePrefix "CRLStale" | trim }}'
       expr: {{ default "x509_crl_next_update < time()" (get $exprOverrides "CRLStale") | quote }}
@@ -218,7 +220,7 @@ spec:
         {{- $extraLabels | nindent 0 }}
       annotations:
         summary: CRL is stale (past its nextUpdate)
-        description: CRL issued by `{{ "{{" }} $labels.issuer_CN {{ "}}" }}` is past its nextUpdate — clients validating against this CRL are likely to reject the issuer's certs {{ $loc }}
+        description: {{ $crl }} is past its nextUpdate — clients validating against this CRL are likely to reject the issuer's certs {{ $loc }}
         {{- $extraAnnotations | nindent 0 }}
   {{- end }}
 {{- range .Values.prometheusRules.extraAlertGroups }}

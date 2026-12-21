@@ -462,11 +462,11 @@ interval can increase API traffic without speeding up WATCH events.
   the exporter requests a full re-list of the watched resources. When
   it leaves, the exporter removes its metrics immediately. Label edits
   that leave membership unchanged do not trigger a re-list.
-- **File-source poll cache.** The new `cache.filePoll.skipUnchanged`
-  short-circuits parsing when the `(mtime, size, inode)` of a watched
-  path, and of its target when it is a symlink, hasn't moved since the
-  last poll (inode on Unix only) — meaningful when watching
-  `/etc/letsencrypt/live/...` with thousands of certs.
+- **File-source poll cache.** With `cache.filePoll.skipUnchanged`, the
+  exporter reuses parsed files while the modification time, size and
+  mode of the watched path and its symlink target stay unchanged. On
+  Unix the comparison also includes the device, inode, owner, group
+  and status change time.
 
 The chart's default resources reflect the new footprint:
 

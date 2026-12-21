@@ -101,26 +101,27 @@ type cacheEntry struct {
 type fileStamp struct {
 	mtime time.Time
 	size  int64
+	mode  fs.FileMode
 	id    fileID
 }
 
-// fileID identifies a file on its device. It tells apart a file replaced by
-// another one with the same mtime and size, which a coarse mtime resolution
-// allows. The zero value means the platform or filesystem exposes none, and
-// the comparison then rests on mtime and size.
+// Unix stat data also catches renames, ownership changes and in-place
+// replacements that preserve mtime and size. Other platforms use zero.
 type fileID struct {
 	dev, ino uint64
+	uid, gid uint32
+	ctime    int64
 }
 
 func stampOf(fi fs.FileInfo) fileStamp {
 	if fi == nil {
 		return fileStamp{}
 	}
-	return fileStamp{mtime: fi.ModTime(), size: fi.Size(), id: fileIDOf(fi)}
+	return fileStamp{mtime: fi.ModTime(), size: fi.Size(), mode: fi.Mode(), id: fileIDOf(fi)}
 }
 
 func (a fileStamp) equal(b fileStamp) bool {
-	return a.mtime.Equal(b.mtime) && a.size == b.size && a.id == b.id
+	return a.mtime.Equal(b.mtime) && a.size == b.size && a.mode == b.mode && a.id == b.id
 }
 
 // New creates a file source.

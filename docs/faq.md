@@ -301,12 +301,12 @@ File and kubeconfig sources inherit `cache.filePoll.interval` (default
 rejects negative values for either setting. Only Kubernetes watches use
 an explicit `0s` to disable periodic re-lists.
 
-The default `cache.filePoll.skipUnchanged: true` short-circuits unchanged
-files between polls — meaningful when watching dense PKI trees (hundreds
-of `live/*/fullchain.pem` entries). It compares the mtime, the size and,
-on Unix, the device and inode of the watched path and, when that path is
-a symlink, of its final target as well. Any of these triggers a re-parse
-on the next poll:
+With the default `cache.filePoll.skipUnchanged: true`, the exporter
+compares modification time, size and mode between polls. On Unix it
+also checks device, inode, owner, group and status change time (`ctime`).
+These checks use the metadata already collected for the watched path
+and, for a symlink, its final target. The next poll retries the read
+when it detects any of these changes:
 
 - a certbot renewal, which atomically swaps the
   `live/<domain>/fullchain.pem` symlink onto a new
@@ -314,7 +314,13 @@ on the next poll:
 - a kubelet update of a ConfigMap, Secret or projected volume, which
   swaps the volume's inner `..data` symlink and leaves the watched
   `<key>` link untouched;
-- a file rewritten in place, or replaced by a rename.
+- a file rewritten in place or replaced by a rename,
+- a change in permissions that may affect access to the file.
+
+On Unix, a change in `ctime` also detects a same-size in-place rewrite
+that preserves `mtime`. If your filesystem can report identical metadata
+across writes, set `cache.filePoll.skipUnchanged: false` in the exporter
+configuration to read every file on every poll.
 
 A ConfigMap or Secret key mounted with `subPath` never receives updates
 (a Kubernetes limitation): the exporter keeps seeing the original

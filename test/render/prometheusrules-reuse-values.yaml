@@ -1,0 +1,12 @@
+# Simulate an upgrade that reuses values predating CRLMissingNextUpdate.
+# Keep that rule as the only warning so its fallback is unambiguous.
+prometheusRules:
+  crlMissingNextUpdateSeverity: null
+  alertOnSourceErrors: false
+  alertOnKubeTransportErrors: false
+  alertOnKeystorePassphraseFailures: false
+  alertOnCertificateError: false
+  alertOnCertificateNotYetValid: false
+  alertOnCertificateCollision: false
+  certificateRenewalsSeverity: info
+  crlNeedsRefreshSeverity: info

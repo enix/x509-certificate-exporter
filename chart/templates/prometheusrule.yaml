@@ -116,8 +116,8 @@ spec:
       for: {{ default "15m" (get $forOverrides "CertificateError") }}
       {{- include "x509-certificate-exporter.alertMetadata" (dict
           "rules" $rules "severity" $rules.certificateErrorSeverity
-          "summary" "Certificate cannot be decoded"
-          "description" (print "Certificate could not be decoded " $loc)
+          "summary" "Certificate or CRL block cannot be decoded"
+          "description" (print "Certificate or CRL block cannot be decoded " $loc)
         ) | nindent 6 }}
     {{- end }}
     - alert: {{ printf "%s %s" $rules.rulePrefix "CertificateRenewal" | trim | quote }}
@@ -175,6 +175,14 @@ spec:
     # renewal/expiration — the alerts are noise-free when no CRL is
     # being watched (the underlying `x509_crl_*` series simply don't
     # exist), so there's no benefit to a toggle.
+    - alert: {{ printf "%s %s" $rules.rulePrefix "CRLMissingNextUpdate" | trim | quote }}
+      expr: {{ default "x509_crl_this_update unless x509_crl_next_update" (get $exprOverrides "CRLMissingNextUpdate") | quote }}
+      for: {{ default "15m" (get $forOverrides "CRLMissingNextUpdate") }}
+      {{- include "x509-certificate-exporter.alertMetadata" (dict
+          "rules" $rules "severity" (default "warning" $rules.crlMissingNextUpdateSeverity)
+          "summary" "CRL is missing nextUpdate"
+          "description" (print $crl " has no nextUpdate " $loc ". The exporter cannot determine when this CRL becomes stale.")
+        ) | nindent 6 }}
     - alert: {{ printf "%s %s" $rules.rulePrefix "CRLNeedsRefresh" | trim | quote }}
       expr: {{ default (printf "(x509_crl_next_update - time()) < (%v * 86400) and x509_crl_next_update >= time()" $rules.crlWarningDaysLeft) (get $exprOverrides "CRLNeedsRefresh") | quote }}
       for: {{ default "15m" (get $forOverrides "CRLNeedsRefresh") }}

@@ -14,6 +14,7 @@
 - alert: "CertificateExpiration"
 - alert: "CertificateNotYetValid"
 - alert: "CertificateCollision"
+- alert: "CRLMissingNextUpdate"
 - alert: "CRLNeedsRefresh"
 - alert: "CRLStale"
 # Preserve the value seen by custom annotations on stale CRLs.

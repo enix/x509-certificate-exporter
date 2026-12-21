@@ -116,7 +116,7 @@ migration:
       drop:
         - ALL
 
-# -- Enable additional metrics to report per-certificate errors ; helps with identifying the origin of read errors without having to look at exporter logs, at the expense of additional storage on Prometheus
+# -- Emit `x509_cert_error` for parsed certificates and individual certificate or CRL decoding failures. Use `x509_source_errors_total` for whole-input failures such as unreadable files.
 exposePerCertificateErrorMetrics: false
 
 # -- Enable additional metrics with relative durations instead of absolute timestamps ; not recommended with Prometheus
@@ -766,7 +766,7 @@ probeListenPort: 0
 hostNetwork: false
 
 web:
-  # -- Expose internal cache statistics via HTML on the root endpoint (/)
+  # -- Show certificate and CRL counts, source health, errors and informer statistics on the HTML page at `/`.
   enableStats: true
 
 # -- HTTP server configuration for enabling TLS and authentication (password, mTLS) ; see [documentation at Exporter Toolkit](https://github.com/prometheus/exporter-toolkit/blob/master/docs/web-configuration.md)
@@ -807,9 +807,9 @@ service:
 prometheusServiceMonitor:
   # -- Should a ServiceMonitor object be installed to scrape this exporter. For prometheus-operator (kube-prometheus) users.
   create: true
-  # -- Target scrape interval set in the ServiceMonitor
+  # -- ServiceMonitor scrape interval as a Prometheus duration (e.g. `1m30s`). Set to `""` to inherit the global interval.
   scrapeInterval: 60s
-  # -- Target scrape timeout set in the ServiceMonitor
+  # -- ServiceMonitor scrape timeout. Must not exceed the interval. Set to `""` to omit the timeout.
   scrapeTimeout: 30s
   # @schema
   # type: object
@@ -860,9 +860,9 @@ prometheusServiceMonitor:
 prometheusPodMonitor:
   # -- Should a PodMonitor object be installed to scrape this exporter. For prometheus-operator (kube-prometheus) users.
   create: false
-  # -- Target scrape interval set in the PodMonitor
+  # -- PodMonitor scrape interval as a Prometheus duration (e.g. `1m30s`). Set to `""` to inherit the global interval.
   scrapeInterval: 60s
-  # -- Target scrape timeout set in the PodMonitor
+  # -- PodMonitor scrape timeout. Must not exceed the interval. Set to `""` to omit the timeout.
   scrapeTimeout: 30s
   # @schema
   # type: object
@@ -983,7 +983,7 @@ prometheusRules:
   # monitoring is the exporter's core value, disabling them would defeat
   # the purpose of the chart. The remaining rules guard against specific
   # operational failure modes and are individually opt-out.
-  # -- Should the CertificateError alerting rule be created to notify when the exporter can't decode or process a certificate. Depends on `exposePerCertificateErrorMetrics: true` — without it the underlying `x509_cert_error` series isn't emitted and the rule is a silent no-op.
+  # -- Create the CertificateError alert for individual certificate or CRL decoding failures. Requires `exposePerCertificateErrorMetrics: true` to emit `x509_cert_error`.
   alertOnCertificateError: true
   # @schema
   # enum: [info, warning, critical]
@@ -1047,6 +1047,11 @@ prometheusRules:
   # @schema
   # -- Severity for the CRLStale alerting rule (the CRL's nextUpdate is in the past)
   crlStaleSeverity: critical
+  # @schema
+  # enum: [info, warning, critical]
+  # @schema
+  # -- Severity for CRLMissingNextUpdate when a CRL has no nextUpdate date for 15 minutes.
+  crlMissingNextUpdateSeverity: warning
 
   # -- Skip all built-in alerts when using extraAlertGroups
   disableBuiltinAlertGroup: false

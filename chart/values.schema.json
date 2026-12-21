@@ -773,6 +773,15 @@
           "minimum": 0,
           "type": "integer"
         },
+        "crlMissingNextUpdateSeverity": {
+          "default": "warning",
+          "enum": [
+            "info",
+            "warning",
+            "critical"
+          ],
+          "required": []
+        },
         "crlNeedsRefreshSeverity": {
           "default": "warning",
           "enum": [

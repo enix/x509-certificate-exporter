@@ -468,19 +468,23 @@ The shipped alerts:
 | `KubeTransportErrors` | `sum without (resource, reason) (increase(x509_kube_transport_errors_total[15m])) > 5` for 5m | warning |
 | `KubeTransportErrorsSustained` | Same expression, sustained 30m | critical |
 | `KeystorePassphraseFailures` | First observed increase in either keystore passphrase failure counter over 15m, with no hold time | warning |
-| `CertificateError` | `x509_cert_error > 0` for 15m (requires `exposePerCertificateErrorMetrics`) | warning |
+| `CertificateError` | A certificate or CRL block fails to decode, `x509_cert_error > 0` for 15m (requires `exposePerCertificateErrorMetrics`) | warning |
 | `CertificateRenewal` | `(x509_cert_not_after - time())` below `warningDaysLeft` (28 by default) | warning |
 | `CertificateExpiration` | `(x509_cert_not_after - time())` below `criticalDaysLeft` (14 by default); also fires once past NotAfter | critical |
 | `CertificateNotYetValid` | `(x509_cert_not_before - time()) > 0` (requires `exposeNotBeforeMetric`) | warning |
 | `CertificateCollision` | `increase(x509_cert_collision_dropped_total[1h]) > 0` (only fires under `Collision=Never`) | warning |
 | `CRLNeedsRefresh` | nextUpdate within `crlWarningDaysLeft` and not yet stale | warning |
 | `CRLStale` | `x509_crl_next_update < time()` | critical |
+| `CRLMissingNextUpdate` | `x509_crl_this_update unless x509_crl_next_update` for 15m | warning |
 
-Both CRL alerts compare `x509_crl_next_update` with the Prometheus
-evaluation time. They also work with `exposeExpiredMetric=false`.
+All three CRL alerts work with `exposeExpiredMetric=false`. When a CRL
+omits `nextUpdate`, the exporter keeps it in the inventory and omits the
+deadline and both staleness gauges. Only `CRLMissingNextUpdate` applies
+to that CRL. Upgrade the exporter alongside the rules so an absent date
+no longer appears as an overdue timestamp.
 
-`CertificateRenewal`, `CertificateExpiration`, `CRLNeedsRefresh` and
-`CRLStale` are always created — they are the exporter's core value.
+The built-in group always includes `CertificateRenewal`,
+`CertificateExpiration` and the three CRL alerts.
 The other nine each carry a `prometheusRules.alertOn<Name>` toggle
 (default `true`). Per-alert tuning beyond thresholds and severities
 goes through `alertExprOverrides` and `alertForOverrides` —

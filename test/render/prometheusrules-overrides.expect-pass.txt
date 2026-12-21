@@ -5,12 +5,15 @@
 # The override expr must reach the rendered rule verbatim (proves the
 # `get $exprOverrides` lookup fires, not a silent fallback to default).
 expr: "max by (cluster) (x509_cert_not_after - time()) < (21 * 86400)"
+expr: "(x509_crl_this_update unless x509_crl_next_update) > 0"
 # The override `for:` duration must reach the rendered rule.
 for: 1h30m
 for: 3m
+for: 45m
 # rulePrefix prepends with a single space (printf "%s %s" | trim).
 - alert: "MyTeam's CertificateRenewal"
 - alert: "MyTeam's KubeTransportErrorsSustained"
+- alert: "MyTeam's CRLMissingNextUpdate"
 severity: custom
 team: operations
 summary: Custom summary

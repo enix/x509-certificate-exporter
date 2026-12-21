@@ -468,19 +468,23 @@ The shipped alerts:
 | `KubeTransportErrors` | `sum without (resource, reason) (increase(x509_kube_transport_errors_total[15m])) > 5` for 5m | warning |
 | `KubeTransportErrorsSustained` | Same expression, sustained 30m | critical |
 | `KeystorePassphraseFailures` | First observed increase in either keystore passphrase failure counter over 15m, with no hold time | warning |
-| `CertificateError` | `x509_cert_error > 0` for 15m (requires `exposePerCertificateErrorMetrics`) | warning |
+| `CertificateError` | A certificate or CRL block fails to decode, `x509_cert_error > 0` for 15m (requires `exposePerCertificateErrorMetrics`) | warning |
 | `CertificateRenewal` | `(x509_cert_not_after - time())` below `warningDaysLeft` (28 by default) | warning |
 | `CertificateExpiration` | `(x509_cert_not_after - time())` below `criticalDaysLeft` (14 by default); also fires once past NotAfter | critical |
 | `CertificateNotYetValid` | `(x509_cert_not_before - time()) > 0` (requires `exposeNotBeforeMetric`) | warning |
 | `CertificateCollision` | `increase(x509_cert_collision_dropped_total[1h]) > 0` (only fires under `Collision=Never`) | warning |
 | `CRLNeedsRefresh` | nextUpdate within `crlWarningDaysLeft` and not yet stale | warning |
 | `CRLStale` | `x509_crl_next_update < time()` | critical |
+| `CRLMissingNextUpdate` | `x509_crl_this_update unless x509_crl_next_update` for 15m | warning |
 
-Both CRL alerts compare `x509_crl_next_update` with the Prometheus
-evaluation time. They also work with `exposeExpiredMetric=false`.
+All three CRL alerts work with `exposeExpiredMetric=false`. When a CRL
+omits `nextUpdate`, the exporter keeps it in the inventory and omits the
+deadline and both staleness gauges. Only `CRLMissingNextUpdate` applies
+to that CRL. Upgrade the exporter alongside the rules so an absent date
+no longer appears as an overdue timestamp.
 
-`CertificateRenewal`, `CertificateExpiration`, `CRLNeedsRefresh` and
-`CRLStale` are always created — they are the exporter's core value.
+The built-in group always includes `CertificateRenewal`,
+`CertificateExpiration` and the three CRL alerts.
 The other nine each carry a `prometheusRules.alertOn<Name>` toggle
 (default `true`). Per-alert tuning beyond thresholds and severities
 goes through `alertExprOverrides` and `alertForOverrides` —
@@ -556,7 +560,7 @@ prometheusPodMonitor:
 | migration.resources | object | see `values.yaml` | ResourceRequirements for containers of Helm hooks |
 | migration.podSecurityContext | object | see `values.yaml` | PodSecurityContext for Pods of Helm hooks |
 | migration.securityContext | object | see `values.yaml` | SecurityContext for containers of Helm hooks |
-| exposePerCertificateErrorMetrics | bool | `false` | Enable additional metrics to report per-certificate errors ; helps with identifying the origin of read errors without having to look at exporter logs, at the expense of additional storage on Prometheus |
+| exposePerCertificateErrorMetrics | bool | `false` | Emit `x509_cert_error` for parsed certificates and individual certificate or CRL decoding failures. Use `x509_source_errors_total` for whole-input failures such as unreadable files. |
 | exposeRelativeMetrics | bool | `false` | Enable additional metrics with relative durations instead of absolute timestamps ; not recommended with Prometheus |
 | exposeNotBeforeMetric | bool | `false` | Expose `x509_cert_not_before` (Unix timestamp of the certificate's NotBefore). Off by default — most users only alert on expiry; enable if you specifically need to detect "issued in the future" misconfigurations or clock skew. |
 | exposeExpiredMetric | bool | `true` | Expose the `x509_cert_expired` and `x509_crl_stale` gauges. The built-in expiry and CRL alerts use timestamps and still work with these gauges disabled. |
@@ -649,7 +653,7 @@ prometheusPodMonitor:
 | podListenPort | int | `9793` | TCP port to expose Pods on (whether kube-rbac-proxy is enabled or not) |
 | probeListenPort | int | `0` | TCP port for a separate plain-HTTP server exposing only `/healthz` and `/readyz`, used as the kubelet probe target. `0` disables it; the chart auto-enables `8080` when the main `/metrics` port is auth-gated (`webConfiguration` set or `rbacProxy.enabled`), so kubelet probes can succeed without a TLS / mTLS / Bearer credential. Set explicitly to override the auto-default. This port, `podListenPort` and the proxy upstream port (when enabled) must be distinct. |
 | hostNetwork | bool | `false` | Use the node network for hostPath DaemonSets only. The Secrets and caBundle Deployment keeps its Pod network. Avoid scheduling multiple host-networked exporters on the same node with the same ports. |
-| web.enableStats | bool | `true` | Expose internal cache statistics via HTML on the root endpoint (/) |
+| web.enableStats | bool | `true` | Show certificate and CRL counts, source health, errors and informer statistics on the HTML page at `/`. |
 | webConfiguration | string | `""` | HTTP server configuration for enabling TLS and authentication (password, mTLS) ; see [documentation at Exporter Toolkit](https://github.com/prometheus/exporter-toolkit/blob/master/docs/web-configuration.md) |
 | webConfigurationExistingSecret | string | `""` | Load the HTTP server configuration from an existing Secret instead of `webConfiguration`. Key must be `webconfig.yaml`. |
 | service.create | bool | `true` | Should a Service be installed, targeting all Deployment and DaemonSet instances (required for ServiceMonitor) |
@@ -658,8 +662,8 @@ prometheusPodMonitor:
 | service.annotations | object | `{}` | Annotations to add to the Service |
 | service.extraLabels | object | `{}` | Additional labels to add to the Service |
 | prometheusServiceMonitor.create | bool | `true` | Should a ServiceMonitor object be installed to scrape this exporter. For prometheus-operator (kube-prometheus) users. |
-| prometheusServiceMonitor.scrapeInterval | string | `"60s"` | Target scrape interval set in the ServiceMonitor |
-| prometheusServiceMonitor.scrapeTimeout | string | `"30s"` | Target scrape timeout set in the ServiceMonitor |
+| prometheusServiceMonitor.scrapeInterval | string | `"60s"` | ServiceMonitor scrape interval as a Prometheus duration (e.g. `1m30s`). Set to `""` to inherit the global interval. |
+| prometheusServiceMonitor.scrapeTimeout | string | `"30s"` | ServiceMonitor scrape timeout. Must not exceed the interval. Set to `""` to omit the timeout. |
 | prometheusServiceMonitor.extraLabels | object | `{}` | Additional labels to add to ServiceMonitor objects |
 | prometheusServiceMonitor.extraAnnotations | object | `{}` | Additional annotations to add to ServiceMonitor objects |
 | prometheusServiceMonitor.metricRelabelings | list | `[]` | Metric relabel config for the ServiceMonitor, see: https://github.com/prometheus-operator/prometheus-operator/blob/main/Documentation/api-reference/api.md#monitoring.coreos.com/v1.Endpoint |
@@ -668,8 +672,8 @@ prometheusPodMonitor:
 | prometheusServiceMonitor.basicAuth | object | `{}` | BasicAuth credentials for the ServiceMonitor endpoint (Secret key selectors for `username` and `password`). Requires `scheme: https` (the chart refuses to render credentials over plaintext HTTP) and is mutually exclusive with `rbacProxy.enabled`, which authenticates scrapes with the Prometheus ServiceAccount bearer token — the chart refuses to render both. See: https://github.com/prometheus-operator/prometheus-operator/blob/main/Documentation/api-reference/api.md#monitoring.coreos.com/v1.BasicAuth |
 | prometheusServiceMonitor.tlsConfig | object | `{}` | ServiceMonitor TLS settings. With the proxy the chart supplies the Service DNS name and trusts the generated certificate. Set `ca` for an external private CA. |
 | prometheusPodMonitor.create | bool | `false` | Should a PodMonitor object be installed to scrape this exporter. For prometheus-operator (kube-prometheus) users. |
-| prometheusPodMonitor.scrapeInterval | string | `"60s"` | Target scrape interval set in the PodMonitor |
-| prometheusPodMonitor.scrapeTimeout | string | `"30s"` | Target scrape timeout set in the PodMonitor |
+| prometheusPodMonitor.scrapeInterval | string | `"60s"` | PodMonitor scrape interval as a Prometheus duration (e.g. `1m30s`). Set to `""` to inherit the global interval. |
+| prometheusPodMonitor.scrapeTimeout | string | `"30s"` | PodMonitor scrape timeout. Must not exceed the interval. Set to `""` to omit the timeout. |
 | prometheusPodMonitor.extraLabels | object | `{}` | Additional labels to add to PodMonitor objects |
 | prometheusPodMonitor.metricRelabelings | list | `[]` | Metric relabel config for the PodMonitor, see: https://github.com/prometheus-operator/prometheus-operator/blob/main/Documentation/api-reference/api.md#monitoring.coreos.com/v1.Endpoint |
 | prometheusPodMonitor.relabelings | list | `[]` | Relabel config for the PodMonitor, see: https://github.com/prometheus-operator/prometheus-operator/blob/main/Documentation/api-reference/api.md#monitoring.coreos.com/v1.Endpoint |
@@ -692,7 +696,7 @@ prometheusPodMonitor:
 | prometheusRules.kubeTransportErrorsSustainedSeverity | string | `"critical"` | Severity for the KubeTransportErrorsSustained alerting rule (critical band — warning condition has held for ≥30min) |
 | prometheusRules.alertOnKeystorePassphraseFailures | bool | `true` | Should the KeystorePassphraseFailures alerting rule be created to notify when PKCS#12 or JKS/JCEKS decoding fails with `bad_passphrase`. A misconfigured passphraseKey/passphraseSecretRef would otherwise leak only into logs and a counter that no one watches. |
 | prometheusRules.keystorePassphraseFailuresSeverity | string | `"warning"` | Severity for the KeystorePassphraseFailures alerting rule |
-| prometheusRules.alertOnCertificateError | bool | `true` | Should the CertificateError alerting rule be created to notify when the exporter can't decode or process a certificate. Depends on `exposePerCertificateErrorMetrics: true` — without it the underlying `x509_cert_error` series isn't emitted and the rule is a silent no-op. |
+| prometheusRules.alertOnCertificateError | bool | `true` | Create the CertificateError alert for individual certificate or CRL decoding failures. Requires `exposePerCertificateErrorMetrics: true` to emit `x509_cert_error`. |
 | prometheusRules.certificateErrorSeverity | string | `"warning"` | Severity for the CertificateError alerting rule |
 | prometheusRules.certificateRenewalsSeverity | string | `"warning"` | Severity for the CertificateRenewal alerting rule |
 | prometheusRules.certificateExpirationsSeverity | string | `"critical"` | Severity for the CertificateExpiration alerting rule |
@@ -705,6 +709,7 @@ prometheusPodMonitor:
 | prometheusRules.crlWarningDaysLeft | int | `7` | Raise a warning alert when fewer than this many days are left before a CRL reaches its nextUpdate. CRLs are typically refreshed daily to weekly; 7 days gives a comfortable margin for a publisher running on a weekly cadence. |
 | prometheusRules.crlNeedsRefreshSeverity | string | `"warning"` | Severity for the CRLNeedsRefresh alerting rule |
 | prometheusRules.crlStaleSeverity | string | `"critical"` | Severity for the CRLStale alerting rule (the CRL's nextUpdate is in the past) |
+| prometheusRules.crlMissingNextUpdateSeverity | string | `"warning"` | Severity for CRLMissingNextUpdate when a CRL has no nextUpdate date for 15 minutes. |
 | prometheusRules.disableBuiltinAlertGroup | bool | `false` | Skip all built-in alerts when using extraAlertGroups |
 | prometheusRules.extraAlertGroups | list | `[]` | Additional alert groups for custom configuration (example in `values.yaml`) |
 | prometheusRules.alertExprOverrides | object | `{}` | Map of alertName -> Prometheus expression that replaces the default `expr:` of the built-in rule with the same name. Use it to filter labels or group observations across scrape targets. The example below selects the nearest upcoming renewal per cluster, subject and location. |

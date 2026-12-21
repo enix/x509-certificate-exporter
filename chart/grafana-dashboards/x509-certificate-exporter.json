@@ -479,7 +479,7 @@
         "w": 3,
         "h": 4
       },
-      "description": "CRLs past nextUpdate. No data means no CRLs were observed.",
+      "description": "CRLs past nextUpdate. No data means no CRL with a known deadline was observed. CRLMissingNextUpdate covers missing dates.",
       "id": 105,
       "options": {
         "colorMode": "value",
@@ -2526,7 +2526,7 @@
         }
       ],
       "type": "table",
-      "description": "Next 100 CRL updates including overdue entries, independently of the certificate window. Yellow indicates that a refresh is due soon."
+      "description": "Next 100 known CRL deadlines including overdue entries, independently of the certificate window. Yellow indicates that a refresh is due soon."
     },
     {
       "datasource": {

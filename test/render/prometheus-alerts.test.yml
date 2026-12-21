@@ -47,6 +47,41 @@ tests:
       - expr: 'ALERTS{alertname="SourceDown",alertstate="firing"}'
         eval_time: 8m
         exp_samples: []
+  - name: a missing nextUpdate is tracked per CRL and does not imply staleness
+    interval: 1m
+    input_series:
+      # Only CRL 42 has a nextUpdate until minute 16. The two CRLs
+      # share an issuer and file, so matching must retain crl_number.
+      - series: 'x509_crl_this_update{issuer_CN="test-ca",filename="bundle.pem",crl_number="41"}'
+        values: '0+0x15 960'
+      - series: 'x509_crl_next_update{issuer_CN="test-ca",filename="bundle.pem",crl_number="41"}'
+        values: '_x16 864000'
+      - series: 'x509_crl_this_update{issuer_CN="test-ca",filename="bundle.pem",crl_number="42"}'
+        values: '0+0x16'
+      - series: 'x509_crl_next_update{issuer_CN="test-ca",filename="bundle.pem",crl_number="42"}'
+        values: '864000+0x16'
+    promql_expr_test:
+      - expr: 'ALERTS{alertname=~"CRL.*"}'
+        eval_time: 14m
+        exp_samples:
+          - labels: 'ALERTS{alertname="CRLMissingNextUpdate",alertstate="pending",issuer_CN="test-ca",filename="bundle.pem",crl_number="41",severity="warning"}'
+            value: 1
+      - expr: 'ALERTS{alertname=~"CRL.*"}'
+        eval_time: 15m
+        exp_samples:
+          - labels: 'ALERTS{alertname="CRLMissingNextUpdate",alertstate="firing",issuer_CN="test-ca",filename="bundle.pem",crl_number="41",severity="warning"}'
+            value: 1
+      - expr: 'ALERTS{alertname=~"CRL.*"}'
+        eval_time: 16m
+        exp_samples: []
+    alert_rule_test:
+      - alertname: CRLMissingNextUpdate
+        eval_time: 15m
+        exp_alerts:
+          - exp_labels: {severity: warning, issuer_CN: test-ca, filename: bundle.pem, crl_number: "41"}
+            exp_annotations:
+              summary: CRL is missing nextUpdate
+              description: CRL issued by `test-ca` has no nextUpdate at location `bundle.pem`. The exporter cannot determine when this CRL becomes stale.
   - name: CRL alerts work without the optional stale gauge
     interval: 1m
     input_series:
@@ -118,16 +153,16 @@ tests:
         exp_alerts:
           - exp_labels: {severity: warning, secret_namespace: apps, secret_name: web, secret_key: tls.crt}
             exp_annotations:
-              summary: Certificate cannot be decoded
-              description: Certificate could not be decoded in Kubernetes secret `apps/web` (key `tls.crt`)
+              summary: Certificate or CRL block cannot be decoded
+              description: Certificate or CRL block cannot be decoded in Kubernetes secret `apps/web` (key `tls.crt`)
           - exp_labels: {severity: warning, source_name: external}
             exp_annotations:
-              summary: Certificate cannot be decoded
-              description: Certificate could not be decoded from source `external`
+              summary: Certificate or CRL block cannot be decoded
+              description: Certificate or CRL block cannot be decoded from source `external`
           - exp_labels: {severity: warning}
             exp_annotations:
-              summary: Certificate cannot be decoded
-              description: Certificate could not be decoded at an unknown location
+              summary: Certificate or CRL block cannot be decoded
+              description: Certificate or CRL block cannot be decoded at an unknown location
       - alertname: CertificateExpiration
         eval_time: 15m
         exp_alerts:

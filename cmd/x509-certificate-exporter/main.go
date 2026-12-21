@@ -658,7 +658,7 @@ func buildKubeSource(s config.Source, ready func(bool), reg *registry.Registry, 
 	var secretSelector k8ssource.Selectors
 	var secretFilter k8ssource.SecretFilter
 	if s.Secrets != nil {
-		secretSelector.LabelSelector = buildLabelSelector(s.Secrets.IncludeLabels, s.Secrets.ExcludeLabels)
+		secretSelector.LabelSelector = config.LabelSelector(s.Secrets.IncludeLabels, s.Secrets.ExcludeLabels)
 		secretFilter.IncludeNames = nonWildcard(s.Secrets.Include)
 		secretFilter.ExcludeNames = s.Secrets.Exclude
 		// When all rules target the same Secret type (e.g. kubernetes.io/tls),
@@ -725,7 +725,7 @@ func buildCABundleSource(s config.Source, ready func(bool), reg *registry.Regist
 		ResyncEvery:   s.Interval(),
 		IncludeNames:  nonWildcard(cb.Include),
 		ExcludeNames:  cb.Exclude,
-		LabelSelector: buildLabelSelector(cb.IncludeLabels, cb.ExcludeLabels),
+		LabelSelector: config.LabelSelector(cb.IncludeLabels, cb.ExcludeLabels),
 		ExposedLabels: cb.ExposeLabels,
 		OnReady:       ready,
 		OnHealth:      func(up bool) { reg.MarkSourceUp(s.Kind, s.Name, up) },
@@ -759,24 +759,6 @@ func nonWildcard(names []string) []string {
 		return nil
 	}
 	return names
-}
-
-// buildLabelSelector turns IncludeLabels/ExcludeLabels (each entry being
-// either "key" or "key=value") into a Kubernetes label-selector string.
-// The result is passed as the server-side LabelSelector on every LIST and
-// WATCH call, so no client-side matching is needed for label rules on
-// Secrets and CA bundles. An empty result means "no constraint".
-func buildLabelSelector(include, exclude []string) string {
-	parts := make([]string, 0, len(include)+len(exclude))
-	parts = append(parts, include...)
-	for _, l := range exclude {
-		if eq := strings.IndexByte(l, '='); eq >= 0 {
-			parts = append(parts, l[:eq]+"!="+l[eq+1:])
-		} else {
-			parts = append(parts, "!"+l)
-		}
-	}
-	return strings.Join(parts, ",")
 }
 
 // A custom Secret type can contain field selector delimiters. Escape it

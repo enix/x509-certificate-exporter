@@ -456,10 +456,21 @@ func validateSource(i int, s Source) error {
 			if err := validateNameFilters(prefix+".namespaces", s.Namespaces.Include, s.Namespaces.Exclude, true); err != nil {
 				return err
 			}
+			if err := validateNamespaceLabels(prefix+".namespaces.includeLabels", s.Namespaces.IncludeLabels); err != nil {
+				return err
+			}
+			if err := validateNamespaceLabels(prefix+".namespaces.excludeLabels", s.Namespaces.ExcludeLabels); err != nil {
+				return err
+			}
 		}
 		if s.Secrets != nil {
 			if err := validateNameFilters(prefix+".secrets", s.Secrets.Include, s.Secrets.Exclude, s.WatchesSecrets()); err != nil {
 				return err
+			}
+			if s.WatchesSecrets() {
+				if err := validateLabelSelector(prefix+".secrets", s.Secrets.IncludeLabels, s.Secrets.ExcludeLabels); err != nil {
+					return err
+				}
 			}
 			for j, rule := range s.Secrets.Types {
 				field := fmt.Sprintf("%s.secrets.types[%d].keyPatterns", prefix, j)
@@ -490,6 +501,7 @@ func validateSource(i int, s Source) error {
 		if err := validateNameFilters(prefix+".cabundles", s.CABundles.Include, s.CABundles.Exclude, true); err != nil {
 			return err
 		}
+		return validateLabelSelector(prefix+".cabundles", s.CABundles.IncludeLabels, s.CABundles.ExcludeLabels)
 	case "":
 		return fmt.Errorf("%s.kind: required", prefix)
 	default:

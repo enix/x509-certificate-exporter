@@ -121,6 +121,16 @@ allows every name subject to exclusions, and `keyPatterns: []` selects
 no keys for that rule. A Kubernetes source still needs at least one key
 pattern across all its Secret and ConfigMap rules.
 
+Use `includeLabels: []` and `excludeLabels: []` to leave labels
+unrestricted. Blank entries in active label filters now fail startup.
+For namespace labels, the exporter accepts a key (any value) or
+`key=value`. For example, `team=` matches an explicitly empty label and
+skips objects without that label. For Secrets and CA bundles, the
+exporter validates the combined selector with the Kubernetes parser.
+You can keep expressions such as `includeLabels: ["env in (prod,qa)"]`.
+Invalid active selectors prevent startup of the whole exporter. Fix
+the reported source before restarting it.
+
 ## Which certificate and passphrase encodings work?
 
 - **PEM and DER**. A `CERTIFICATE` block or a raw DER certificate file

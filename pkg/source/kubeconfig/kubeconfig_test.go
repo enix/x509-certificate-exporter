@@ -96,6 +96,34 @@ func TestHealthTracksScansAndReferences(t *testing.T) {
 	}
 }
 
+func TestKubeconfigDuplicatePaths(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "config")
+	alias := dir + "/./config" // distinct source label, same file
+	paths := []string{path, alias, path}
+	src := New(Options{Name: "kc", Paths: paths}, nopLogger())
+	sink := &fakeSink{}
+	if err := os.WriteFile(path, []byte("clusters:\n- name: c\n  cluster:\n    certificate-authority: missing.pem\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	src.runOnce(t.Context(), sink, true)
+	if len(sink.upsert) != 2 {
+		t.Fatalf("want one failure per distinct path, got %d", len(sink.upsert))
+	}
+	for i, b := range sink.upsert {
+		if b.Source.Location != paths[i] || len(b.Errors) != 1 || b.Errors[0].Reason != cert.ReasonReadFailed {
+			t.Errorf("unexpected bundle for %q: %+v", paths[i], b)
+		}
+	}
+	if err := os.WriteFile(path, []byte("clusters: []\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	src.runOnce(t.Context(), sink, false)
+	if len(sink.delete) != 2 {
+		t.Fatalf("want both paths withdrawn, got %v", sink.delete)
+	}
+}
+
 func TestKubeconfigEmbeddedData(t *testing.T) {
 	dir := t.TempDir()
 	caPEM := makeCert(t, "ca")
@@ -221,11 +249,47 @@ func TestRelativeReferenceAcrossKubeconfigMounts(t *testing.T) {
 	config := filepath.Join(clients, "team", "admin.conf")
 	for _, ref := range []string{
 		filepath.Join(host, "pki", "ca.pem"),
+		filepath.Join(host, "clients") + "/team/../../pki/ca.pem",
 		filepath.Join("..", "..", "pki", "ca.pem"),
 	} {
 		if got, err := src.readReference(config, ref); err != nil || string(got) != "ca" {
 			t.Errorf("reference %q: got %q, err=%v", ref, got, err)
 		}
+	}
+	if _, err := src.readReference(config, filepath.Join(host, "clients")+"/../pki/missing/../ca.pem"); err == nil {
+		t.Error("missing component inside the selected mount was ignored")
+	}
+}
+
+func TestAbsoluteReferenceWithinMount(t *testing.T) {
+	host, mount := t.TempDir(), t.TempDir()
+	if err := os.MkdirAll(filepath.Join(mount, "versions", "v2"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink("versions/v2", filepath.Join(mount, "current")); err != nil {
+		t.Fatal(err)
+	}
+	for file, data := range map[string]string{"ca.pem": "top", "versions/ca.pem": "versioned"} {
+		if err := os.WriteFile(filepath.Join(mount, file), []byte(data), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	src := New(Options{PathMappings: []fileglob.PathMapping{{From: host, To: mount}}}, nopLogger())
+	config := filepath.Join(mount, "admin.conf")
+	for _, prefix := range []string{host, mount, filepath.Dir(host) + "/./" + filepath.Base(host)} {
+		ref := prefix + "/current/../ca.pem"
+		if got, err := src.readReference(config, ref); err != nil || string(got) != "versioned" {
+			t.Errorf("reference %q: got %q, err=%v", ref, got, err)
+		}
+		for _, suffix := range []string{"ca.pem/", "ca.pem/.", "missing/../ca.pem", "ca.pem/../ca.pem"} {
+			if _, err := src.readReference(config, prefix+"/"+suffix); err == nil {
+				t.Errorf("expected a read error for %s/%s", prefix, suffix)
+			}
+		}
+	}
+	// Like client-go, join relative references with the config directory.
+	if got, err := src.readReference(config, "current/../ca.pem"); err != nil || string(got) != "top" {
+		t.Errorf("relative reference: got %q, err=%v", got, err)
 	}
 }
 

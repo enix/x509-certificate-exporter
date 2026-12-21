@@ -8,6 +8,7 @@
 package kubeconfig
 
 import (
+	"cmp"
 	"context"
 	"encoding/base64"
 	"fmt"
@@ -75,6 +76,19 @@ func New(opts Options, logger *slog.Logger) *Source {
 	}
 	if opts.RefreshInterval <= 0 {
 		opts.RefreshInterval = DefaultRefreshInterval
+	}
+	// Each path is a source label. Scan an exact repeat just once so
+	// it cannot double-count errors, but keep distinct aliases intact.
+	if len(opts.Paths) > 1 {
+		seen := make(map[string]bool, len(opts.Paths))
+		paths := make([]string, 0, len(opts.Paths))
+		for _, path := range opts.Paths {
+			if !seen[path] {
+				seen[path] = true
+				paths = append(paths, path)
+			}
+		}
+		opts.Paths = paths
 	}
 	return &Source{
 		opts:   opts,
@@ -290,12 +304,27 @@ func (s *Source) readReference(configPath, ref string) ([]byte, error) {
 	if mount == "" {
 		return nil, fmt.Errorf("certificate reference %q is outside the configured mounts", ref)
 	}
+	if absolute && ref != filepath.Clean(ref) {
+		name = originalSuffix(cmp.Or(host, mount), ref, name)
+	}
 	root, err := os.OpenRoot(mount)
 	if err != nil {
 		return nil, err
 	}
 	defer func() { _ = root.Close() }()
 	return root.ReadFile(name)
+}
+
+// Mount selection is lexical, so an absolute reference can still cross
+// between declared host directories via "..". Once inside the chosen
+// mount, let os.Root resolve links, parent components and trailing slashes.
+func originalSuffix(dir, ref, fallback string) string {
+	for i := len(dir) - 1; i < len(ref); i++ {
+		if os.IsPathSeparator(ref[i]) && filepath.Clean(ref[:i+1]) == dir && filepath.IsLocal(ref[i+1:]) {
+			return ref[i+1:]
+		}
+	}
+	return fallback
 }
 
 func relativeTo(dir, path string) (string, bool) {

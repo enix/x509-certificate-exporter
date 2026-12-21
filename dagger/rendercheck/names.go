@@ -41,3 +41,34 @@ func checkNameScalars(n *yaml.Node) error {
 	}
 	return nil
 }
+
+// ValidateSharedExternalAccount checks both Pod templates and ensures the
+// chart leaves ownership of the shared account and RBAC to the operator.
+func ValidateSharedExternalAccount(rendered string) error {
+	decoder := yaml.NewDecoder(strings.NewReader(rendered))
+	want := map[string]bool{"Deployment": true, "DaemonSet": true}
+	for {
+		var doc watchResource
+		if err := decoder.Decode(&doc); errors.Is(err, io.EOF) {
+			break
+		} else if err != nil {
+			return err
+		}
+		switch doc.Kind {
+		case "ServiceAccount", "ClusterRole", "ClusterRoleBinding":
+			return fmt.Errorf("rbac.create=false rendered %s %q", doc.Kind, doc.Metadata.Name)
+		case "Deployment", "DaemonSet":
+			if !want[doc.Kind] {
+				return fmt.Errorf("unexpected second %s %q", doc.Kind, doc.Metadata.Name)
+			}
+			if got := doc.Spec.Template.Spec.ServiceAccountName; got != "shared" {
+				return fmt.Errorf("%s %q uses account %q, want shared", doc.Kind, doc.Metadata.Name, got)
+			}
+			delete(want, doc.Kind)
+		}
+	}
+	if len(want) != 0 {
+		return fmt.Errorf("missing workloads for shared account: %v", want)
+	}
+	return nil
+}

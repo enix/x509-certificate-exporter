@@ -132,10 +132,11 @@ func (m *X509Ce) TestHelmRender(ctx context.Context) (string, error) {
 	}
 	sort.Strings(expectPassFiles)
 	manifestChecks := map[string]func(string) error{
-		"daemonset-env":    rendercheck.ValidateDaemonSetEnv,
-		"http-probes":      rendercheck.ValidateHTTPProbes,
-		"metadata":         rendercheck.ValidateMetadata,
-		"names-as-strings": rendercheck.ValidateStringNames,
+		"daemonset-env":           rendercheck.ValidateDaemonSetEnv,
+		"http-probes":             rendercheck.ValidateHTTPProbes,
+		"metadata":                rendercheck.ValidateMetadata,
+		"names-as-strings":        rendercheck.ValidateStringNames,
+		"shared-external-account": rendercheck.ValidateSharedExternalAccount,
 	}
 	for _, expect := range expectPassFiles {
 		name := strings.TrimSuffix(expect, ".expect-pass.txt")

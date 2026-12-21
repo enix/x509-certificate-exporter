@@ -27,7 +27,8 @@ type watchResource struct {
 }
 
 type watchPod struct {
-	Volumes []struct {
+	ServiceAccountName string `yaml:"serviceAccountName"`
+	Volumes            []struct {
 		Name      string
 		ConfigMap struct{ Name string } `yaml:"configMap"`
 		Secret    struct {

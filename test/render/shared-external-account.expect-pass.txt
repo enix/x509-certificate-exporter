@@ -1,3 +1,2 @@
-kind: Deployment
+# ValidateSharedExternalAccount checks both Pod templates and absence of created RBAC.
 kind: DaemonSet
-serviceAccountName: "shared"

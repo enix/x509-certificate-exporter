@@ -13,9 +13,13 @@
   {{- end -}}
   {{- $_ := set $lists "secretsExporter.includeNamespaces" $source.includeNamespaces -}}
   {{- $_ := set $lists "secretsExporter.excludeNamespaces" $source.excludeNamespaces -}}
+  {{- $_ := set $lists "secretsExporter.includeNamespaceLabels" $source.includeNamespaceLabels -}}
+  {{- $_ := set $lists "secretsExporter.excludeNamespaceLabels" $source.excludeNamespaceLabels -}}
   {{- if $hasSecretRule -}}
     {{- $_ := set $lists "secretsExporter.includeSecrets" $source.includeSecrets -}}
     {{- $_ := set $lists "secretsExporter.excludeSecrets" $source.excludeSecrets -}}
+    {{- $_ := set $lists "secretsExporter.includeLabels" $source.includeLabels -}}
+    {{- $_ := set $lists "secretsExporter.excludeLabels" $source.excludeLabels -}}
   {{- end -}}
   {{- range $index, $rule := $source.secretTypes -}}
     {{- if and (hasKey $rule "key") (not (trim $rule.key)) -}}
@@ -38,6 +42,8 @@
 {{- if $ca.enabled -}}
   {{- $_ := set $lists "cabundlesExporter.includeNames" $ca.includeNames -}}
   {{- $_ := set $lists "cabundlesExporter.excludeNames" $ca.excludeNames -}}
+  {{- $_ := set $lists "cabundlesExporter.includeLabels" $ca.includeLabels -}}
+  {{- $_ := set $lists "cabundlesExporter.excludeLabels" $ca.excludeLabels -}}
 {{- end -}}
 {{- range $field, $entries := $lists -}}
   {{- range $index, $entry := $entries -}}

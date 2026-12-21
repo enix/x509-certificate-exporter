@@ -295,6 +295,13 @@ to that namespace. Otherwise the exporter watches cluster-wide and
 filters namespaces locally. Namespace label filters also enable a
 Namespace watch to track changes in membership.
 
+Use `key` or `key=value` for namespace label filters and exclusions.
+`key=` matches a present label with an empty value. For Secrets and
+caBundles, `includeLabels` can also contain Kubernetes selectors such
+as `"env in (prod,qa)"`. Helm rejects blank entries in active label
+filters. The exporter checks the selector syntax at startup and exits
+if any active filter is invalid. Use `[]` to leave labels unrestricted.
+
 When upgrading, remove empty or whitespace-only entries from active
 namespace, Secret, ConfigMap and caBundle name filters and data key
 lists. Both Helm and the exporter reject these entries. Empty lists

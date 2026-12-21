@@ -6,3 +6,5 @@ cabundlesExporter:
   enabled: false
   includeNames: [""]
   excludeNames: [" "]
+  includeLabels: [""]
+  excludeLabels: [" "]

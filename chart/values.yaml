@@ -505,7 +505,7 @@ secretsExporter:
   #   value: "1"
 
 cabundlesExporter:
-  # -- Should the cluster-wide caBundle exporter be active. Watches inline `caBundle` PEM fields of admission resources (and other API discovery resources) cluster-wide and emits one series per (resource, webhook entry). Opt-in because it requires cluster-scoped get+list+watch on the corresponding API groups.
+  # -- Should the cluster-wide caBundle exporter be active. Watches inline `caBundle` PEM fields of admission resources (and other API discovery resources) cluster-wide and emits one series per (resource, webhook entry). Opt-in because it requires cluster-wide `list` and `watch` on each enabled resource.
   enabled: false
   # @schema
   # type: object

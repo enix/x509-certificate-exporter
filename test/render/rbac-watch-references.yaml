@@ -1,0 +1,27 @@
+secretsExporter:
+  # Names and Secret labels alone never require a namespace informer.
+  includeNamespaces: [team-*]
+  includeLabels: [watch]
+  configMapKeys: [ca.crt]
+  secretTypes:
+    - type: Opaque
+      key: store.jks
+      format: jks
+      jks:
+        passphraseSecretRef: {name: zulu, key: password}
+      pkcs12:
+        passphraseSecretRef: {name: wrong-format, key: password}
+    - type: Opaque
+      keyPatterns: ['\.p12$']
+      format: pkcs12
+      pkcs12:
+        passphraseSecretRef: {namespace: shared, name: alpha, key: password}
+    - type: Opaque
+      key: second.jks
+      format: jks
+      jks:
+        passphraseSecretRef: {namespace: shared, name: zulu, key: other}
+    - type: Opaque
+      key: tls.crt
+      jks:
+        passphraseSecretRef: {name: ignored-by-pem, key: password}

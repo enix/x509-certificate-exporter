@@ -1,0 +1,3 @@
+# rendercheck verifies the exact verbs and sorted, unique Secret names.
+kind: ClusterRole
+resourceNames:

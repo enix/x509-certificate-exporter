@@ -246,6 +246,28 @@ Secrets exporter Deployment
 {{ include "x509-certificate-exporter.fullname" . }}
 {{- end -}}
 
+{{/* A Secret rule with an empty keyPatterns list starts no watch and
+cannot trigger a passphrase lookup. Return an empty string when inactive. */}}
+{{- define "x509-certificate-exporter.activeSecretRule" -}}
+{{- if or .key .keyPatterns -}}true{{- end -}}
+{{- end -}}
+
+{{/* extraArgs also applies to a caBundle-only Deployment. Kong accepts a
+bare boolean flag or an explicit =value. The last occurrence wins. */}}
+{{- define "x509-certificate-exporter.cliWatchesSecrets" -}}
+{{- $watch := false -}}
+{{- range . -}}
+  {{- if eq . "--" -}}
+    {{- break -}}
+  {{- else if eq . "--watch-kube-secrets" -}}
+    {{- $watch = true -}}
+  {{- else if hasPrefix "--watch-kube-secrets=" . -}}
+    {{- $watch = has (trimPrefix "--watch-kube-secrets=" . | lower) (list "true" "yes" "1") -}}
+  {{- end -}}
+{{- end -}}
+{{- if $watch -}}true{{- end -}}
+{{- end -}}
+
 {{/* Both the resource and the Deployment volume must use the same kind.
 Inspect both blocks because the chart renders them even on mixed rules. */}}
 {{- define "x509-certificate-exporter.deploymentConfigKind" -}}

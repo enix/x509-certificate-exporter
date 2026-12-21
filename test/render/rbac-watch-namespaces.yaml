@@ -1,0 +1,10 @@
+secretsExporter:
+  excludeNamespaceLabels: [skip]
+  configMapKeys: [ca.crt]
+  # An inactive rule must grant neither a Secret watch nor a named GET.
+  secretTypes:
+    - type: Opaque
+      keyPatterns: []
+      format: jks
+      jks:
+        passphraseSecretRef: {name: inactive, key: password}

@@ -276,6 +276,22 @@ Otherwise it keeps the ConfigMap. The name and mount path stay the same.
 **Helm still stores literal values in its release history.** Switching to
 a reference does not remove literals from earlier revisions.
 
+### Kubernetes API permissions
+
+With `rbac.create: true`, the Deployment's ClusterRole grants `list`
+and `watch` on the resources selected for collection. A ConfigMap-only
+source needs no Secret access. An active Secret rule or an explicit
+`--watch-kube-secrets` flag in `secretsExporter.extraArgs` enables
+Secret collection. Namespace access is required only for namespace
+label filters. Each enabled caBundle kind adds its own rule.
+
+Only active PKCS#12 and JKS rules with a named `passphraseSecretRef`
+add `get` on Secrets. The rule uses `resourceNames` and applies to
+those names across namespaces. The exporter reads each reference in
+its configured namespace or the namespace of the keystore Secret.
+Name and label filters control collection within the permissions
+granted by the ClusterRole.
+
 ### Watching ConfigMaps
 
 Set `secretsExporter.configMapKeys` to a list of data keys and

@@ -1,0 +1,8 @@
+secretsExporter:
+  enabled: false
+  extraArgs: [--watch-kube-secrets=false]
+cabundlesExporter:
+  enabled: true
+  resources:
+    mutating: false
+    validating: true

@@ -1,0 +1,2 @@
+kind: ClusterRole
+excludeLabels: ["skip"]

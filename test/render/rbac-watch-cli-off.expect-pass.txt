@@ -1,0 +1,2 @@
+kind: ClusterRole
+- "--watch-kube-secrets=false"

@@ -1,0 +1,13 @@
+secretsExporter:
+  enabled: false
+  # Only the legacy CLI watch is active. The YAML source stays disabled.
+  includeNamespaceLabels: [inactive]
+  configMapKeys: [ca.crt]
+  extraArgs: [--watch-kube-secrets]
+cabundlesExporter:
+  enabled: true
+  resources:
+    mutating: false
+    validating: false
+    apiservice: true
+    crdConversion: true

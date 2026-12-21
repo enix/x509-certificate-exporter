@@ -276,6 +276,22 @@ Otherwise it keeps the ConfigMap. The name and mount path stay the same.
 **Helm still stores literal values in its release history.** Switching to
 a reference does not remove literals from earlier revisions.
 
+### Kubernetes API permissions
+
+With `rbac.create: true`, the Deployment's ClusterRole grants `list`
+and `watch` on the resources selected for collection. A ConfigMap-only
+source needs no Secret access. An active Secret rule or an explicit
+`--watch-kube-secrets` flag in `secretsExporter.extraArgs` enables
+Secret collection. Namespace access is required only for namespace
+label filters. Each enabled caBundle kind adds its own rule.
+
+Only active PKCS#12 and JKS rules with a named `passphraseSecretRef`
+add `get` on Secrets. The rule uses `resourceNames` and applies to
+those names across namespaces. The exporter reads each reference in
+its configured namespace or the namespace of the keystore Secret.
+Name and label filters control collection within the permissions
+granted by the ClusterRole.
+
 ### Watching ConfigMaps
 
 Set `secretsExporter.configMapKeys` to a list of data keys and
@@ -592,7 +608,7 @@ prometheusPodMonitor:
 | secretsExporter.kubeApiRateLimits.burstQueries | int | `10` | Burst bucket size for queries sent to the API server |
 | secretsExporter.listPageSize | int | `0` | Page size used by the paginated initial LIST against the Kubernetes API. The exporter processes each page inline and releases it to the GC before fetching the next, so peak memory during sync is roughly proportional to this × average secret size. Default `50` is conservative enough to keep the pod under 100 Mi even on clusters with many large Helm release secrets; raise it for faster sync on smaller objects, lower it on memory-constrained pods. `0` keeps the built-in default. |
 | secretsExporter.env | list | `[]` | Additional environment variables for the Secrets and caBundle exporter container |
-| cabundlesExporter.enabled | bool | `false` | Should the cluster-wide caBundle exporter be active. Watches inline `caBundle` PEM fields of admission resources (and other API discovery resources) cluster-wide and emits one series per (resource, webhook entry). Opt-in because it requires cluster-scoped get+list+watch on the corresponding API groups. |
+| cabundlesExporter.enabled | bool | `false` | Should the cluster-wide caBundle exporter be active. Watches inline `caBundle` PEM fields of admission resources (and other API discovery resources) cluster-wide and emits one series per (resource, webhook entry). Opt-in because it requires cluster-wide `list` and `watch` on each enabled resource. |
 | cabundlesExporter.resources | object | `{"apiservice":false,"crdConversion":false,"mutating":true,"validating":true}` | Per-resource opt-in. Each true flag adds the corresponding rule to the ClusterRole and starts the matching informer. Toggle off the resource kinds you don't use to keep the RBAC scope minimal. |
 | cabundlesExporter.resources.mutating | bool | `true` | Watch `MutatingWebhookConfiguration` resources (admissionregistration.k8s.io/v1). |
 | cabundlesExporter.resources.validating | bool | `true` | Watch `ValidatingWebhookConfiguration` resources (admissionregistration.k8s.io/v1). |

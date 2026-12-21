@@ -4,7 +4,7 @@
 {{- if $source.enabled -}}
   {{- $hasSecretRule := false -}}
   {{- range $source.secretTypes -}}
-    {{- if or .key .keyPatterns -}}
+    {{- if include "x509-certificate-exporter.activeSecretRule" . -}}
       {{- $hasSecretRule = true -}}
     {{- end -}}
   {{- end -}}

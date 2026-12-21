@@ -12,7 +12,7 @@
 //   - apiextensions.k8s.io/v1 CustomResourceDefinition (conversion webhook)
 //
 // All four target resources are cluster-scoped; the source therefore
-// requires cluster-wide get+list+watch on the corresponding API group
+// requires cluster-wide list and watch on the corresponding API group
 // (see chart/templates/clusterrole.yaml).
 //
 // Empty caBundle fields (e.g. `apiservice.spec.insecureSkipTLSVerify: true`
@@ -80,7 +80,7 @@ func (r Resources) EnabledKinds() []string {
 type Options struct {
 	Name string
 	// Client is a Kubernetes clientset for admission resources
-	// (MWC/VWC). Must have cluster-wide get+list+watch on the kinds
+	// (MWC/VWC). Must have cluster-wide list and watch on the kinds
 	// selected via Resources.Mutating / Resources.Validating.
 	Client kubernetes.Interface
 	// AggregatorClient watches `apiregistration.k8s.io/v1` APIService.

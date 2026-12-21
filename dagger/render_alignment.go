@@ -167,6 +167,9 @@ func (m *X509Ce) TestHelmRender(ctx context.Context) (string, error) {
 		if err := rendercheck.ValidateConfigFixture(name, stdout); err != nil {
 			return report.String(), fmt.Errorf("%s: %w", yamlPath, err)
 		}
+		if err := rendercheck.ValidateWatchRBACFixture(name, stdout); err != nil {
+			return report.String(), fmt.Errorf("%s: %w", yamlPath, err)
+		}
 		if check := manifestChecks[name]; check != nil {
 			if err := check(stdout); err != nil {
 				return report.String(), fmt.Errorf("%s: %w", yamlPath, err)

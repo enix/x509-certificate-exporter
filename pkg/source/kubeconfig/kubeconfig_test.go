@@ -16,6 +16,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -290,6 +291,24 @@ func TestAbsoluteReferenceWithinMount(t *testing.T) {
 	// Like client-go, join relative references with the config directory.
 	if got, err := src.readReference(config, "current/../ca.pem"); err != nil || string(got) != "top" {
 		t.Errorf("relative reference: got %q, err=%v", got, err)
+	}
+}
+
+func TestOriginalSuffix(t *testing.T) {
+	for _, tc := range []struct{ dir, ref, want string }{
+		{"/host", "/" + strings.Repeat("./", 8192) + "host/link/../ca.pem", "link/../ca.pem"},
+		{"/host", "/host/../host//./ca.pem/", "./ca.pem/"},
+		{"/host/pki", "/host/other/../pki/key/../ca.pem", "key/../ca.pem"},
+		{"/", "/../link/../ca.pem", "link/../ca.pem"},
+		{"/host", "/host//", "."},
+	} {
+		rel, ok := relativeTo(tc.dir, tc.ref)
+		if !ok {
+			t.Fatalf("expected a relative path under %q", tc.dir)
+		}
+		if got := originalSuffix(tc.dir, tc.ref, rel); got != tc.want {
+			t.Errorf("suffix of %.64q under %q = %q, want %q", tc.ref, tc.dir, got, tc.want)
+		}
 	}
 }
 

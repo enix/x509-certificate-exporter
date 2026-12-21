@@ -15,6 +15,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"time"
 
@@ -319,10 +320,36 @@ func (s *Source) readReference(configPath, ref string) ([]byte, error) {
 // between declared host directories via "..". Once inside the chosen
 // mount, let os.Root resolve links, parent components and trailing slashes.
 func originalSuffix(dir, ref, fallback string) string {
-	for i := len(dir) - 1; i < len(ref); i++ {
-		if os.IsPathSeparator(ref[i]) && filepath.Clean(ref[:i+1]) == dir && filepath.IsLocal(ref[i+1:]) {
-			return ref[i+1:]
+	// relativeTo already established that the cleaned path is under dir.
+	// The last descent to its depth enters that mount. Count components
+	// once, keeping the raw suffix even if it includes "link/../".
+	base := filepath.ToSlash(dir[len(filepath.VolumeName(dir)):])
+	mountDepth := strings.Count(strings.TrimSuffix(base, "/"), "/")
+	pos := len(filepath.VolumeName(ref))
+	start, depth := pos, 0
+	for part := range strings.SplitSeq(filepath.ToSlash(ref[pos:]), "/") {
+		pos += len(part) + 1
+		switch part {
+		case "", ".":
+			continue
+		case "..":
+			if depth > 0 {
+				depth--
+				continue
+			}
+			// A parent above the filesystem root stays at root.
+		default:
+			depth++
 		}
+		if depth == mountDepth {
+			start = pos
+		}
+	}
+	for start < len(ref) && os.IsPathSeparator(ref[start]) {
+		start++
+	}
+	if start < len(ref) && filepath.IsLocal(ref[start:]) {
+		return ref[start:]
 	}
 	return fallback
 }

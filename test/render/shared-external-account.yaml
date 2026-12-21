@@ -1,0 +1,11 @@
+# An external account can serve both workloads. The dashboard is disabled.
+rbac:
+  create: false
+  secretsExporter:
+    serviceAccountName: shared
+  hostPathsExporter:
+    serviceAccountName: shared
+hostPathsExporter:
+  daemonSets:
+    dashboard:
+      watchFiles: [/etc/node.pem]

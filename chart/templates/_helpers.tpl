@@ -76,6 +76,10 @@ binding every interface so kubelet can reach it.
 {{- end -}}
 {{- end -}}
 
+{{- define "x509-certificate-exporter.dashboardConfigMapName" -}}
+{{- printf "%s-dashboard" (include "x509-certificate-exporter.fullname" .) | trunc 63 | trimSuffix "-" -}}
+{{- end -}}
+
 {{/*
 Allow the release namespace to be overridden for multi-namespace deployments in combined charts
 */}}

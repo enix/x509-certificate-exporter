@@ -18,7 +18,28 @@
 {{- end -}}
 
 {{- /* The Deployment and a DaemonSet named secrets can target the same ConfigMap. */ -}}
-{{- $namedSecrets := hasKey (.Values.hostPathsExporter.daemonSets | default dict) "secrets" -}}
-{{- if and $namedSecrets (or $source.enabled $ca.enabled) (eq (include "x509-certificate-exporter.deploymentConfigKind" .) "ConfigMap") -}}
+{{- $daemonSets := .Values.hostPathsExporter.daemonSets | default dict -}}
+{{- $deployment := or $source.enabled $ca.enabled -}}
+{{- if and (hasKey $daemonSets "secrets") $deployment (eq (include "x509-certificate-exporter.deploymentConfigKind" .) "ConfigMap") -}}
   {{- fail "hostPathsExporter.daemonSets.secrets conflicts with the Deployment ConfigMap. Choose a different DaemonSet name" -}}
+{{- end -}}
+
+{{- /* The dashboard suffix can be truncated for a long release name. */ -}}
+{{- if .Values.grafana.createDashboard -}}
+  {{- $dashboard := include "x509-certificate-exporter.dashboardConfigMapName" . -}}
+  {{- $fullname := include "x509-certificate-exporter.fullname" . -}}
+  {{- range $name, $_ := $daemonSets -}}
+    {{- if eq (printf "%s-%s" $fullname $name) $dashboard -}}
+      {{- fail (printf "hostPathsExporter.daemonSets.%s conflicts with the Grafana dashboard ConfigMap %q. Choose a different DaemonSet name" $name $dashboard) -}}
+    {{- end -}}
+  {{- end -}}
+{{- end -}}
+
+{{- /* A shared external ServiceAccount is fine. Creating both would also
+      produce duplicate ClusterRoles and ClusterRoleBindings. */ -}}
+{{- if and .Values.rbac.create $deployment $daemonSets -}}
+  {{- $account := include "x509-certificate-exporter.secretsExporterServiceAccountName" . -}}
+  {{- if eq $account (include "x509-certificate-exporter.hostPathsExporterServiceAccountName" .) -}}
+    {{- fail (printf "rbac.secretsExporter.serviceAccountName and rbac.hostPathsExporter.serviceAccountName both resolve to %q. Choose distinct names when rbac.create=true" $account) -}}
+  {{- end -}}
 {{- end -}}

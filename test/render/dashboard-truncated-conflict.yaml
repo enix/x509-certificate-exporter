@@ -1,0 +1,8 @@
+# The 61-character prefix leaves room for "-d" of "-dashboard".
+fullnameOverride: a123456789012345678901234567890123456789012345678901234567890
+grafana:
+  createDashboard: true
+hostPathsExporter:
+  daemonSets:
+    d:
+      watchFiles: [/etc/node.pem]

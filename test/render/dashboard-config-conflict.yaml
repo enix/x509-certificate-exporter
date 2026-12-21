@@ -1,0 +1,6 @@
+grafana:
+  createDashboard: true
+hostPathsExporter:
+  daemonSets:
+    dashboard:
+      watchFiles: [/etc/node.pem]

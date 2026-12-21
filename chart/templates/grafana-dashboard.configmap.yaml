@@ -45,7 +45,7 @@
 apiVersion: v1
 kind: ConfigMap
 metadata:
-  name: {{ printf "%s-%s" (include "x509-certificate-exporter.fullname" $) "dashboard" | trunc 63 | trimSuffix "-" | toYaml }}
+  name: {{ include "x509-certificate-exporter.dashboardConfigMapName" . | toYaml }}
   namespace: {{ include "x509-certificate-exporter.namespace" . | quote }}
   labels:
     {{- include "x509-certificate-exporter.resourceLabels" (dict "root" . "extra" .Values.grafana.extraLabels

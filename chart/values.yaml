@@ -1157,7 +1157,7 @@ rbac:
     # @schema
     # type: [string, 'null']
     # @schema
-    # -- Name of the ServiceAccount for the Secrets exporter (required if `rbac.create=false`)
+    # -- ServiceAccount name for the Secrets and caBundle Deployment. With `rbac.create=false` this defaults to `default`. Use distinct names when the chart creates both ServiceAccounts.
     serviceAccountName:
     # @schema
     # type: object
@@ -1182,7 +1182,7 @@ rbac:
     # @schema
     # type: [string, 'null']
     # @schema
-    # -- Name of the ServiceAccount for hostPath exporters (required if `rbac.create=false`)
+    # -- ServiceAccount name for the hostPath DaemonSets. With `rbac.create=false` this defaults to `default`. Use distinct names when the chart creates both ServiceAccounts.
     serviceAccountName:
     # @schema
     # type: object

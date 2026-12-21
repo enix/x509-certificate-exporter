@@ -220,6 +220,24 @@
         },
         "daemonSets": {
           "additionalProperties": {
+            "additionalProperties": true,
+            "properties": {
+              "debugMode": {
+                "$ref": "#/properties/hostPathsExporter/properties/debugMode"
+              },
+              "hostPathVolumeType": {
+                "$ref": "#/properties/hostPathsExporter/properties/hostPathVolumeType"
+              },
+              "restartPolicy": {
+                "$ref": "#/properties/hostPathsExporter/properties/restartPolicy"
+              },
+              "revisionHistoryLimit": {
+                "$ref": "#/properties/hostPathsExporter/properties/revisionHistoryLimit"
+              },
+              "skipSymlinks": {
+                "$ref": "#/properties/hostPathsExporter/properties/skipSymlinks"
+              }
+            },
             "type": "object"
           },
           "required": [],
@@ -321,6 +339,8 @@
           "required": []
         },
         "revisionHistoryLimit": {
+          "maximum": 2147483647,
+          "minimum": 0,
           "required": [],
           "type": [
             "integer",
@@ -1420,6 +1440,8 @@
           "required": []
         },
         "revisionHistoryLimit": {
+          "maximum": 2147483647,
+          "minimum": 0,
           "required": [],
           "type": [
             "integer",

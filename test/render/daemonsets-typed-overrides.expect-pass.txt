@@ -1,0 +1,9 @@
+revisionHistoryLimit: 0
+revisionHistoryLimit: 10
+revisionHistoryLimit: 2147483647
+level: debug
+followSymlinks: true
+followSymlinks: false
+type: "DirectoryOrCreate"
+restartPolicy: Always
+site: west

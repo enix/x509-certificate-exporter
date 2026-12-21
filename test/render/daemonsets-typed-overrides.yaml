@@ -1,0 +1,21 @@
+secretsExporter:
+  enabled: false
+hostPathsExporter:
+  revisionHistoryLimit: 10
+  skipSymlinks: true
+  watchFiles: [/etc/node.pem]
+  daemonSets:
+    explicit:
+      revisionHistoryLimit: 0
+      debugMode: true
+      skipSymlinks: false
+      hostPathVolumeType: DirectoryOrCreate
+      restartPolicy: Always
+      nodeSelector:
+        site: west
+    inherited:
+      revisionHistoryLimit: null
+      hostPathVolumeType: null
+    maximum:
+      revisionHistoryLimit: 2147483647
+      hostPathVolumeType: ""

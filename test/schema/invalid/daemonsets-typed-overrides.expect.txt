@@ -1,0 +1,6 @@
+at '/hostPathsExporter/daemonSets/nodes/debugMode'
+at '/hostPathsExporter/daemonSets/nodes/skipSymlinks'
+at '/hostPathsExporter/daemonSets/nodes/restartPolicy'
+at '/hostPathsExporter/daemonSets/nodes/hostPathVolumeType'
+at '/hostPathsExporter/daemonSets/nodes/revisionHistoryLimit'
+at '/hostPathsExporter/daemonSets/quoted/revisionHistoryLimit'

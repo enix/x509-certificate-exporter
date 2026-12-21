@@ -1,0 +1,11 @@
+hostPathsExporter:
+  watchFiles: [/etc/node.pem]
+  daemonSets:
+    nodes:
+      debugMode: "false"
+      skipSymlinks: "false"
+      restartPolicy: Never
+      hostPathVolumeType: File
+      revisionHistoryLimit: broken
+    quoted:
+      revisionHistoryLimit: "5"

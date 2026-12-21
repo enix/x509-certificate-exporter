@@ -1,0 +1,10 @@
+secretsExporter:
+  revisionHistoryLimit: -1
+hostPathsExporter:
+  revisionHistoryLimit: 2147483648
+  watchFiles: [/etc/node.pem]
+  daemonSets:
+    negative:
+      revisionHistoryLimit: -1
+    overflow:
+      revisionHistoryLimit: 2147483648

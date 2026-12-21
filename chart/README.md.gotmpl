@@ -342,6 +342,13 @@ own PKI. Defaults under `hostPathsExporter.*` cascade into every
 — spawn one DaemonSet per node role (control plane, ingress, …) with
 its own `nodeSelector`, `tolerations` and watch list.
 
+**Upgrading DaemonSet overrides.** Use YAML booleans for `skipSymlinks`
+and `debugMode` and an unquoted integer from 0 to 2147483647 for
+`revisionHistoryLimit`. A null limit inherits the shared setting.
+`restartPolicy` must be `Always`. For `hostPathVolumeType`, use
+`Directory`, `DirectoryOrCreate`, `""` or `null`. The chart checks these
+five fields against the same schema as the shared values.
+
 * `watchDirectories` — a literal directory for one level or a pattern
   such as `/etc/kubernetes/**/*.crt` for recursive discovery
 * `watchSpecificExtensionDirectories` — one level filtered by extension

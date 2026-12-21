@@ -194,6 +194,8 @@ secretsExporter:
   strategy: {}
   # @schema
   # type: [integer, 'null']
+  # minimum: 0
+  # maximum: 2147483647
   # @schema
   # -- (int) Number of old ReplicaSets to retain for rollback
   revisionHistoryLimit:
@@ -578,8 +580,10 @@ hostPathsExporter:
   updateStrategy: {}
   # @schema
   # type: [integer, 'null']
+  # minimum: 0
+  # maximum: 2147483647
   # @schema
-  # -- (int) Number of old ReplicaSets to retain for rollback (default for all hostPathsExporter.daemonSets)
+  # -- (int) Number of old DaemonSet revisions to retain for rollback. Set to 0 to keep no history.
   revisionHistoryLimit:
   # @schema
   # type: object
@@ -735,7 +739,15 @@ hostPathsExporter:
 
   # @schema
   # type: object
-  # additionalProperties: {type: object}
+  # additionalProperties:
+  #   type: object
+  #   additionalProperties: true
+  #   properties:
+  #     debugMode: {$ref: '#/properties/hostPathsExporter/properties/debugMode'}
+  #     skipSymlinks: {$ref: '#/properties/hostPathsExporter/properties/skipSymlinks'}
+  #     restartPolicy: {$ref: '#/properties/hostPathsExporter/properties/restartPolicy'}
+  #     revisionHistoryLimit: {$ref: '#/properties/hostPathsExporter/properties/revisionHistoryLimit'}
+  #     hostPathVolumeType: {$ref: '#/properties/hostPathsExporter/properties/hostPathVolumeType'}
   # @schema
   # -- [SEE README] Map to define one or many DaemonSets running hostPath exporters. Key is used as a name ; value is a map to override all default settings set by `hostPathsExporter.*`.
   daemonSets: {}

@@ -1,0 +1,4 @@
+at '/secretsExporter/revisionHistoryLimit'
+at '/hostPathsExporter/revisionHistoryLimit'
+at '/hostPathsExporter/daemonSets/negative/revisionHistoryLimit'
+at '/hostPathsExporter/daemonSets/overflow/revisionHistoryLimit'

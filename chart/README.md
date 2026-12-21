@@ -342,6 +342,13 @@ own PKI. Defaults under `hostPathsExporter.*` cascade into every
 — spawn one DaemonSet per node role (control plane, ingress, …) with
 its own `nodeSelector`, `tolerations` and watch list.
 
+**Upgrading DaemonSet overrides.** Use YAML booleans for `skipSymlinks`
+and `debugMode` and an unquoted integer from 0 to 2147483647 for
+`revisionHistoryLimit`. A null limit inherits the shared setting.
+`restartPolicy` must be `Always`. For `hostPathVolumeType`, use
+`Directory`, `DirectoryOrCreate`, `""` or `null`. The chart checks these
+five fields against the same schema as the shared values.
+
 * `watchDirectories` — a literal directory for one level or a pattern
   such as `/etc/kubernetes/**/*.crt` for recursive discovery
 * `watchSpecificExtensionDirectories` — one level filtered by extension
@@ -636,7 +643,7 @@ prometheusPodMonitor:
 | hostPathsExporter.refreshInterval | string | `"300s"` | Polling interval at which the file source re-walks watched paths and re-parses changed files. Accepts a Go duration (e.g. `30s`, `5m`). Default is suited for slowly-rotated PKI; lower it for tests or fast-rotation flows. |
 | hostPathsExporter.restartPolicy | string | `"Always"` | restartPolicy for Pods of hostPath exporters (default for all hostPathsExporter.daemonSets) |
 | hostPathsExporter.updateStrategy | object | `{}` | updateStrategy for DaemonSets of hostPath exporters (default for all hostPathsExporter.daemonSets) |
-| hostPathsExporter.revisionHistoryLimit | int | `nil` | Number of old ReplicaSets to retain for rollback (default for all hostPathsExporter.daemonSets) |
+| hostPathsExporter.revisionHistoryLimit | int | `nil` | Number of old DaemonSet revisions to retain for rollback. Set to 0 to keep no history. |
 | hostPathsExporter.resources | object | see `values.yaml` | ResourceRequirements for containers of hostPath exporters (default for all hostPathsExporter.daemonSets) |
 | hostPathsExporter.readinessProbe | object | see `values.yaml` | Default readiness probe for hostPath DaemonSets. Each DaemonSet can override timing and, without the RBAC proxy, `httpGet` fields. |
 | hostPathsExporter.livenessProbe | object | see `values.yaml` | Default liveness probe for hostPath DaemonSets. Each DaemonSet can override timing and, without the RBAC proxy, `httpGet` fields. |

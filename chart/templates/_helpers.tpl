@@ -478,7 +478,10 @@ Precedence: digest > explicit tag > auto-detected cluster version.
 When digest is set the tag is omitted (digest is immutable).
 */}}
 {{- define "migration.kubectlImage" -}}
-{{- $repo := printf "%s/%s" .Values.migration.image.registry .Values.migration.image.repository -}}
+{{- $repo := .Values.migration.image.repository -}}
+{{- if .Values.migration.image.registry -}}
+  {{- $repo = printf "%s/%s" .Values.migration.image.registry $repo -}}
+{{- end -}}
 {{- if .Values.migration.image.digest -}}
   {{- printf "%s@%s" $repo .Values.migration.image.digest -}}
 {{- else if .Values.migration.image.tag -}}

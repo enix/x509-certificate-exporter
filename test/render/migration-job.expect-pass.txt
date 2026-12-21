@@ -1,0 +1,7 @@
+hookName: "very-long-release-name-production-x509-cer-11215587-pre-upgrade"
+unchangedName: "very-long-release-name-production-x509-certificates-pre-upgrade"
+kubectlImage: "mirror/kubectl:v1.32.0"
+kubectl delete --ignore-not-found=true -n migration-system
+service/very-long-release-name-production-x509-certificate-exporter
+deployment/very-long-release-name-production-x509-certificate-exporter
+daemonset/very-long-release-name-production-x509-certificate-exporter-nodes

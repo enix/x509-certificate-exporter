@@ -1,0 +1,49 @@
+# Exercise the real pre-upgrade hook offline. Simulate the previous chart
+# in tpl's local scope and emit only a summary ConfigMap.
+fullnameOverride: very-long-release-name-production-x509-certificate-exporter
+namespaceOverride: migration-system
+migration:
+  image:
+    registry: ""
+    repository: mirror/kubectl
+    tag: v1.32.0
+imagePullSecrets:
+  - name: private-mirror
+  - name: fallback
+hostPathsExporter:
+  daemonSets:
+    nodes:
+      watchFiles: [/etc/node.pem]
+extraDeploy:
+  - |
+    {{- define "migration.prevVersion" -}}3.20.0{{- end -}}
+    {{- $hook := print .Template.BasePath "/migrations/pre-upgrade.yaml" -}}
+    {{- $resources := dict -}}
+    {{- range $manifest := splitList "\n---\n" (include $hook .) -}}
+      {{- $resource := fromYaml $manifest -}}
+      {{- $_ := set $resources $resource.kind $resource -}}
+    {{- end -}}
+    {{- $binding := $resources.RoleBinding -}}
+    {{- $pod := $resources.Job.spec.template.spec -}}
+    {{- $kubectl := first $pod.containers -}}
+    {{- $name := $resources.Job.metadata.name -}}
+    {{- range $ref := list $resources.ServiceAccount.metadata.name $resources.Role.metadata.name
+          $binding.metadata.name $binding.roleRef.name (first $binding.subjects).name $pod.serviceAccountName -}}
+      {{- if ne $ref $name }}{{ fail "inconsistent migration hook names" }}{{ end -}}
+    {{- end -}}
+    {{- if not (deepEqual .Values.imagePullSecrets $pod.imagePullSecrets) -}}
+      {{- fail "migration Job must use imagePullSecrets" -}}
+    {{- end -}}
+    {{- /* A 51-character base fits with its suffix without shortening. */ -}}
+    {{- $short := deepCopy . -}}
+    {{- $_ := set $short.Values "fullnameOverride" "very-long-release-name-production-x509-certificates" -}}
+    {{- $shortJob := splitList "\n---\n" (include $hook $short) | last | fromYaml -}}
+    apiVersion: v1
+    kind: ConfigMap
+    metadata:
+      name: migration-job-test
+    data:
+      hookName: {{ $name | quote }}
+      unchangedName: {{ $shortJob.metadata.name | quote }}
+      kubectlImage: {{ $kubectl.image | quote }}
+      command: {{ $kubectl.command | join " " | quote }}

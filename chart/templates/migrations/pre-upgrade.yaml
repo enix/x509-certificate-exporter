@@ -22,7 +22,13 @@ To extend, add a rule branch in the `migration.tasks` helper.
 */}}
 {{- $tasks := fromYaml (include "migration.tasks" .) -}}
 {{- if include "migration.needsHook" . -}}
-{{- $name := printf "%s-pre-upgrade" (include "x509-certificate-exporter.fullname" .) -}}
+{{- $fullname := include "x509-certificate-exporter.fullname" . -}}
+{{- $name := printf "%s-pre-upgrade" $fullname -}}
+{{- /* Kubernetes copies the Job name into a label limited to 63 characters.
+       Keep the suffix and distinguish long names with the same prefix. */ -}}
+{{- if gt (len $name) 63 -}}
+  {{- $name = printf "%s-%s-pre-upgrade" (trunc 42 $fullname | trimAll "-.") (sha256sum $fullname | trunc 8) -}}
+{{- end -}}
 {{- $ns := include "x509-certificate-exporter.namespace" . -}}
 ---
 apiVersion: v1
@@ -96,6 +102,10 @@ spec:
     spec:
       serviceAccountName: {{ $name }}
       restartPolicy: OnFailure
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
       {{- with .Values.migration.podSecurityContext }}
       securityContext:
         {{- toYaml . | nindent 8 }}

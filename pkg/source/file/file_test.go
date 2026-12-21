@@ -174,12 +174,15 @@ type errReader struct{ err error }
 func (e errReader) Read(p string) ([]byte, error) { return nil, e.err }
 
 func TestProcessEntryReadFailureReason(t *testing.T) {
-	src := New(Options{Name: "x", Formats: []cert.FormatParser{pem.New()}}, nopLogger())
+	src := New(Options{Name: "x", Formats: []cert.FormatParser{der.New()}}, nopLogger())
 	src.opts.Reader = errReader{err: os.ErrPermission}
 	sink := &fakeSink{}
 	src.processEntry(context.Background(), sink, fileglob.Entry{Path: "/a"})
 	if len(sink.upsert) != 1 || sink.upsert[0].Errors[0].Reason != cert.ReasonPermissionDenied {
 		t.Fatalf("got %v", sink.upsert)
+	}
+	if format := sink.upsert[0].Source.Format; format != "" {
+		t.Errorf("reported format %q before parsing any data", format)
 	}
 	src.opts.Reader = errReader{err: os.ErrNotExist}
 	sink.upsert = nil

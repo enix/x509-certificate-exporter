@@ -290,10 +290,11 @@ secretsExporter:
 
 ### `web.enableStats` — new optional endpoint
 
-v4 exposes a small HTML status page at `/` (cache stats, source health,
-process info). It's enabled by default in the chart (`web.enableStats:
-true`). Disable it with `--set web.enableStats=false` if you want strict
-metrics-only exposure.
+The HTML page at `/` shows certificate and CRL counts, current health by
+source, and separate counters for source errors and Kubernetes transport
+errors. An unreadable file counts as a bundle of unknown format. The chart
+enables these statistics by default. Set `web.enableStats=false` to leave
+only the links to the metrics and probe endpoints.
 
 ### `kubeVersion` value removed
 

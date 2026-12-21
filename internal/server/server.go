@@ -12,6 +12,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"html"
 	"io"
 	"log/slog"
 	"net/http"
@@ -97,16 +98,11 @@ func Build(opts Options) *http.Server {
 		if opts.EnableStats && opts.Stats != nil {
 			s := opts.Stats.Stats()
 
-			breakdownKind := renderInt64Map(s.ByKind)
-			breakdownFormat := renderInt64Map(s.ByFormat)
-			breakdownErrors := renderInt64Map(s.Errors)
-			breakdownQueues := renderInt64Map(s.QueueDepths)
-			breakdownResyncs := renderInt64Map(s.WatchResyncs)
-
 			statsHTML = fmt.Sprintf(`<h2>Cache Statistics</h2>
 <ul>
 <li>Total Bundles: %d</li>
 <li>Total Items (Certificates): %d</li>
+<li>Total CRLs: %d</li>
 <li>Last Scrape Duration: %s</li>
 </ul>
 <h3>By Source Kind</h3>
@@ -117,10 +113,16 @@ func Build(opts Options) *http.Server {
 %s</ul>
 <h2>Operational Metrics</h2>
 <ul>
-<li>Kubernetes API Requests: %d <br><i><small>Note: May remain at 0 as modern Kubernetes clients use optimized WatchList streaming instead of standard API requests</small></i></li>
+<li>Kubernetes API Requests: %d</li>
 <li>Recovered Panics: %d</li>
 </ul>
-<h3>Errors</h3>
+<h3>Source Health</h3>
+<ul>
+%s</ul>
+<h3>Source Errors</h3>
+<ul>
+%s</ul>
+<h3>Kubernetes Transport Errors</h3>
 <ul>
 %s</ul>
 <h3>Informer Queue Depths</h3>
@@ -129,7 +131,11 @@ func Build(opts Options) *http.Server {
 <h3>Informer Watch Resyncs</h3>
 <ul>
 %s</ul>
-`, s.TotalBundles, s.TotalItems, s.LastScrapeDuration, breakdownKind, breakdownFormat, s.KubeRequests, s.Panics, breakdownErrors, breakdownQueues, breakdownResyncs)
+`, s.TotalBundles, s.TotalItems, s.TotalCRLs, s.LastScrapeDuration,
+				renderStatsMap(s.ByKind), renderStatsMap(s.ByFormat),
+				s.KubeRequests, s.Panics, renderStatsMap(s.SourceUp),
+				renderStatsMap(s.Errors), renderStatsMap(s.TransportErrors),
+				renderStatsMap(s.QueueDepths), renderStatsMap(s.WatchResyncs))
 		}
 
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
@@ -182,9 +188,12 @@ func BuildProbe(opts ProbeOptions) *http.Server {
 	}
 }
 
-// renderInt64Map emits one <li> per key in lexicographic key order, so the
+// renderStatsMap emits one <li> per key in lexicographic key order, so the
 // stats page is stable across refreshes (Go map iteration is randomized).
-func renderInt64Map[V int | int64](m map[string]V) string {
+func renderStatsMap[V int | int64 | bool](m map[string]V) string {
+	if len(m) == 0 {
+		return "<li>None</li>\n"
+	}
 	keys := make([]string, 0, len(m))
 	for k := range m {
 		keys = append(keys, k)
@@ -192,7 +201,14 @@ func renderInt64Map[V int | int64](m map[string]V) string {
 	sort.Strings(keys)
 	var b strings.Builder
 	for _, k := range keys {
-		fmt.Fprintf(&b, "<li>%s: %d</li>\n", k, m[k])
+		value := any(m[k])
+		if up, ok := value.(bool); ok {
+			value = "down"
+			if up {
+				value = "up"
+			}
+		}
+		fmt.Fprintf(&b, "<li>%s: %v</li>\n", html.EscapeString(k), value)
 	}
 	return b.String()
 }

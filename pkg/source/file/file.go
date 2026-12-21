@@ -313,10 +313,10 @@ func (s *Source) processEntry(ctx context.Context, sink cert.Sink, e fileglob.En
 }
 
 func (s *Source) publishFailure(sink cert.Sink, path, reason string, err error) {
+	// No decoder has seen the file yet. Leave its format unknown.
 	b := cert.Bundle{
 		Source: cert.SourceRef{
-			Kind: cert.KindFile, Format: cert.FormatPEM,
-			Location: path, SourceName: s.opts.Name,
+			Kind: cert.KindFile, Location: path, SourceName: s.opts.Name,
 		},
 		Errors: []cert.ItemError{{Index: -1, Reason: reason, Err: err}},
 	}

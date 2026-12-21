@@ -12,6 +12,7 @@ package registry
 import (
 	"crypto/sha256"
 	"log/slog"
+	"maps"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -88,12 +89,14 @@ type Registry struct {
 	lastScrapeDurationNs atomic.Int64
 
 	// Internal stats for the UI
-	statsMu    sync.Mutex
-	uiErrors   map[string]int64
-	uiQueues   map[string]int
-	uiResyncs  map[string]int64
-	uiPanics   int64
-	uiKubeReqs int64
+	statsMu           sync.Mutex
+	uiSourceUp        map[string]bool
+	uiErrors          map[string]int64
+	uiTransportErrors map[string]int64
+	uiQueues          map[string]int
+	uiResyncs         map[string]int64
+	uiPanics          int64
+	uiKubeReqs        int64
 
 	// Per-source self-metrics.
 	sourceUp                 *prometheus.GaugeVec
@@ -133,6 +136,10 @@ func New(cfg Config, logger *slog.Logger) *Registry {
 		uiErrors:  map[string]int64{},
 		uiQueues:  map[string]int{},
 		uiResyncs: map[string]int64{},
+	}
+	if cfg.EnableStats {
+		r.uiSourceUp = make(map[string]bool)
+		r.uiTransportErrors = make(map[string]int64)
 	}
 	r.initSelfMetrics()
 	r.descs = newDescTable(cfg)
@@ -212,16 +219,19 @@ func (r *Registry) initSelfMetrics() {
 // CacheStats represents statistics about the registry cache.
 type CacheStats struct {
 	TotalBundles       int
-	TotalItems         int
+	TotalItems         int // certificates only
+	TotalCRLs          int
 	ByKind             map[string]int
 	ByFormat           map[string]int
 	LastScrapeDuration time.Duration
 
-	Errors       map[string]int64
-	QueueDepths  map[string]int
-	WatchResyncs map[string]int64
-	Panics       int64
-	KubeRequests int64
+	SourceUp        map[string]bool
+	Errors          map[string]int64
+	TransportErrors map[string]int64
+	QueueDepths     map[string]int
+	WatchResyncs    map[string]int64
+	Panics          int64
+	KubeRequests    int64
 }
 
 // TrackScrapeDuration saves the duration of the last metrics scrape.
@@ -241,29 +251,25 @@ func (r *Registry) Stats() CacheStats {
 		ByKind:             make(map[string]int),
 		ByFormat:           make(map[string]int),
 		LastScrapeDuration: time.Duration(r.lastScrapeDurationNs.Load()),
-		Errors:             make(map[string]int64),
-		QueueDepths:        make(map[string]int),
-		WatchResyncs:       make(map[string]int64),
 	}
 
 	for _, b := range r.bundles {
 		stats.ByKind[b.Source.Kind]++
-		if b.Source.Format != "" {
-			stats.ByFormat[b.Source.Format]++
+		format := b.Source.Format
+		if format == "" {
+			format = "unknown"
 		}
+		stats.ByFormat[format]++
 		stats.TotalItems += len(b.Items)
+		stats.TotalCRLs += len(b.RevocationItems)
 	}
 
 	r.statsMu.Lock()
-	for k, v := range r.uiErrors {
-		stats.Errors[k] = v
-	}
-	for k, v := range r.uiQueues {
-		stats.QueueDepths[k] = v
-	}
-	for k, v := range r.uiResyncs {
-		stats.WatchResyncs[k] = v
-	}
+	stats.SourceUp = maps.Clone(r.uiSourceUp)
+	stats.Errors = maps.Clone(r.uiErrors)
+	stats.TransportErrors = maps.Clone(r.uiTransportErrors)
+	stats.QueueDepths = maps.Clone(r.uiQueues)
+	stats.WatchResyncs = maps.Clone(r.uiResyncs)
 	stats.Panics = r.uiPanics
 	stats.KubeRequests = r.uiKubeReqs
 	r.statsMu.Unlock()
@@ -340,11 +346,18 @@ func (r *Registry) recordBundleErrors(b cert.Bundle) {
 
 // MarkSourceUp sets x509_source_up to up (true => 1).
 func (r *Registry) MarkSourceUp(kind, name string, up bool) {
+	gauge := r.sourceUp.WithLabelValues(encodeLabelValues(kind, name)...)
+	if r.cfg.EnableStats {
+		// Serialize the two gauges so concurrent updates leave them in sync.
+		r.statsMu.Lock()
+		defer r.statsMu.Unlock()
+		r.uiSourceUp[name] = up
+	}
 	v := 0.0
 	if up {
 		v = 1
 	}
-	r.sourceUp.WithLabelValues(encodeLabelValues(kind, name)...).Set(v)
+	gauge.Set(v)
 }
 
 // MarkSourceError increments x509_source_errors_total for an out-of-bundle
@@ -438,6 +451,11 @@ func (r *Registry) MarkWatchResync(sourceName, resource string) {
 // of the cert.Reason* transport constants — anything else is accepted
 // but breaks alert expressions that match on those literals.
 func (r *Registry) MarkTransportError(sourceName, resource, reason string) {
+	if r.cfg.EnableStats {
+		r.statsMu.Lock()
+		r.uiTransportErrors[sourceName+":"+resource+":"+reason]++
+		r.statsMu.Unlock()
+	}
 	r.transportErrors.WithLabelValues(encodeLabelValues(sourceName, resource, reason)...).Inc()
 }
 

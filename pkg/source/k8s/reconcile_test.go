@@ -347,6 +347,40 @@ func TestNamespaceSelectionReconcilesBothWatches(t *testing.T) {
 	waitFor(t, func() bool { return reg.Stats().TotalItems == 2 }, "both watches relisted")
 }
 
+func TestNamespaceNameFiltersPreventUnrelatedRelists(t *testing.T) {
+	filter := NamespaceFilter{
+		IncludeNames:  []string{"team-*", "shared"},
+		ExcludeNames:  []string{"team-skip-*"},
+		IncludeLabels: []string{"watch"},
+	}
+	for _, tc := range []struct {
+		name string
+		want bool
+	}{
+		{"team-skip-prod", false},
+		{"other", false},
+		{"team-prod", true},
+		{"shared", true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			src := New(Options{Name: "k", NamespaceFilter: filter}, nopLogger())
+			sink := &fakeSink{}
+			ns := &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: tc.name}}
+			src.onNamespace(sink, ns, false)
+			ns.Labels = map[string]string{"watch": ""}
+			src.onNamespace(sink, ns, false)
+			if got := src.namespaceAllowed(ns.Name); got != tc.want {
+				t.Errorf("namespaceAllowed = %t, want %t", got, tc.want)
+			}
+			for resource, ch := range map[string]chan struct{}{"secrets": src.relistSecrets, "configmaps": src.relistConfigMaps} {
+				if got := len(ch) != 0; got != tc.want {
+					t.Errorf("%s relist requested = %t, want %t", resource, got, tc.want)
+				}
+			}
+		})
+	}
+}
+
 func TestNamespaceExcludedDuringParse(t *testing.T) {
 	ns := &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: "team", Labels: map[string]string{"watch": ""}}}
 	src := New(Options{Name: "k", NamespaceFilter: NamespaceFilter{IncludeLabels: []string{"watch"}}}, nopLogger())

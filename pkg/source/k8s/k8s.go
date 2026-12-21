@@ -1279,22 +1279,8 @@ func (s *Source) namespaceAllowed(ns string) bool {
 	if f.IsZero() {
 		return true
 	}
-	for _, n := range f.ExcludeNames {
-		if matchGlob(n, ns) {
-			return false
-		}
-	}
-	if len(f.IncludeNames) > 0 {
-		ok := false
-		for _, n := range f.IncludeNames {
-			if matchGlob(n, ns) {
-				ok = true
-				break
-			}
-		}
-		if !ok {
-			return false
-		}
+	if !s.namespaceNameAllowed(ns) {
+		return false
 	}
 	if !f.needsLabels() {
 		return true
@@ -1302,6 +1288,11 @@ func (s *Source) namespaceAllowed(ns string) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return s.allowedNamespaces[ns]
+}
+
+func (s *Source) namespaceNameAllowed(ns string) bool {
+	f := s.opts.NamespaceFilter
+	return s.acceptName(ns, SecretFilter{IncludeNames: f.IncludeNames, ExcludeNames: f.ExcludeNames})
 }
 
 func (f NamespaceFilter) acceptsLabels(labels map[string]string) bool {
@@ -1335,7 +1326,7 @@ func labelRuleMatches(rule string, labels map[string]string) bool {
 // not interrupt monitoring or cause a cluster-wide scan.
 func (s *Source) onNamespace(sink cert.Sink, obj any, deleted bool) {
 	ns := extractNamespace(obj)
-	if ns == nil {
+	if ns == nil || !s.namespaceNameAllowed(ns.Name) {
 		return
 	}
 	allowed := !deleted && s.opts.NamespaceFilter.acceptsLabels(ns.Labels)

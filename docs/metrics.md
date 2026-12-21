@@ -245,9 +245,9 @@ count by (secret_namespace) (x509_cert_not_after{secret_namespace!=""})
 > The "exclude trust roots" example uses `unless` rather than a label
 > matcher. `x509_cert_not_after - time()` has the same label set as
 > `x509_cert_not_after`, so the right-hand side aligns naturally.
-> Server-side filtering (`excludeNamespaces`, `excludeLabels`) is
-> preferable when the goal is to never see those certs at all — the
-> metric just isn't emitted.
+> To omit these series entirely, configure exclusions in the chart.
+> The exporter applies `excludeNamespaces` locally and sends Secret
+> label filters to the API server.
 
 ### `x509_cert_expired`
 

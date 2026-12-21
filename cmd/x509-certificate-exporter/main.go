@@ -44,6 +44,7 @@ import (
 	k8ssource "github.com/enix/x509-certificate-exporter/v4/pkg/source/k8s"
 	kcsource "github.com/enix/x509-certificate-exporter/v4/pkg/source/kubeconfig"
 
+	"k8s.io/apimachinery/pkg/fields"
 	"k8s.io/client-go/kubernetes"
 	"k8s.io/client-go/rest"
 	"k8s.io/client-go/tools/clientcmd"
@@ -671,23 +672,7 @@ func buildKubeSource(ctx context.Context, s config.Source, ready func(bool), reg
 		exposedCMLabels = s.ConfigMaps.ExposeLabels
 	}
 
-	ns := ""
-	var nsFilter k8ssource.NamespaceFilter
-	if s.Namespaces != nil {
-		nsFilter = namespaceFilterFromConfig(s.Namespaces)
-		// Scope the source to a single namespace only when the rule can
-		// be expressed as one literal name with no other constraint.
-		// Otherwise stay cluster-scoped and let the source apply the
-		// filter client-side (label-based rules require the namespace
-		// informer to know labels for each namespace seen).
-		if len(s.Namespaces.Include) == 1 && !containsGlob(s.Namespaces.Include[0]) &&
-			len(s.Namespaces.Exclude) == 0 &&
-			len(s.Namespaces.IncludeLabels) == 0 &&
-			len(s.Namespaces.ExcludeLabels) == 0 {
-			ns = s.Namespaces.Include[0]
-			nsFilter = k8ssource.NamespaceFilter{}
-		}
-	}
+	ns, nsFilter := namespaceFilterFromConfig(s.Namespaces)
 	if ns != "" {
 		reg.MarkInformerScope(s.Name, "namespace")
 	} else {
@@ -705,9 +690,7 @@ func buildKubeSource(ctx context.Context, s config.Source, ready func(bool), reg
 		// secrets. This avoids listing Helm release secrets, SA tokens, etc.
 		// which can be large and numerous on production clusters.
 		// The Secret.type field selector is supported server-side since k8s 1.7.
-		if ft := commonSecretType(rules); ft != "" {
-			secretSelector.FieldSelector = "type=" + ft
-		}
+		secretSelector.FieldSelector = secretTypeSelector(rules)
 	}
 	var cmSelector k8ssource.Selectors
 	var cmFilter k8ssource.SecretFilter
@@ -780,8 +763,17 @@ func buildCABundleSource(s config.Source, ready func(bool), reg *registry.Regist
 	return cabundlesource.New(opts, logger), nil
 }
 
-func namespaceFilterFromConfig(n *config.Namespaces) k8ssource.NamespaceFilter {
-	return k8ssource.NamespaceFilter{
+// Scope the requests to a single literal name when possible. A backslash
+// is an escape in path.Match, so leave it to the local pattern matcher.
+func namespaceFilterFromConfig(n *config.Namespaces) (string, k8ssource.NamespaceFilter) {
+	if n == nil {
+		return "", k8ssource.NamespaceFilter{}
+	}
+	if len(n.Include) == 1 && n.Include[0] != "" && !strings.ContainsAny(n.Include[0], "*?[\\") &&
+		len(n.Exclude) == 0 && len(n.IncludeLabels) == 0 && len(n.ExcludeLabels) == 0 {
+		return n.Include[0], k8ssource.NamespaceFilter{}
+	}
+	return "", k8ssource.NamespaceFilter{
 		IncludeNames:  nonWildcard(n.Include),
 		ExcludeNames:  n.Exclude,
 		IncludeLabels: n.IncludeLabels,
@@ -802,7 +794,7 @@ func nonWildcard(names []string) []string {
 // either "key" or "key=value") into a Kubernetes label-selector string.
 // The result is passed as the server-side LabelSelector on every LIST and
 // WATCH call, so no client-side matching is needed for label rules on
-// Secrets / ConfigMaps. An empty result means "no constraint".
+// Secrets and CA bundles. An empty result means "no constraint".
 func buildLabelSelector(include, exclude []string) string {
 	parts := make([]string, 0, len(include)+len(exclude))
 	parts = append(parts, include...)
@@ -816,20 +808,9 @@ func buildLabelSelector(include, exclude []string) string {
 	return strings.Join(parts, ",")
 }
 
-func containsGlob(s string) bool {
-	for _, r := range s {
-		if r == '*' || r == '?' || r == '[' {
-			return true
-		}
-	}
-	return false
-}
-
-// commonSecretType returns the Secret.type shared by all rules, or "" if the
-// rules are empty, any rule has no type, or the rules have different types.
-// Used to derive a server-side FieldSelector that avoids listing irrelevant
-// secrets (Helm releases, SA tokens, docker configs, etc.).
-func commonSecretType(rules []k8ssource.SecretTypeRule) string {
+// A custom Secret type can contain field selector delimiters. Escape it
+// as a single value when all active rules require that type.
+func secretTypeSelector(rules []k8ssource.SecretTypeRule) string {
 	if len(rules) == 0 {
 		return ""
 	}
@@ -842,7 +823,7 @@ func commonSecretType(rules []k8ssource.SecretTypeRule) string {
 			return ""
 		}
 	}
-	return t
+	return fields.OneTermEqualSelector("type", t).String()
 }
 
 // buildKubeClientConfig resolves a kubeconfig from the first source

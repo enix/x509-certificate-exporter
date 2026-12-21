@@ -9,9 +9,42 @@ import (
 	"testing"
 
 	"github.com/alecthomas/kong"
+	"k8s.io/apimachinery/pkg/fields"
 
 	"github.com/enix/x509-certificate-exporter/v4/internal/config"
+	k8ssource "github.com/enix/x509-certificate-exporter/v4/pkg/source/k8s"
 )
+
+func TestNamespaceRequestScope(t *testing.T) {
+	for _, name := range []string{"team", "team-*", "tea?", "[t]eam", `t\eam`} {
+		ns, filter := namespaceFilterFromConfig(&config.Namespaces{Include: []string{name}})
+		if name == "team" {
+			if ns != name || !filter.IsZero() {
+				t.Fatalf("literal %q: request namespace = %q, filter = %+v", name, ns, filter)
+			}
+		} else if ns != "" || !slices.Equal(filter.IncludeNames, []string{name}) {
+			t.Fatalf("pattern %q: request namespace = %q, filter = %+v", name, ns, filter)
+		}
+	}
+}
+
+func TestSecretTypeSelector(t *testing.T) {
+	for _, typ := range []string{"kubernetes.io/tls", `example.com/worker,zone=blue\west`} {
+		got := secretTypeSelector([]k8ssource.SecretTypeRule{{Type: typ}, {Type: typ}})
+		selector, err := fields.ParseSelector(got)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !selector.Matches(fields.Set{"type": typ}) || selector.Matches(fields.Set{"type": "Opaque"}) {
+			t.Fatalf("selector %q does not filter on the exact type %q", got, typ)
+		}
+	}
+	for _, rules := range [][]k8ssource.SecretTypeRule{nil, {{}}, {{Type: "a"}, {}}, {{Type: "a"}, {Type: "b"}}} {
+		if got := secretTypeSelector(rules); got != "" {
+			t.Errorf("selector = %q, want no filter for %+v", got, rules)
+		}
+	}
+}
 
 func TestWatchArgumentsPreservePaths(t *testing.T) {
 	configPath := filepath.Join(t.TempDir(), "config.yaml")

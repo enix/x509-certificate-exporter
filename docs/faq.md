@@ -142,9 +142,9 @@ pattern across all its Secret and ConfigMap rules.
 
 Two distinct workloads, two distinct sizing rules.
 
-**Cluster-wide Kubernetes mode** — the chart's
-`secretsExporter`/`configMapsExporter`. The exporter does **not** keep
-a Kubernetes object cache. It pages through the API (LIST + WATCH)
+**Cluster-wide Kubernetes mode** — the chart's `secretsExporter`.
+The exporter caches neither Secret nor ConfigMap objects. It pages
+through the API (LIST + WATCH)
 and processes each batch inline, so peak memory during the initial
 sync is bounded by `pageSize × average object size`, not by the
 total count in scope. Steady-state memory is dominated by the parsed
@@ -165,10 +165,14 @@ server returns has to be parsed, even if most are quickly discarded:
   appends a server-side `fieldSelector=type=...`. This is automatic
   and dramatically reduces the API payload on clusters with many
   Helm release secrets, ServiceAccount tokens, or docker configs.
-- `namespaces.include` / `namespaces.exclude` (by name or by
-  namespace label) — applied at the API server.
-- `secrets.includeLabels` / `excludeLabels` and the equivalent for
-  ConfigMaps — pushed down as `labelSelector`.
+- A single literal `namespaces.include` entry scopes requests to that
+  namespace if there are no namespace exclusions or namespace label
+  filters. Otherwise, requests are cluster-wide. The exporter applies
+  name patterns locally and watches namespaces for label changes when
+  namespace label filters are configured.
+- The API server applies `secrets.includeLabels` and
+  `secrets.excludeLabels` via `labelSelector`. The exporter checks
+  Secret and ConfigMap name patterns locally.
 - A focused `secretTypes` list — narrows the per-object work the
   exporter performs after the LIST returns.
 

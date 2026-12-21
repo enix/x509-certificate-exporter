@@ -1,0 +1,20 @@
+# Helm removes explicitly null optional maps when coalescing values.
+extraLabels: null
+podAnnotations: null
+podExtraLabels: null
+secretsExporter:
+  podAnnotations: null
+  podExtraLabels: null
+hostPathsExporter:
+  daemonSets:
+    nodes:
+      watchFiles: [/etc/node.pem]
+      podAnnotations: null
+      podExtraLabels: null
+prometheusRules:
+  alertExtraLabels: null
+  alertExtraAnnotations: null
+grafana:
+  createDashboard: true
+  sidecarLabel: app.kubernetes.io/name
+  sidecarLabelValue: selected-dashboard

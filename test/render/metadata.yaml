@@ -1,0 +1,71 @@
+fullnameOverride: sample
+webConfiguration: '{}'
+extraLabels:
+  team: global
+  "on": "yes"
+  helm.sh/chart: other
+  app.kubernetes.io/component: platform
+  app.kubernetes.io/name: other
+podExtraLabels:
+  team: pods
+  app.kubernetes.io/instance: other
+podAnnotations:
+  global: modified
+  owner: all
+  checksum/config: custom
+  checksum/webconfig: custom
+secretsExporter:
+  podExtraLabels:
+    team: deployment
+    app.kubernetes.io/component: other
+  podAnnotations:
+    owner: deployment
+    checksum/config: custom
+hostPathsExporter:
+  watchFiles: [/etc/node.pem]
+  podExtraLabels:
+    team: host
+    from-defaults: host
+  podAnnotations:
+    owner: host
+    from-defaults: host
+  daemonSets:
+    east: {}
+    west:
+      extraVolumes:
+        - name: scratch
+          emptyDir: {}
+      extraVolumeMounts:
+        - name: scratch
+          mountPath: /data/{{ .Values.hostPathsExporter.podAnnotations.global | default "unmodified" }}
+      podExtraLabels:
+        team: ""
+        app.kubernetes.io/component: other
+      podAnnotations:
+        owner: ""
+    north:
+      podExtraLabels: {}
+      podAnnotations: {}
+service:
+  extraLabels:
+    team: service
+    app.kubernetes.io/name: other
+prometheusServiceMonitor:
+  create: true
+  extraLabels:
+    team: service-monitor
+prometheusPodMonitor:
+  create: true
+  extraLabels:
+    team: pod-monitor
+prometheusRules:
+  create: true
+  extraLabels:
+    team: rules
+grafana:
+  createDashboard: true
+  sidecarLabel: dashboard
+  sidecarLabelValue: selected
+  extraLabels:
+    team: grafana
+    dashboard: other

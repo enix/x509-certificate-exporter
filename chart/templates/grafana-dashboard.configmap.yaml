@@ -48,11 +48,8 @@ metadata:
   name: {{ printf "%s-%s" (include "x509-certificate-exporter.fullname" $) "dashboard" | trunc 63 | trimSuffix "-" }}
   namespace: {{ include "x509-certificate-exporter.namespace" . }}
   labels:
-    {{- include "x509-certificate-exporter.labels" . | nindent 4 }}
-    {{ .Values.grafana.sidecarLabel | quote }}: {{ .Values.grafana.sidecarLabelValue | quote }}
-    {{- with .Values.grafana.extraLabels }}
-    {{- . | toYaml | trim | nindent 4 }}
-    {{- end }}
+    {{- include "x509-certificate-exporter.resourceLabels" (dict "root" . "extra" .Values.grafana.extraLabels
+        "required" (dict .Values.grafana.sidecarLabel .Values.grafana.sidecarLabelValue)) | nindent 4 }}
   {{- with .Values.grafana.annotations }}
   annotations:
     {{- toYaml . | trim | nindent 4 }}

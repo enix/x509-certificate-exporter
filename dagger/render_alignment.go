@@ -159,6 +159,11 @@ func (m *X509Ce) TestHelmRender(ctx context.Context) (string, error) {
 		if err := rendercheck.ValidateConfigFixture(name, stdout); err != nil {
 			return report.String(), fmt.Errorf("%s: %w", yamlPath, err)
 		}
+		if name == "metadata" {
+			if err := rendercheck.ValidateMetadata(stdout); err != nil {
+				return report.String(), fmt.Errorf("%s: %w", yamlPath, err)
+			}
+		}
 		var missing []string
 		for _, e := range expects {
 			if !strings.Contains(stdout, e) {
@@ -185,6 +190,7 @@ func testConfigRollouts(ctx context.Context, helm *dagger.Container) error {
 	render := func(override string) (map[string]string, error) {
 		cmd := []string{"helm", "template", "release-name", "chart",
 			"--set", "fullnameOverride=sample",
+			"--set", "podAnnotations.checksum/config=custom",
 			"--set", "hostPathsExporter.daemonSets.east.watchFiles[0]=/etc/east.pem",
 			"--set", "hostPathsExporter.daemonSets.west.watchFiles[0]=/etc/west.pem",
 		}

@@ -1,6 +1,7 @@
 {{- $extraVolumes := concat .Values.secretsExporter.extraVolumes .Values.extraVolumes }}
 {{- $extraVolumeMounts := concat .Values.secretsExporter.extraVolumeMounts .Values.extraVolumeMounts }}
 {{- if or .Values.secretsExporter.enabled .Values.cabundlesExporter.enabled }}
+{{- $component := dict "app.kubernetes.io/component" "secrets" }}
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -11,13 +12,12 @@ metadata:
   name: {{ include "x509-certificate-exporter.secretsExporterName" . }}
   namespace: {{ include "x509-certificate-exporter.namespace" . }}
   labels:
-    {{- include "x509-certificate-exporter.labels" . | nindent 4 }}
-    app.kubernetes.io/component: secrets
+    {{- include "x509-certificate-exporter.resourceLabels" (dict "root" . "required" $component) | nindent 4 }}
 spec:
   selector:
     matchLabels:
       {{- include "x509-certificate-exporter.selectorLabels" . | nindent 6 }}
-      app.kubernetes.io/component: secrets
+      {{- toYaml $component | nindent 6 }}
   {{- if not (kindIs "invalid" .Values.secretsExporter.replicas) }}
   replicas: {{ int .Values.secretsExporter.replicas }}
   {{- end }}
@@ -32,25 +32,15 @@ spec:
   template:
     metadata:
       labels:
-        {{- include "x509-certificate-exporter.labels" . | nindent 8 }}
-        app.kubernetes.io/component: secrets
-        {{- with .Values.podExtraLabels }}
-        {{- . | toYaml | trim | nindent 8 }}
-        {{- end }}
-        {{- with .Values.secretsExporter.podExtraLabels }}
-        {{- . | toYaml | trim | nindent 8 }}
-        {{- end }}
+        {{- include "x509-certificate-exporter.resourceLabels" (dict
+            "root" . "required" $component "pod" .Values.podExtraLabels
+            "extra" .Values.secretsExporter.podExtraLabels
+          ) | nindent 8 }}
       annotations:
-        checksum/config: {{ include "x509-certificate-exporter.deploymentConfig" . | sha256sum }}
-        {{- with .Values.podAnnotations }}
-        {{- toYaml . | trim | nindent 8 }}
-        {{- end }}
-        {{- with .Values.secretsExporter.podAnnotations }}
-        {{- toYaml . | trim | nindent 8 }}
-        {{- end }}
-        {{- if .Values.webConfiguration }}
-        checksum/webconfig: {{ include (print .Template.BasePath "/webconfig.secret.yaml") . | sha256sum }}
-        {{- end }}
+        {{- include "x509-certificate-exporter.podAnnotations" (dict
+            "root" . "extra" .Values.secretsExporter.podAnnotations
+            "config" (include "x509-certificate-exporter.deploymentConfig" .)
+          ) | nindent 8 }}
     spec:
       {{- with .Values.imagePullSecrets }}
       imagePullSecrets:

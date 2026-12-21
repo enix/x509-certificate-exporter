@@ -1,0 +1,3 @@
+# The hostPath Pod must see the original values in tpl, even after
+# rendering another DaemonSet with inherited annotations.
+mountPath: /data/unmodified

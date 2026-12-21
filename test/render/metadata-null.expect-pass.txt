@@ -1,0 +1,4 @@
+kind: Deployment
+kind: DaemonSet
+kind: PrometheusRule
+app.kubernetes.io/name: selected-dashboard

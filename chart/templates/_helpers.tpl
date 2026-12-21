@@ -94,19 +94,43 @@ Create chart name and version as used by the chart label.
 {{- printf "%s-%s" .Chart.Name .Chart.Version | replace "+" "_" | trunc 63 | trimSuffix "-" -}}
 {{- end -}}
 
-{{/*
-Common labels
-*/}}
-{{- define "x509-certificate-exporter.labels" -}}
+{{/* Keep the existing label order for the default hashed web Secret. */}}
+{{- define "x509-certificate-exporter.identityLabels" -}}
 helm.sh/chart: {{ include "x509-certificate-exporter.chart" . }}
 {{ include "x509-certificate-exporter.selectorLabels" . }}
 {{- if .Chart.AppVersion }}
 app.kubernetes.io/version: {{ .Chart.AppVersion | quote }}
 {{- end }}
 app.kubernetes.io/managed-by: {{ .Release.Service }}
-{{- range $label, $value := .Values.extraLabels }}
-{{ $label }}: {{ $value | quote }}
-{{- end }}
+{{- end -}}
+
+{{- define "x509-certificate-exporter.labels" -}}
+{{- if .Values.extraLabels -}}
+{{- include "x509-certificate-exporter.resourceLabels" (dict "root" .) -}}
+{{- else -}}
+{{- include "x509-certificate-exporter.identityLabels" . -}}
+{{- end -}}
+{{- end -}}
+
+{{/*
+Merge into a fresh map. Object-specific values take precedence over shared
+ones. A required component or dashboard marker wins over custom labels.
+*/}}
+{{- define "x509-certificate-exporter.resourceLabels" -}}
+{{- $identity := include "x509-certificate-exporter.identityLabels" .root | fromYaml -}}
+{{- mustMergeOverwrite (dict)
+      (default dict .root.Values.extraLabels) (default dict .pod) (default dict .extra)
+      $identity (default dict .required) | toYaml -}}
+{{- end -}}
+
+{{/* Compute rollout annotations after merging custom values. */}}
+{{- define "x509-certificate-exporter.podAnnotations" -}}
+{{- $annotations := mustMergeOverwrite (dict) (default dict .root.Values.podAnnotations) (default dict .extra) -}}
+{{- $_ := set $annotations "checksum/config" (sha256sum .config) -}}
+{{- if .root.Values.webConfiguration -}}
+  {{- $_ := set $annotations "checksum/webconfig" (include (print .root.Template.BasePath "/webconfig.secret.yaml") .root | sha256sum) -}}
+{{- end -}}
+{{- toYaml $annotations -}}
 {{- end -}}
 
 {{/*
@@ -236,9 +260,9 @@ Inspect both blocks because the chart renders them even on mixed rules. */}}
 strings, take precedence without duplicating YAML keys. */}}
 {{- define "x509-certificate-exporter.alertMetadata" -}}
 labels:
-  {{- mustMergeOverwrite (dict "severity" .severity) .rules.alertExtraLabels | toYaml | nindent 2 }}
+  {{- mustMergeOverwrite (dict "severity" .severity) (default dict .rules.alertExtraLabels) | toYaml | nindent 2 }}
 annotations:
-  {{- mustMergeOverwrite (dict "summary" .summary "description" .description) .rules.alertExtraAnnotations | toYaml | nindent 2 }}
+  {{- mustMergeOverwrite (dict "summary" .summary "description" .description) (default dict .rules.alertExtraAnnotations) | toYaml | nindent 2 }}
 {{- end -}}
 
 {{/*

@@ -6,6 +6,7 @@
 {{- $extraVolumes := concat (dig "extraVolumes" $.Values.hostPathsExporter.extraVolumes $dsDef) $.Values.extraVolumes }}
 {{- $extraVolumeMounts := concat (dig "extraVolumeMounts" $.Values.hostPathsExporter.extraVolumeMounts $dsDef) $.Values.extraVolumeMounts }}
 {{- $extraEnvs := concat (default (list) $.Values.hostPathsExporter.env) (default (list) $dsDef.env) }}
+{{- $component := dict "app.kubernetes.io/component" (printf "host-%s" $dsName) }}
 ---
 apiVersion: apps/v1
 kind: DaemonSet
@@ -17,13 +18,12 @@ metadata:
   name: {{ printf "%s-%s" (include "x509-certificate-exporter.fullname" $) $dsName }}
   namespace: {{ include "x509-certificate-exporter.namespace" $ }}
   labels:
-    {{- include "x509-certificate-exporter.labels" $ | nindent 4 }}
-    app.kubernetes.io/component: {{ printf "host-%s" $dsName }}
+    {{- include "x509-certificate-exporter.resourceLabels" (dict "root" $ "required" $component) | nindent 4 }}
 spec:
   selector:
     matchLabels:
       {{- include "x509-certificate-exporter.selectorLabels" $ | nindent 6 }}
-      app.kubernetes.io/component: {{ printf "host-%s" $dsName }}
+      {{- toYaml $component | nindent 6 }}
   {{- $rl := $.Values.hostPathsExporter.revisionHistoryLimit }}
   {{- if not (kindIs "invalid" $dsDef.revisionHistoryLimit) }}
   {{- $rl = $dsDef.revisionHistoryLimit }}
@@ -38,22 +38,15 @@ spec:
   template:
     metadata:
       labels:
-        {{- include "x509-certificate-exporter.labels" $ | nindent 8 }}
-        app.kubernetes.io/component: {{ printf "host-%s" $dsName }}
-        {{- with $.Values.podExtraLabels }}
-        {{- . | toYaml | trim | nindent 8 }}
-        {{- end }}
-        {{- with (dig "podExtraLabels" $.Values.hostPathsExporter.podExtraLabels $dsDef) }}
-        {{- . | toYaml | trim | nindent 8 }}
-        {{- end }}
+        {{- include "x509-certificate-exporter.resourceLabels" (dict
+            "root" $ "required" $component "pod" $.Values.podExtraLabels
+            "extra" (dig "podExtraLabels" $.Values.hostPathsExporter.podExtraLabels $dsDef)
+          ) | nindent 8 }}
       annotations:
-        checksum/config: {{ include "x509-certificate-exporter.daemonSetConfig" (dict "root" $ "name" $dsName "ds" $dsDef "paths" $paths) | sha256sum }}
-        {{- with mustMerge (dig "podAnnotations" $.Values.hostPathsExporter.podAnnotations $dsDef) $.Values.podAnnotations }}
-        {{- toYaml . | trim | nindent 8 }}
-        {{- end }}
-        {{- if $.Values.webConfiguration }}
-        checksum/webconfig: {{ include (print $.Template.BasePath "/webconfig.secret.yaml") $ | sha256sum }}
-        {{- end }}
+        {{- include "x509-certificate-exporter.podAnnotations" (dict
+            "root" $ "extra" (dig "podAnnotations" $.Values.hostPathsExporter.podAnnotations $dsDef)
+            "config" (include "x509-certificate-exporter.daemonSetConfig" (dict "root" $ "name" $dsName "ds" $dsDef "paths" $paths))
+          ) | nindent 8 }}
     spec:
       serviceAccountName: {{ include "x509-certificate-exporter.hostPathsExporterServiceAccountName" $ }}
       {{- with $.Values.imagePullSecrets }}

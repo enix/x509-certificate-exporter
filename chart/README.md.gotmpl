@@ -155,6 +155,27 @@ prose just sketches *what each block lets you do*. Ready-to-adapt
 k3s, k0s, OpenShift, and a fully tuned `hostPathsExporter` with
 role-split DaemonSets — lives in [`docs/examples/`][examples].
 
+### Labels and annotations
+
+The chart writes each key once. Resource-specific `extraLabels` override
+global `extraLabels`. Exporter Pods start with `extraLabels`, then apply
+global `podExtraLabels`, then the exporter's `podExtraLabels`. Exporter
+`podAnnotations` override global `podAnnotations`. An explicitly empty
+string also takes precedence.
+
+For each DaemonSet, setting `podExtraLabels` or `podAnnotations` replaces
+the corresponding `hostPathsExporter` defaults as a whole. Use `{}` to
+keep only the global settings for that map.
+
+The chart keeps its identity labels (`helm.sh/chart` and the
+`app.kubernetes.io/` keys `name`, `instance`, `version` and `managed-by`).
+It also sets `app.kubernetes.io/component` on exporter workloads and
+Pods, the configured sidecar label on the Grafana dashboard, and
+`checksum/config` and `checksum/webconfig` wherever it generates those
+annotations. If `grafana.sidecarLabel` explicitly names an identity
+label, the dashboard ConfigMap uses `grafana.sidecarLabelValue` for it.
+Custom extras cannot change selectors or suppress a configuration rollout.
+
 ### Watching Secrets
 
 The default install runs a single Deployment watching

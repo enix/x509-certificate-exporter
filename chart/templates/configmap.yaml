@@ -62,7 +62,7 @@ when the complete document is encoded for a Secret. */}}
               {{- if hasKey . "keyPatterns" }}
               keyPatterns: {{ .keyPatterns | toJson }}
               {{- else }}
-              keyPatterns: ["^{{ .key | replace "." "\\\\." }}$"]
+              keyPatterns: [{{ printf "^%s$" (regexQuoteMeta .key) | mustToJson }}]
               {{- end }}
               format: {{ .format | default "pem" }}
               {{- with .pkcs12 }}
@@ -81,7 +81,7 @@ when the complete document is encoded for a Secret. */}}
           exclude: {{ if .Values.secretsExporter.excludeConfigMaps }}{{ .Values.secretsExporter.excludeConfigMaps | toJson }}{{ else }}[]{{ end }}
           keyPatterns:
             {{- range .Values.secretsExporter.configMapKeys }}
-            - "^{{ . | replace "." "\\\\." }}$"
+            - {{ printf "^%s$" (regexQuoteMeta .) | mustToJson }}
             {{- end }}
           format: pem
           exposeLabels: {{ if .Values.secretsExporter.exposeConfigMapLabels }}{{ .Values.secretsExporter.exposeConfigMapLabels | toJson }}{{ else }}[]{{ end }}

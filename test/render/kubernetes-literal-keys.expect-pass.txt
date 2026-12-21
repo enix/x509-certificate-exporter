@@ -1,0 +1,4 @@
+keyPatterns: ["^a\\+b\\|other\\.crt$"]
+keyPatterns: ["^(?:one|two)\\.crt$"]
+- "^ca\\[12\\]\\.pem$"
+- "^x\"y$"

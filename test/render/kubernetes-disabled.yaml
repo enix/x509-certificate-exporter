@@ -1,5 +1,7 @@
 secretsExporter:
   enabled: false
+  includeNamespaces: [""]
+  excludeNamespaces: [" "]
   secretTypes: []
   configMapKeys: []
 cabundlesExporter:

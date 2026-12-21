@@ -1,0 +1,1 @@
+secretsExporter.includeNamespaces[0] must not be blank

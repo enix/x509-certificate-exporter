@@ -295,6 +295,14 @@ to that namespace. Otherwise the exporter watches cluster-wide and
 filters namespaces locally. Namespace label filters also enable a
 Namespace watch to track changes in membership.
 
+When upgrading, remove empty or whitespace-only entries from active
+namespace, Secret, ConfigMap and caBundle name filters and data key
+lists. Both Helm and the exporter reject these entries. Empty lists
+(`[]`) keep their existing meaning. To match all names explicitly, use
+`"*"`. To match all Secret keys, set `secretTypes[].keyPatterns` to
+`[".*"]`. The chart treats `secretTypes[].key` and `configMapKeys`
+as literal keys and escapes all regular expression metacharacters.
+
 ### Surfacing Secret labels as Prometheus labels
 
 `secretsExporter.exposeSecretLabels` lifts selected Secret labels onto

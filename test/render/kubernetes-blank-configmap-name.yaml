@@ -1,0 +1,4 @@
+secretsExporter:
+  secretTypes: []
+  configMapKeys: [ca.crt]
+  includeConfigMaps: ["\t"]

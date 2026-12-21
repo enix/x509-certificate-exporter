@@ -1,3 +1,5 @@
+{{- /* Empty lists keep their defaults. Check entries only for watched resources. */ -}}
+{{- $lists := dict -}}
 {{- $source := .Values.secretsExporter -}}
 {{- if $source.enabled -}}
   {{- $hasSecretRule := false -}}
@@ -9,12 +11,40 @@
   {{- if not (or $hasSecretRule ($source.configMapKeys | default list | compact)) -}}
     {{- fail "secretsExporter.enabled requires at least one key in secretsExporter.secretTypes or secretsExporter.configMapKeys" -}}
   {{- end -}}
+  {{- $_ := set $lists "secretsExporter.includeNamespaces" $source.includeNamespaces -}}
+  {{- $_ := set $lists "secretsExporter.excludeNamespaces" $source.excludeNamespaces -}}
+  {{- if $hasSecretRule -}}
+    {{- $_ := set $lists "secretsExporter.includeSecrets" $source.includeSecrets -}}
+    {{- $_ := set $lists "secretsExporter.excludeSecrets" $source.excludeSecrets -}}
+  {{- end -}}
+  {{- range $index, $rule := $source.secretTypes -}}
+    {{- if and (hasKey $rule "key") (not (trim $rule.key)) -}}
+      {{- fail (printf "secretsExporter.secretTypes[%d].key must not be blank" $index) -}}
+    {{- end -}}
+    {{- $_ := set $lists (printf "secretsExporter.secretTypes[%d].keyPatterns" $index) $rule.keyPatterns -}}
+  {{- end -}}
+  {{- if $source.configMapKeys -}}
+    {{- $_ := set $lists "secretsExporter.configMapKeys" $source.configMapKeys -}}
+    {{- $_ := set $lists "secretsExporter.includeConfigMaps" $source.includeConfigMaps -}}
+    {{- $_ := set $lists "secretsExporter.excludeConfigMaps" $source.excludeConfigMaps -}}
+  {{- end -}}
 {{- end -}}
 
 {{- $ca := .Values.cabundlesExporter -}}
 {{- $resources := $ca.resources | default dict -}}
 {{- if and $ca.enabled (not (or $resources.mutating $resources.validating $resources.apiservice $resources.crdConversion)) -}}
   {{- fail "cabundlesExporter.enabled requires at least one resource in cabundlesExporter.resources" -}}
+{{- end -}}
+{{- if $ca.enabled -}}
+  {{- $_ := set $lists "cabundlesExporter.includeNames" $ca.includeNames -}}
+  {{- $_ := set $lists "cabundlesExporter.excludeNames" $ca.excludeNames -}}
+{{- end -}}
+{{- range $field, $entries := $lists -}}
+  {{- range $index, $entry := $entries -}}
+    {{- if not (trim $entry) -}}
+      {{- fail (printf "%s[%d] must not be blank" $field $index) -}}
+    {{- end -}}
+  {{- end -}}
 {{- end -}}
 
 {{- /* The Deployment and a DaemonSet named secrets can target the same ConfigMap. */ -}}

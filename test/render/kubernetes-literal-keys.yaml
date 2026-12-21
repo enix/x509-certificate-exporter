@@ -1,0 +1,9 @@
+# Only keyPatterns accepts regular expressions. Exercise quoting in
+# both the regexp and the embedded config.yaml.
+secretsExporter:
+  secretTypes:
+    - type: Opaque
+      key: 'a+b|other.crt'
+    - type: Opaque
+      keyPatterns: ['^(?:one|two)\.crt$']
+  configMapKeys: ['ca[12].pem', 'x"y']

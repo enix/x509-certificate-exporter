@@ -453,26 +453,26 @@ func validateSource(i int, s Source) error {
 		}
 	case KindKubernetes:
 		if s.Namespaces != nil {
-			if err := validateGlobs(prefix+".namespaces.include", s.Namespaces.Include); err != nil {
-				return err
-			}
-			if err := validateGlobs(prefix+".namespaces.exclude", s.Namespaces.Exclude); err != nil {
+			if err := validateNameFilters(prefix+".namespaces", s.Namespaces.Include, s.Namespaces.Exclude, true); err != nil {
 				return err
 			}
 		}
 		if s.Secrets != nil {
-			if err := validateGlobs(prefix+".secrets.include", s.Secrets.Include); err != nil {
+			if err := validateNameFilters(prefix+".secrets", s.Secrets.Include, s.Secrets.Exclude, s.WatchesSecrets()); err != nil {
 				return err
 			}
-			if err := validateGlobs(prefix+".secrets.exclude", s.Secrets.Exclude); err != nil {
-				return err
+			for j, rule := range s.Secrets.Types {
+				field := fmt.Sprintf("%s.secrets.types[%d].keyPatterns", prefix, j)
+				if err := validateNonBlank(field, rule.KeyPatterns); err != nil {
+					return err
+				}
 			}
 		}
 		if s.ConfigMaps != nil {
-			if err := validateGlobs(prefix+".configMaps.include", s.ConfigMaps.Include); err != nil {
+			if err := validateNameFilters(prefix+".configMaps", s.ConfigMaps.Include, s.ConfigMaps.Exclude, s.WatchesConfigMaps()); err != nil {
 				return err
 			}
-			if err := validateGlobs(prefix+".configMaps.exclude", s.ConfigMaps.Exclude); err != nil {
+			if err := validateNonBlank(prefix+".configMaps.keyPatterns", s.ConfigMaps.KeyPatterns); err != nil {
 				return err
 			}
 		}
@@ -487,10 +487,7 @@ func validateSource(i int, s Source) error {
 		if !r.Mutating && !r.Validating && !r.APIService && !r.CRDConversion {
 			return fmt.Errorf("%s.cabundles.resources: at least one resource kind must be enabled", prefix)
 		}
-		if err := validateGlobs(prefix+".cabundles.include", s.CABundles.Include); err != nil {
-			return err
-		}
-		if err := validateGlobs(prefix+".cabundles.exclude", s.CABundles.Exclude); err != nil {
+		if err := validateNameFilters(prefix+".cabundles", s.CABundles.Include, s.CABundles.Exclude, true); err != nil {
 			return err
 		}
 	case "":
@@ -501,17 +498,37 @@ func validateSource(i int, s Source) error {
 	return nil
 }
 
-// validateGlobs surfaces malformed shell-glob patterns at startup rather
-// than letting them silently match nothing at runtime. `path.Match`
-// returns ErrBadPattern for unclosed brackets, dangling escapes, etc.;
-// it is the same matcher used by pkg/source/k8s at evaluation time.
-func validateGlobs(field string, patterns []string) error {
-	for i, p := range patterns {
-		if _, err := path.Match(p, ""); err != nil {
-			return fmt.Errorf("%s[%d]: invalid shell-glob pattern %q: %w", field, i, p, err)
+// An empty namespace can select the entire cluster and an empty regexp
+// matches every data key. Empty lists still have their original defaults.
+func validateNonBlank(field string, entries []string) error {
+	for i, entry := range entries {
+		if strings.TrimSpace(entry) == "" {
+			return fmt.Errorf("%s[%d]: must not be blank", field, i)
 		}
 	}
 	return nil
+}
+
+// Keep checking glob syntax even for configured filters with no keys to
+// watch. Only active filters require non-blank entries.
+func validateNameFilters(field string, include, exclude []string, active bool) error {
+	check := func(name string, patterns []string) error {
+		if active {
+			if err := validateNonBlank(name, patterns); err != nil {
+				return err
+			}
+		}
+		for i, p := range patterns {
+			if _, err := path.Match(p, ""); err != nil {
+				return fmt.Errorf("%s[%d]: invalid shell-glob pattern %q: %w", name, i, p, err)
+			}
+		}
+		return nil
+	}
+	if err := check(field+".include", include); err != nil {
+		return err
+	}
+	return check(field+".exclude", exclude)
 }
 
 // CLIOverrides describes the legacy CLI flags. The fields are pointers/

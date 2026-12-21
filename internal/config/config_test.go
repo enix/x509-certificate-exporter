@@ -303,6 +303,40 @@ func TestValidateKubernetesNeedsResources(t *testing.T) {
 	}
 }
 
+func TestKubernetesBlankFilters(t *testing.T) {
+	const secrets = "secrets: {types: [{type: Opaque, keyPatterns: ['.*']}]}"
+	const cm = "configMaps: {keyPatterns: ['.*']}"
+	const kube = "kind: kubernetes, name: test, "
+	for _, tc := range []struct{ name, source, field string }{
+		{"empty namespace", kube + secrets + ", namespaces: {include: ['']}", "namespaces.include[0]"},
+		{"blank exclusion", kube + secrets + ", namespaces: {exclude: [team, ' ']}", "namespaces.exclude[1]"},
+		{"empty secret name", kube + "secrets: {include: [''], types: [{keyPatterns: [cert]}]}", "secrets.include[0]"},
+		{"empty Secret pattern", kube + "secrets: {types: [{keyPatterns: []}, {keyPatterns: [a, '']}]}", "secrets.types[1].keyPatterns[1]"},
+		{"blank ConfigMap key", kube + "configMaps: {keyPatterns: ['\u3000']}", "configMaps.keyPatterns[0]"},
+		{"blank ConfigMap name", kube + "configMaps: {keyPatterns: ['.*'], exclude: [' ']}", "configMaps.exclude[0]"},
+		{"empty caBundle name", "kind: cabundle, name: ca, cabundles: {resources: {mutating: true}, include: ['']}", "cabundles.include[0]"},
+		{"inactive Secrets", kube + cm + ", secrets: {include: [''], types: [{keyPatterns: []}]}", ""},
+		{"inactive ConfigMaps", kube + secrets + ", configMaps: {exclude: [''], keyPatterns: []}", ""},
+		{"empty lists", kube + secrets + ", namespaces: {include: [], exclude: []}", ""},
+		{"all explicitly", kube + cm + ", namespaces: {include: ['*']}", ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "config.yaml")
+			if err := os.WriteFile(path, []byte("sources: [{"+tc.source+"}]"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			_, err := LoadFile(path)
+			if tc.field == "" {
+				if err != nil {
+					t.Fatal(err)
+				}
+			} else if err == nil || !strings.Contains(err.Error(), "sources[0]."+tc.field+": must not be blank") {
+				t.Fatalf("want blank entry at %s, got %v", tc.field, err)
+			}
+		})
+	}
+}
+
 func TestValidateKubernetesGlobPatterns(t *testing.T) {
 	mkConfig := func(s Source) Config {
 		c := Default()

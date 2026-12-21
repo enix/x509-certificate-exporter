@@ -3,6 +3,8 @@
 - [Why expose `not_after` rather than a remaining duration?](#why-expose-not_after-rather-than-a-remaining-duration)
 - [How do I detect that the exporter has stopped seeing my certs?](#how-do-i-detect-that-the-exporter-has-stopped-seeing-my-certs)
 - [Does the exporter read or store private keys?](#does-the-exporter-read-or-store-private-keys)
+- [How do Kubernetes passphrase rotations work?](#how-do-kubernetes-passphrase-rotations-work)
+- [How do I select all Kubernetes names or keys?](#how-do-i-select-all-kubernetes-names-or-keys)
 - [Which certificate and passphrase encodings work?](#which-certificate-and-passphrase-encodings-work)
 - [What's the memory footprint? How many certs can it handle?](#whats-the-memory-footprint-how-many-certs-can-it-handle)
 - [How do I keep label cardinality under control?](#how-do-i-keep-label-cardinality-under-control)
@@ -104,6 +106,20 @@ a rotation outside that WATCH can remain invisible indefinitely.
 If a targeted refresh fails temporarily, the exporter keeps the previous
 results until the next relevant event or full LIST. A missing Secret
 or key follows the usual `tryEmptyPassphrase` and `bad_passphrase` rules.
+
+## How do I select all Kubernetes names or keys?
+
+In the exporter YAML, use `include: ["*"]` for all names and
+`keyPatterns: [".*"]` for all data keys. When upgrading, check active
+namespace, Secret, ConfigMap and caBundle name filters and key patterns
+for empty or whitespace-only entries. These now fail validation because
+an empty namespace can select the entire cluster and an empty regular
+expression matches every key.
+
+Empty lists keep their existing meaning. For example, `include: []`
+allows every name subject to exclusions, and `keyPatterns: []` selects
+no keys for that rule. A Kubernetes source still needs at least one key
+pattern across all its Secret and ConfigMap rules.
 
 ## Which certificate and passphrase encodings work?
 

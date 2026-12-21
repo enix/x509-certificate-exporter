@@ -4,7 +4,7 @@
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRoleBinding
 metadata:
-  name: {{ include "x509-certificate-exporter.secretsExporterClusterRoleBindingName" . }}
+  name: {{ include "x509-certificate-exporter.secretsExporterClusterRoleBindingName" . | quote }}
   labels:
     {{- include "x509-certificate-exporter.labels" . | nindent 4 }}
 {{- with .Values.rbac.secretsExporter.clusterRoleBindingAnnotations }}
@@ -14,18 +14,18 @@ metadata:
 roleRef:
   apiGroup: rbac.authorization.k8s.io
   kind: ClusterRole
-  name: {{ include "x509-certificate-exporter.secretsExporterClusterRoleName" . }}
+  name: {{ include "x509-certificate-exporter.secretsExporterClusterRoleName" . | quote }}
 subjects:
 - kind: ServiceAccount
-  name: {{ include "x509-certificate-exporter.secretsExporterServiceAccountName" . }}
-  namespace: {{ include "x509-certificate-exporter.namespace" . }}
+  name: {{ include "x509-certificate-exporter.secretsExporterServiceAccountName" . | quote }}
+  namespace: {{ include "x509-certificate-exporter.namespace" . | quote }}
 {{- end }}
 {{- if .Values.hostPathsExporter.daemonSets }}
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRoleBinding
 metadata:
-  name: {{ include "x509-certificate-exporter.hostPathsExporterClusterRoleBindingName" . }}
+  name: {{ include "x509-certificate-exporter.hostPathsExporterClusterRoleBindingName" . | quote }}
   labels:
     {{- include "x509-certificate-exporter.labels" . | nindent 4 }}
   {{- with .Values.rbac.hostPathsExporter.clusterRoleBindingAnnotations }}
@@ -35,10 +35,10 @@ metadata:
 roleRef:
   apiGroup: rbac.authorization.k8s.io
   kind: ClusterRole
-  name: {{ include "x509-certificate-exporter.hostPathsExporterClusterRoleName" . }}
+  name: {{ include "x509-certificate-exporter.hostPathsExporterClusterRoleName" . | quote }}
 subjects:
 - kind: ServiceAccount
-  name: {{ include "x509-certificate-exporter.hostPathsExporterServiceAccountName" . }}
-  namespace: {{ include "x509-certificate-exporter.namespace" . }}
+  name: {{ include "x509-certificate-exporter.hostPathsExporterServiceAccountName" . | quote }}
+  namespace: {{ include "x509-certificate-exporter.namespace" . | quote }}
 {{- end }}
 {{- end }}

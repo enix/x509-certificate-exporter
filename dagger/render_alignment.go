@@ -131,6 +131,10 @@ func (m *X509Ce) TestHelmRender(ctx context.Context) (string, error) {
 		return report.String(), fmt.Errorf("globbing render-pass fixtures: %w", err)
 	}
 	sort.Strings(expectPassFiles)
+	manifestChecks := map[string]func(string) error{
+		"metadata":         rendercheck.ValidateMetadata,
+		"names-as-strings": rendercheck.ValidateStringNames,
+	}
 	for _, expect := range expectPassFiles {
 		name := strings.TrimSuffix(expect, ".expect-pass.txt")
 		yamlPath := "test/render/" + name + ".yaml"
@@ -159,8 +163,8 @@ func (m *X509Ce) TestHelmRender(ctx context.Context) (string, error) {
 		if err := rendercheck.ValidateConfigFixture(name, stdout); err != nil {
 			return report.String(), fmt.Errorf("%s: %w", yamlPath, err)
 		}
-		if name == "metadata" {
-			if err := rendercheck.ValidateMetadata(stdout); err != nil {
+		if check := manifestChecks[name]; check != nil {
+			if err := check(stdout); err != nil {
 				return report.String(), fmt.Errorf("%s: %w", yamlPath, err)
 			}
 		}

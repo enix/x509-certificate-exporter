@@ -1,0 +1,9 @@
+name: "on"
+namespace: "no"
+serviceAccountName: "yes"
+serviceAccountName: "007"
+kind: ClusterRoleBinding
+kind: PodSecurityPolicy
+kind: ServiceMonitor
+kind: PodMonitor
+kind: PrometheusRule

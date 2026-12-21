@@ -3,7 +3,7 @@ apiVersion: monitoring.coreos.com/v1
 kind: PodMonitor
 metadata:
   name: {{ include "x509-certificate-exporter.fullname" . }}-podmonitor
-  namespace: {{ include "x509-certificate-exporter.namespace" . }}
+  namespace: {{ include "x509-certificate-exporter.namespace" . | quote }}
   labels:
     {{- include "x509-certificate-exporter.resourceLabels" (dict "root" . "extra" .Values.prometheusPodMonitor.extraLabels) | nindent 4 }}
 spec:

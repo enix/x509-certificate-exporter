@@ -4,7 +4,7 @@
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRole
 metadata:
-  name: {{ include "x509-certificate-exporter.secretsExporterClusterRoleName" . }}
+  name: {{ include "x509-certificate-exporter.secretsExporterClusterRoleName" . | quote }}
   labels:
     {{- include "x509-certificate-exporter.labels" . | nindent 4 }}
   {{- with .Values.rbac.secretsExporter.clusterRoleAnnotations }}
@@ -104,7 +104,7 @@ rules:
   verbs:
   - use
   resourceNames:
-  - {{ include "x509-certificate-exporter.secretsExporterName" . }}
+  - {{ include "x509-certificate-exporter.secretsExporterName" . | quote }}
 {{- end }}
 {{- end }}
 {{- if .Values.hostPathsExporter.daemonSets }}
@@ -112,7 +112,7 @@ rules:
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRole
 metadata:
-  name: {{ include "x509-certificate-exporter.hostPathsExporterClusterRoleName" . }}
+  name: {{ include "x509-certificate-exporter.hostPathsExporterClusterRoleName" . | quote }}
   labels:
     {{- include "x509-certificate-exporter.labels" . | nindent 4 }}
   {{- with .Values.rbac.hostPathsExporter.clusterRoleAnnotations }}
@@ -144,7 +144,7 @@ rules:
   - use
   resourceNames:
   {{- range $dsName, $dsDef := . }}
-  - {{ printf "%s-%s" (include "x509-certificate-exporter.fullname" $) $dsName }}
+  - {{ printf "%s-%s" (include "x509-certificate-exporter.fullname" $) $dsName | toYaml }}
   {{- end }}
 {{- end }}
 {{- end }}

@@ -9,8 +9,8 @@ metadata:
   annotations:
     {{- toYaml . | nindent 4 }}
   {{- end }}
-  name: {{ include "x509-certificate-exporter.secretsExporterName" . }}
-  namespace: {{ include "x509-certificate-exporter.namespace" . }}
+  name: {{ include "x509-certificate-exporter.secretsExporterName" . | quote }}
+  namespace: {{ include "x509-certificate-exporter.namespace" . | quote }}
   labels:
     {{- include "x509-certificate-exporter.resourceLabels" (dict "root" . "required" $component) | nindent 4 }}
 spec:
@@ -63,7 +63,7 @@ spec:
         {{- toYaml . | trim | nindent 8 }}
       {{- end }}
       restartPolicy: {{ .Values.secretsExporter.restartPolicy }}
-      serviceAccountName: {{ include "x509-certificate-exporter.secretsExporterServiceAccountName" . }}
+      serviceAccountName: {{ include "x509-certificate-exporter.secretsExporterServiceAccountName" . | quote }}
       {{- with default .Values.priorityClassName .Values.secretsExporter.priorityClassName }}
       priorityClassName: {{ . | quote }}
       {{- end }}

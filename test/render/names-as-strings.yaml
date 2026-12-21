@@ -1,0 +1,20 @@
+# All four identifiers are valid Kubernetes names. A YAML 1.1 reader
+# interprets them as booleans or numbers when left unquoted.
+fullnameOverride: "on"
+namespaceOverride: "no"
+rbac:
+  secretsExporter:
+    serviceAccountName: "yes"
+  hostPathsExporter:
+    serviceAccountName: "007"
+hostPathsExporter:
+  daemonSets:
+    nodes:
+      watchFiles: [/etc/node.pem]
+psp:
+  create: true
+webConfiguration: '{}'
+grafana:
+  createDashboard: true
+prometheusPodMonitor:
+  create: true

@@ -4,7 +4,7 @@
 apiVersion: policy/v1beta1
 kind: PodSecurityPolicy
 metadata:
-  name: {{ include "x509-certificate-exporter.secretsExporterName" . }}
+  name: {{ include "x509-certificate-exporter.secretsExporterName" . | quote }}
   labels:
     {{- include "x509-certificate-exporter.labels" . | nindent 4 }}
 spec:
@@ -40,7 +40,7 @@ spec:
 apiVersion: policy/v1beta1
 kind: PodSecurityPolicy
 metadata:
-  name: {{ printf "%s-%s" (include "x509-certificate-exporter.fullname" $) $dsName }}
+  name: {{ printf "%s-%s" (include "x509-certificate-exporter.fullname" $) $dsName | toYaml }}
   labels:
     {{- include "x509-certificate-exporter.labels" $ | nindent 4 }}
 spec:

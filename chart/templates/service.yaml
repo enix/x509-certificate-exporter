@@ -2,8 +2,8 @@
 apiVersion: v1
 kind: Service
 metadata:
-  name: {{ include "x509-certificate-exporter.fullname" . }}
-  namespace: {{ include "x509-certificate-exporter.namespace" . }}
+  name: {{ include "x509-certificate-exporter.fullname" . | quote }}
+  namespace: {{ include "x509-certificate-exporter.namespace" . | quote }}
   labels:
     {{- include "x509-certificate-exporter.resourceLabels" (dict "root" . "extra" .Values.service.extraLabels) | nindent 4 }}
   {{- with .Values.service.annotations }}

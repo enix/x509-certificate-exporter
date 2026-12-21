@@ -60,7 +60,7 @@ jobs:
       # Mint an App token for the push. Skipped on fork PRs twice over:
       # GitHub withholds the App secrets from fork-triggered runs anyway,
       # and the fork path below never pushes — it only reports drift.
-      - uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3
+      - uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3
         id: app-token
         if: ${{ !github.event.pull_request.head.repo.fork }}
         with:

@@ -16,6 +16,16 @@ import (
 	"github.com/enix/x509-certificate-exporter/v4/pkg/cert"
 )
 
+type watchRecorder struct {
+	durations []time.Duration
+}
+
+func (*watchRecorder) MarkTransportError(_, _, _ string) {}
+
+func (r *watchRecorder) ObserveKubeRequest(_, _ string, d time.Duration) {
+	r.durations = append(r.durations, d)
+}
+
 func TestWatchTimeoutEndsWhenStreamOpens(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		stream := watch.NewRaceFreeFake()
@@ -25,7 +35,8 @@ func TestWatchTimeoutEndsWhenStreamOpens(t *testing.T) {
 			time.Sleep(RequestTimeout - time.Second)
 			return stream, nil
 		}
-		w, err := OpenWatch(t.Context(), open, metav1.ListOptions{})
+		rec := &watchRecorder{}
+		w, err := OpenWatch(t.Context(), open, metav1.ListOptions{}, rec, "secrets")
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -34,6 +45,9 @@ func TestWatchTimeoutEndsWhenStreamOpens(t *testing.T) {
 			t.Fatal("opening timeout cancelled an established watch")
 		}
 		w.Stop()
+		if len(rec.durations) != 1 || rec.durations[0] != RequestTimeout-time.Second {
+			t.Errorf("WATCH latencies = %v, want only the opening duration", rec.durations)
+		}
 		if !stream.IsStopped() || !errors.Is(request.Err(), context.Canceled) {
 			t.Fatal("Stop did not release the stream and its context")
 		}
@@ -47,9 +61,13 @@ func TestLateWatchResponse(t *testing.T) {
 			<-ctx.Done()
 			return stream, nil
 		}
-		w, err := OpenWatch(t.Context(), open, metav1.ListOptions{})
+		rec := &watchRecorder{}
+		w, err := OpenWatch(t.Context(), open, metav1.ListOptions{}, rec, "secrets")
 		if w != nil || !errors.Is(err, context.DeadlineExceeded) || !stream.IsStopped() {
 			t.Fatalf("late response: watch=%v, error=%v, stopped=%t", w, err, stream.IsStopped())
+		}
+		if len(rec.durations) != 1 || rec.durations[0] != RequestTimeout {
+			t.Errorf("WATCH latencies = %v, want one timeout", rec.durations)
 		}
 	})
 }

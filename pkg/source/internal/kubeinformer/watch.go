@@ -5,6 +5,7 @@ package kubeinformer
 import (
 	"context"
 	"log/slog"
+	"net/http"
 	"sync"
 	"time"
 
@@ -26,16 +27,20 @@ type Client[L runtime.Object] interface {
 	Watch(context.Context, metav1.ListOptions) (watch.Interface, error)
 }
 
+// Recorder may also implement ObserveKubeRequest to report WATCH latency.
+type Recorder interface {
+	MarkTransportError(sourceName, resource, reason string)
+}
+
 type Options struct {
 	Source, Resource             string
+	Collection                   string // REST collection for request metrics, e.g. "apiservices"
 	LabelSelector, FieldSelector string
 	ResyncPeriod                 time.Duration
 	Identifier                   cache.InformerNameAndResource
 	Logger                       *slog.Logger
 	SetWatching                  func(bool)
-	Recorder                     interface {
-		MarkTransportError(sourceName, resource, reason string)
-	}
+	Recorder                     Recorder
 }
 
 func (o Options) record(ctx context.Context, reason string) {
@@ -61,7 +66,7 @@ func New[L runtime.Object](clientset any, resource Client[L], obj runtime.Object
 		},
 		WatchFuncWithContext: func(ctx context.Context, opts metav1.ListOptions) (watch.Interface, error) {
 			opts.LabelSelector, opts.FieldSelector = o.LabelSelector, o.FieldSelector
-			w, err := OpenWatch(ctx, resource.Watch, opts)
+			w, err := OpenWatch(ctx, resource.Watch, opts, o.Recorder, o.Collection)
 			if err != nil {
 				o.record(ctx, cert.ReasonWatchStartFailed)
 				return nil, err
@@ -91,11 +96,23 @@ func (w *trackedWatch) Stop()                          { w.stop() }
 // OpenWatch cancels an attempt if the API never responds. The request
 // context owns the stream too, so disarm the timer as soon as Watch
 // returns and keep the context alive until the caller stops the watch.
-func OpenWatch(ctx context.Context, open func(context.Context, metav1.ListOptions) (watch.Interface, error), opts metav1.ListOptions) (watch.Interface, error) {
+func OpenWatch(ctx context.Context, open func(context.Context, metav1.ListOptions) (watch.Interface, error),
+	opts metav1.ListOptions, recorder Recorder, collection string,
+) (watch.Interface, error) {
 	streamCtx, cancel := context.WithCancel(ctx)
 	timer := time.AfterFunc(RequestTimeout, cancel)
+	start := time.Now()
 	w, err := open(streamCtx, opts)
-	if !timer.Stop() {
+	stopped := timer.Stop()
+	// client-go calls RequestLatency for ordinary requests such as LIST,
+	// but Watch bypasses that hook. Count one opening attempt, including
+	// failures and streaming LISTs, without timing the stream itself.
+	if obs, ok := recorder.(interface {
+		ObserveKubeRequest(verb, resource string, d time.Duration)
+	}); ok {
+		obs.ObserveKubeRequest(http.MethodGet, collection, time.Since(start))
+	}
+	if !stopped {
 		// The timer may have raced with a successful response.
 		cancel()
 		if w != nil {

@@ -744,11 +744,13 @@ times on PEM/DER and double-digit-millisecond on PKCS#12/JKS.
 
 ### `x509_kube_request_duration_seconds`
 
-Latency of Kubernetes API requests issued by the exporter through
-client-go. The metric is fed by client-go's
-[`metrics.LatencyMetric`](https://pkg.go.dev/k8s.io/client-go/tools/metrics#LatencyMetric);
-`verb` is the **HTTP method** (`GET`, `POST`, `PUT`, `PATCH`, `DELETE`),
-not the Kubernetes-style verb. Watches and lists both surface as `GET`.
+Latency of Kubernetes API requests issued by the exporter. Ordinary
+requests such as LIST use client-go's
+[`metrics.LatencyMetric`](https://pkg.go.dev/k8s.io/client-go/tools/metrics#LatencyMetric).
+The exporter times each call to open a WATCH, including failed attempts
+and streaming LISTs. Timing ends when the call returns, before the
+exporter processes events. A long-lived stream adds just one observation.
+The `verb` label is the HTTP method. Both LIST and WATCH use `GET`.
 
 - **Type**: histogram
 - **Labels**: `verb` (HTTP method, uppercase), `resource` (Kubernetes

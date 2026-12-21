@@ -220,28 +220,28 @@ func (s *Source) Run(ctx context.Context, sink cert.Sink) error {
 	if s.opts.Resources.Mutating {
 		client := s.opts.Client
 		resource := client.AdmissionregistrationV1().MutatingWebhookConfigurations()
-		if err := add(newInformer(s, health, kindMutating, client, resource, &admissionv1.MutatingWebhookConfiguration{}), s.onMWC); err != nil {
+		if err := add(newInformer(s, health, kindMutating, "mutatingwebhookconfigurations", client, resource, &admissionv1.MutatingWebhookConfiguration{}), s.onMWC); err != nil {
 			return err
 		}
 	}
 	if s.opts.Resources.Validating {
 		client := s.opts.Client
 		resource := client.AdmissionregistrationV1().ValidatingWebhookConfigurations()
-		if err := add(newInformer(s, health, kindValidating, client, resource, &admissionv1.ValidatingWebhookConfiguration{}), s.onVWC); err != nil {
+		if err := add(newInformer(s, health, kindValidating, "validatingwebhookconfigurations", client, resource, &admissionv1.ValidatingWebhookConfiguration{}), s.onVWC); err != nil {
 			return err
 		}
 	}
 	if s.opts.Resources.APIService {
 		client := s.opts.AggregatorClient
 		resource := client.ApiregistrationV1().APIServices()
-		if err := add(newInformer(s, health, kindAPIService, client, resource, &apiregistrationv1.APIService{}), s.onAPIService); err != nil {
+		if err := add(newInformer(s, health, kindAPIService, "apiservices", client, resource, &apiregistrationv1.APIService{}), s.onAPIService); err != nil {
 			return err
 		}
 	}
 	if s.opts.Resources.CRDConversion {
 		client := s.opts.APIExtensionsClient
 		resource := client.ApiextensionsV1().CustomResourceDefinitions()
-		if err := add(newInformer(s, health, kindCRD, client, resource, &apiextensionsv1.CustomResourceDefinition{}), s.onCRD); err != nil {
+		if err := add(newInformer(s, health, kindCRD, "customresourcedefinitions", client, resource, &apiextensionsv1.CustomResourceDefinition{}), s.onCRD); err != nil {
 			return err
 		}
 	}

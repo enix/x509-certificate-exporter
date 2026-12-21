@@ -47,10 +47,10 @@ func (h *watchHealth) reportLocked() {
 	h.report(h.synced)
 }
 
-func newInformer[L runtime.Object](s *Source, health *watchHealth, kind string, clientset any, resource kubeinformer.Client[L], obj runtime.Object) cache.SharedInformer {
+func newInformer[L runtime.Object](s *Source, health *watchHealth, kind, collection string, clientset any, resource kubeinformer.Client[L], obj runtime.Object) cache.SharedInformer {
 	health.watching[kind] = false
 	return kubeinformer.New(clientset, resource, obj, kubeinformer.Options{
-		Source: s.opts.Name, Resource: kind, LabelSelector: s.opts.LabelSelector,
+		Source: s.opts.Name, Resource: kind, Collection: collection, LabelSelector: s.opts.LabelSelector,
 		ResyncPeriod: s.opts.ResyncEvery, Logger: s.log, Recorder: s.opts.Recorder,
 		SetWatching: func(active bool) { health.setWatching(kind, active) },
 	})

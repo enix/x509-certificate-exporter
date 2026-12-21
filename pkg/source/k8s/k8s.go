@@ -349,7 +349,7 @@ func (s *Source) Run(ctx context.Context, sink cert.Sink) error {
 			selector = fields.OneTermEqualSelector("metadata.name", s.opts.Namespace).String()
 		}
 		nsInf := kubeinformer.New(s.opts.Client, s.opts.Client.CoreV1().Namespaces(), &corev1.Namespace{}, kubeinformer.Options{
-			Source: s.opts.Name, Resource: "namespaces", FieldSelector: selector,
+			Source: s.opts.Name, Resource: "namespaces", Collection: "namespaces", FieldSelector: selector,
 			Identifier:   infName.WithResource(corev1.SchemeGroupVersion.WithResource("namespaces")),
 			ResyncPeriod: s.opts.ResyncEvery, Logger: s.log, Recorder: s.opts.Recorder,
 			SetWatching: func(active bool) { s.setWatching("namespaces", active) },
@@ -652,7 +652,7 @@ func (s *Source) watchSecretLoop(ctx context.Context, sink cert.Sink, rv string)
 		FieldSelector:       s.opts.SecretSelector.FieldSelector,
 		ResourceVersion:     rv,
 		AllowWatchBookmarks: true,
-	})
+	}, s.opts.Recorder, "secrets")
 	if err != nil {
 		if ctx.Err() != nil {
 			return false, false
@@ -861,7 +861,7 @@ func (s *Source) watchConfigMapLoop(ctx context.Context, sink cert.Sink, rv stri
 		FieldSelector:       s.opts.ConfigMapSelector.FieldSelector,
 		ResourceVersion:     rv,
 		AllowWatchBookmarks: true,
-	})
+	}, s.opts.Recorder, "configmaps")
 	if err != nil {
 		if ctx.Err() != nil {
 			return false, false

@@ -9,11 +9,13 @@ import (
 	"testing/synctest"
 	"time"
 
+	apiextfake "k8s.io/apiextensions-api/pkg/client/clientset/clientset/fake"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/watch"
 	"k8s.io/client-go/kubernetes/fake"
 	k8stesting "k8s.io/client-go/testing"
+	aggregatorfake "k8s.io/kube-aggregator/pkg/client/clientset_generated/clientset/fake"
 
 	"github.com/enix/x509-certificate-exporter/v4/pkg/cert"
 )
@@ -36,6 +38,45 @@ func (r *recordingRecorder) check(t *testing.T, want ...[3]string) {
 	if !slices.Equal(r.calls, want) {
 		t.Fatalf("transport errors = %v, want %v", r.calls, want)
 	}
+}
+
+type requestRecorder struct {
+	recordingRecorder
+	requests []string
+}
+
+func (r *requestRecorder) ObserveKubeRequest(verb, resource string, _ time.Duration) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.requests = append(r.requests, verb+" "+resource)
+}
+
+func TestWatchRequestCollections(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		rec := &requestRecorder{}
+		src := New(Options{
+			Name: "all", Recorder: rec,
+			Client:              fake.NewSimpleClientset(),
+			AggregatorClient:    aggregatorfake.NewSimpleClientset(),
+			APIExtensionsClient: apiextfake.NewSimpleClientset(),
+			Resources:           Resources{Mutating: true, Validating: true, APIService: true, CRDConversion: true},
+		}, nopLogger())
+		ctx, cancel := context.WithCancel(t.Context())
+		go func() { _ = src.Run(ctx, &fakeSink{}) }()
+		synctest.Wait()
+		cancel()
+		synctest.Wait()
+		// Fake clients bypass client-go's LIST hook. Only the four
+		// opening WATCH calls should contribute here.
+		slices.Sort(rec.requests)
+		want := []string{
+			"GET apiservices", "GET customresourcedefinitions",
+			"GET mutatingwebhookconfigurations", "GET validatingwebhookconfigurations",
+		}
+		if !slices.Equal(rec.requests, want) {
+			t.Errorf("WATCH requests = %v, want %v", rec.requests, want)
+		}
+	})
 }
 
 func TestInformerTransportErrors(t *testing.T) {

@@ -612,7 +612,7 @@ func TestPreInitMaterializesZeroSeries(t *testing.T) {
 			name:          "secrets+configmaps with namespace informer",
 			resources:     []string{"secrets", "configmaps"},
 			nsInformer:    true,
-			wantTransport: reasons*2 + 1, // 2 resources × reasons + namespaces
+			wantTransport: reasons*2 + 4, // 3 informer failures + namespace_sync_failed
 			wantResyncs:   2,             // only direct watches
 		},
 		{

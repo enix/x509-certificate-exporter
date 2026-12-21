@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -105,6 +106,60 @@ func TestPreInitOnlyWatchedResources(t *testing.T) {
 				t.Fatalf("missing metrics: %v", want)
 			}
 		})
+	}
+}
+
+func TestPreInitOnlyEnabledInformers(t *testing.T) {
+	reg := registry.New(registry.Config{}, slog.New(slog.DiscardHandler))
+	preInitSourceMetrics(reg, config.Source{
+		Name: "cluster", Kind: config.KindKubernetes,
+		Namespaces: &config.Namespaces{ExcludeLabels: []string{"ignore"}},
+		ConfigMaps: &config.ConfigMapsCfg{KeyPatterns: []string{"cert"}},
+	})
+	preInitSourceMetrics(reg, config.Source{
+		Name: "admission", Kind: config.KindCABundle,
+		CABundles: &config.CABundlesCfg{Resources: config.CABundleResources{Validating: true, CRDConversion: true}},
+	})
+	g := prometheus.NewPedanticRegistry()
+	g.MustRegister(reg)
+	families, err := g.Gather()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got, want, resyncs []string
+	for _, family := range families {
+		if family.GetName() != "x509_kube_watch_resyncs_total" && family.GetName() != "x509_kube_transport_errors_total" {
+			continue
+		}
+		for _, m := range family.Metric {
+			labels := map[string]string{}
+			for _, pair := range m.Label {
+				labels[pair.GetName()] = pair.GetValue()
+			}
+			if m.GetCounter().GetValue() != 0 {
+				t.Errorf("nonzero initial counter for %v", labels)
+			}
+			resource := labels["source_name"] + "/" + labels["resource"]
+			if family.GetName() == "x509_kube_watch_resyncs_total" {
+				resyncs = append(resyncs, resource)
+			} else {
+				got = append(got, resource+"/"+labels["reason"])
+			}
+		}
+	}
+	if !slices.Equal(resyncs, []string{"cluster/configmaps"}) {
+		t.Errorf("resync counters = %v, want only cluster/configmaps", resyncs)
+	}
+	for _, resource := range []string{"cluster/namespaces", "cluster/configmaps", "admission/ValidatingWebhookConfiguration", "admission/CustomResourceDefinition"} {
+		for _, reason := range []string{"list_failed", "watch_start_failed", "watch_error_event"} {
+			want = append(want, resource+"/"+reason)
+		}
+	}
+	want = append(want, "cluster/namespaces/namespace_sync_failed", "cluster/configmaps/watch_flapped")
+	slices.Sort(got)
+	slices.Sort(want)
+	if !slices.Equal(got, want) {
+		t.Fatalf("transport counters = %v, want %v", got, want)
 	}
 }
 

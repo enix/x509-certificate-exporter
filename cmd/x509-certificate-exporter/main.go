@@ -339,8 +339,8 @@ func recoverPanic(r *registry.Registry, component string, logger *slog.Logger) {
 //   - kubeconfig: kubeconfig
 //   - cabundle:   kube-cabundle
 //
-// Direct watches expose resync and transport counters. The optional
-// namespace informer exposes only the initial sync error.
+// Only direct watches expose resync counters. Enabled informers
+// also expose transport errors, including the initial namespace sync.
 func preInitSourceMetrics(reg *registry.Registry, s config.Source) {
 	// A stalled initial LIST must be visible to SourceDown.
 	reg.MarkSourceUp(s.Kind, s.Name, false)
@@ -363,6 +363,11 @@ func preInitSourceMetrics(reg *registry.Registry, s config.Source) {
 		reg.PreInitBundleSource(cert.KindKubeconfig, s.Name)
 	case config.KindCABundle:
 		reg.PreInitBundleSource(cert.KindKubeCABundle, s.Name)
+		if s.CABundles != nil {
+			for _, kind := range cabundlesource.Resources(s.CABundles.Resources).EnabledKinds() {
+				reg.PreInitKubeInformer(s.Name, kind)
+			}
+		}
 	}
 }
 
@@ -742,15 +747,10 @@ func buildCABundleSource(s config.Source, ready func(bool), reg *registry.Regist
 
 	cb := s.CABundles
 	opts := cabundlesource.Options{
-		Name:       s.Name,
-		Client:     cli,
-		RESTConfig: cfg,
-		Resources: cabundlesource.Resources{
-			Mutating:      cb.Resources.Mutating,
-			Validating:    cb.Resources.Validating,
-			APIService:    cb.Resources.APIService,
-			CRDConversion: cb.Resources.CRDConversion,
-		},
+		Name:          s.Name,
+		Client:        cli,
+		RESTConfig:    cfg,
+		Resources:     cabundlesource.Resources(cb.Resources),
 		ResyncEvery:   s.Interval(),
 		IncludeNames:  nonWildcard(cb.Include),
 		ExcludeNames:  cb.Exclude,

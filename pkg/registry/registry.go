@@ -167,7 +167,7 @@ func (r *Registry) initSelfMetrics() {
 		Name: "x509_kube_watch_resyncs_total", Help: "Forced relists after a failed WATCH start, error event or premature stream closure.",
 	}, []string{"source_name", "resource"})
 	r.transportErrors = prometheus.NewCounterVec(prometheus.CounterOpts{
-		Name: "x509_kube_transport_errors_total", Help: "Transport-level failures in the kubernetes source's LIST/WATCH loop, by resource and reason. Distinct from x509_source_errors_total (which counts bundle-level parse failures): this counter captures operational issues below the bundle layer — LIST returning an error, WATCH failing to start, the WATCH stream surfacing an Error event, watches flapping (closing within a few seconds of opening), and the namespace informer failing to converge. None of these would otherwise be visible as metrics, only in logs.",
+		Name: "x509_kube_transport_errors_total", Help: "Kubernetes LIST and WATCH failures by source, resource and reason, including namespace and CA bundle informers, flapping Secret and ConfigMap watches and incomplete namespace sync.",
 	}, []string{"source_name", "resource", "reason"})
 	if r.cfg.ExposeDiagnostics {
 		r.parseDuration = prometheus.NewHistogramVec(prometheus.HistogramOpts{
@@ -486,9 +486,8 @@ func (r *Registry) PreInitBundleSource(kind, name string) {
 //   - x509_kube_watch_resyncs_total{source_name=name, resource=...}
 //   - x509_kube_transport_errors_total{source_name=name, resource=...,
 //     reason=...} for every reason in cert.KubeTransportPerResourceReasons.
-//   - When namespaceInformer is true, additionally materialises the
-//     namespace informer transport error series
-//     (resource="namespaces", reason="namespace_sync_failed").
+//   - When namespaceInformer is true, the namespace informer transport
+//     errors and the namespace_sync_failed counter.
 //
 // Safe to call multiple times.
 func (r *Registry) PreInitKubeTransport(name string, resources []string, namespaceInformer bool) {
@@ -499,7 +498,16 @@ func (r *Registry) PreInitKubeTransport(name string, resources []string, namespa
 		}
 	}
 	if namespaceInformer {
+		r.PreInitKubeInformer(name, "namespaces")
 		r.transportErrors.WithLabelValues(encodeLabelValues(name, "namespaces", cert.ReasonNamespaceSyncFail)...)
+	}
+}
+
+// PreInitKubeInformer sets a baseline for one enabled informer. Only
+// direct watches emit resync or watch_flapped counters.
+func (r *Registry) PreInitKubeInformer(name, resource string) {
+	for _, reason := range []string{cert.ReasonListFailed, cert.ReasonWatchStartFailed, cert.ReasonWatchErrorEvent} {
+		r.transportErrors.WithLabelValues(encodeLabelValues(name, resource, reason)...)
 	}
 }
 

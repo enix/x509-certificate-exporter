@@ -55,7 +55,25 @@ type Resources struct {
 // IsZero reports whether no resource kind is enabled. Used by the
 // constructor to bail out early on misconfiguration.
 func (r Resources) IsZero() bool {
-	return !r.Mutating && !r.Validating && !r.APIService && !r.CRDConversion
+	return len(r.EnabledKinds()) == 0
+}
+
+// EnabledKinds returns the resource labels used for transport metrics.
+func (r Resources) EnabledKinds() []string {
+	var kinds []string
+	if r.Mutating {
+		kinds = append(kinds, kindMutating)
+	}
+	if r.Validating {
+		kinds = append(kinds, kindValidating)
+	}
+	if r.APIService {
+		kinds = append(kinds, kindAPIService)
+	}
+	if r.CRDConversion {
+		kinds = append(kinds, kindCRD)
+	}
+	return kinds
 }
 
 // Options configures a cabundle Source.

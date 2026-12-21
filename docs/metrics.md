@@ -542,6 +542,11 @@ All resources distinguish LIST failures, failed WATCH requests and
 error events on an open stream. A streaming LIST starts with a WATCH
 request, so failure to open it counts as `watch_start_failed`.
 
+The exporter initialises these three reasons at zero for each enabled
+informer so `increase()` can see the first failure after a successful
+scrape. This adds three series when filtering namespaces by label and
+three per enabled caBundle kind. The default chart enables neither.
+
 | Reason | Trigger |
 | --- | --- |
 | `list_failed` | LIST call returned an error (per attempt, including inside the retry/backoff loop). |
@@ -551,9 +556,9 @@ request, so failure to open it counts as `watch_start_failed`.
 | `namespace_sync_failed` | The namespace informer failed to converge before context cancellation (set only when label-based namespace rules are in use, i.e. the informer is actually started). |
 
 The Helm chart ships a two-band PrometheusRule on this counter:
-`KubeTransportErrors` (warning) trips on `increase(...[15m]) > 5`
-sustained for 5 minutes — chosen above the 1–3 events a routine
-control-plane rollout produces per series. `KubeTransportErrorsSustained`
+`KubeTransportErrors` (warning) fires when the 15-minute increase summed
+across resources and reasons exceeds five for five minutes.
+`KubeTransportErrorsSustained`
 (critical) uses the same expression but only fires once the condition
 has held continuously for 30 minutes, signalling that the issue is no
 longer transient.

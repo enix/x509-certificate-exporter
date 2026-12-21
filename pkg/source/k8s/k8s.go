@@ -1330,7 +1330,7 @@ func labelRuleMatches(rule string, labels map[string]string) bool {
 // newly allowed namespaces need a relist. Unrelated label edits must
 // not interrupt monitoring or cause a cluster-wide scan.
 func (s *Source) onNamespace(sink cert.Sink, obj any, deleted bool) {
-	ns := extractNamespace(obj)
+	ns := kubeinformer.ClusterObject[corev1.Namespace](obj, deleted)
 	if ns == nil || !s.namespaceNameAllowed(ns.Name) {
 		return
 	}
@@ -1388,21 +1388,6 @@ func extractConfigMap(obj any) *corev1.ConfigMap {
 	if d, ok := obj.(cache.DeletedFinalStateUnknown); ok {
 		if cm, ok := d.Obj.(*corev1.ConfigMap); ok {
 			return cm
-		}
-	}
-	return nil
-}
-
-func extractNamespace(obj any) *corev1.Namespace {
-	if obj == nil {
-		return nil
-	}
-	if ns, ok := obj.(*corev1.Namespace); ok {
-		return ns
-	}
-	if d, ok := obj.(cache.DeletedFinalStateUnknown); ok {
-		if ns, ok := d.Obj.(*corev1.Namespace); ok {
-			return ns
 		}
 	}
 	return nil

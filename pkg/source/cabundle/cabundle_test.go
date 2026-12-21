@@ -20,6 +20,7 @@ import (
 	apiextfake "k8s.io/apiextensions-api/pkg/client/clientset/clientset/fake"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/client-go/kubernetes/fake"
+	"k8s.io/client-go/tools/cache"
 	apiregistrationv1 "k8s.io/kube-aggregator/pkg/apis/apiregistration/v1"
 	aggregatorfake "k8s.io/kube-aggregator/pkg/client/clientset_generated/clientset/fake"
 
@@ -79,6 +80,39 @@ func TestParseDuration(t *testing.T) {
 		src := New(Options{Name: "cabundles"}, nopLogger())
 		src.reconcile(sink, resID{kind: kindMutating, name: "hooks"}, entries, nil)
 	})
+}
+
+func TestClusterResourceDeletion(t *testing.T) {
+	src := New(Options{Name: "cabundles"}, nopLogger())
+	meta := metav1.ObjectMeta{Name: "example.test"}
+	entries := []webhookEntry{{caBundle: makeCertPEM(t)}}
+	for _, tc := range []struct {
+		kind   string
+		obj    any
+		handle func(cert.Sink, any, bool)
+	}{
+		{kindMutating, &admissionv1.MutatingWebhookConfiguration{ObjectMeta: meta}, src.onMWC},
+		{kindValidating, &admissionv1.ValidatingWebhookConfiguration{ObjectMeta: meta}, src.onVWC},
+		{kindAPIService, &apiregistrationv1.APIService{ObjectMeta: meta}, src.onAPIService},
+		{kindCRD, &apiextensionsv1.CustomResourceDefinition{ObjectMeta: meta}, src.onCRD},
+	} {
+		t.Run(tc.kind, func(t *testing.T) {
+			for _, event := range []any{tc.obj, cache.DeletedFinalStateUnknown{Obj: tc.obj}, cache.DeletedFinalStateUnknown{Key: meta.Name}} {
+				sink := &fakeSink{}
+				id := resID{kind: tc.kind, name: meta.Name}
+				src.reconcile(sink, id, entries, nil)
+				tc.handle(sink, cache.DeletedFinalStateUnknown{Key: meta.Name}, false)
+				if len(sink.delete) != 0 {
+					t.Fatal("a key alone cannot replace a live object")
+				}
+				tc.handle(sink, event, true)
+				tc.handle(sink, event, true)
+				if len(sink.delete) != 1 || sink.delete[0].Location != tc.kind+"/"+meta.Name {
+					t.Errorf("deleting %+v: want one exact deletion, got %v", event, sink.delete)
+				}
+			}
+		})
+	}
 }
 
 func TestMWCEmitsOnePerEntry(t *testing.T) {

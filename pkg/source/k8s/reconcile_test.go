@@ -10,6 +10,7 @@ import (
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/client-go/kubernetes/fake"
+	"k8s.io/client-go/tools/cache"
 
 	"github.com/enix/x509-certificate-exporter/v4/pkg/cert"
 	"github.com/enix/x509-certificate-exporter/v4/pkg/cert/der"
@@ -395,5 +396,27 @@ func TestNamespaceExcludedDuringParse(t *testing.T) {
 	src.reconcile(sink, objectID{kind: ref.Kind, location: ref.Location}, []cert.Bundle{bundle})
 	if len(sink.upsert) != 0 {
 		t.Fatal("published a certificate after namespace eviction")
+	}
+}
+
+func TestNamespaceDeletion(t *testing.T) {
+	ns := &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: "team", Labels: map[string]string{"watch": ""}}}
+	for _, event := range []any{ns, cache.DeletedFinalStateUnknown{Obj: ns}, cache.DeletedFinalStateUnknown{Key: ns.Name}} {
+		src := New(Options{Name: "k", NamespaceFilter: NamespaceFilter{IncludeLabels: []string{"watch"}}}, nopLogger())
+		sink := &fakeSink{}
+		src.onNamespace(sink, ns, false)
+		for _, kind := range []string{cert.KindKubeSecret, cert.KindKubeConfigMap} {
+			ref := cert.SourceRef{Kind: kind, Location: ns.Name + "/bundle", Key: "a.crt", SourceName: "k"}
+			src.reconcile(sink, objectID{kind: kind, location: ref.Location}, []cert.Bundle{{Source: ref}})
+		}
+		src.onNamespace(sink, cache.DeletedFinalStateUnknown{Key: ns.Name}, false)
+		if !src.namespaceAllowed(ns.Name) || len(sink.upsert) != 2 {
+			t.Fatal("expected both objects to be tracked until deletion")
+		}
+		src.onNamespace(sink, event, true)
+		src.onNamespace(sink, event, true)
+		if src.namespaceAllowed(ns.Name) || len(sink.delete) != 2 {
+			t.Errorf("deleting %+v: expected both objects to be evicted, got %v", event, sink.delete)
+		}
 	}
 }

@@ -39,6 +39,7 @@ import (
 
 	"github.com/enix/x509-certificate-exporter/v4/pkg/cert"
 	pemparse "github.com/enix/x509-certificate-exporter/v4/pkg/cert/pem"
+	"github.com/enix/x509-certificate-exporter/v4/pkg/source/internal/kubeinformer"
 	"github.com/enix/x509-certificate-exporter/v4/pkg/source/internal/parse"
 )
 
@@ -315,7 +316,7 @@ func (s *Source) ensureClients() error {
 // deleted is true when the event is a delete; in that case obj may be a
 // cache.DeletedFinalStateUnknown wrapper.
 func (s *Source) onMWC(sink cert.Sink, obj any, deleted bool) {
-	mwc := asMWC(obj)
+	mwc := kubeinformer.ClusterObject[admissionv1.MutatingWebhookConfiguration](obj, deleted)
 	if mwc == nil {
 		return
 	}
@@ -336,7 +337,7 @@ func (s *Source) onMWC(sink cert.Sink, obj any, deleted bool) {
 
 // onVWC mirrors onMWC for ValidatingWebhookConfiguration.
 func (s *Source) onVWC(sink cert.Sink, obj any, deleted bool) {
-	vwc := asVWC(obj)
+	vwc := kubeinformer.ClusterObject[admissionv1.ValidatingWebhookConfiguration](obj, deleted)
 	if vwc == nil {
 		return
 	}
@@ -454,39 +455,12 @@ func matchGlob(pat, s string) bool {
 	return ok && err == nil
 }
 
-// asMWC extracts a typed *MutatingWebhookConfiguration from an informer
-// event payload, transparently unwrapping cache.DeletedFinalStateUnknown.
-func asMWC(obj any) *admissionv1.MutatingWebhookConfiguration {
-	if v, ok := obj.(*admissionv1.MutatingWebhookConfiguration); ok {
-		return v
-	}
-	if t, ok := obj.(cache.DeletedFinalStateUnknown); ok {
-		if v, ok := t.Obj.(*admissionv1.MutatingWebhookConfiguration); ok {
-			return v
-		}
-	}
-	return nil
-}
-
-// asVWC mirrors asMWC for ValidatingWebhookConfiguration.
-func asVWC(obj any) *admissionv1.ValidatingWebhookConfiguration {
-	if v, ok := obj.(*admissionv1.ValidatingWebhookConfiguration); ok {
-		return v
-	}
-	if t, ok := obj.(cache.DeletedFinalStateUnknown); ok {
-		if v, ok := t.Obj.(*admissionv1.ValidatingWebhookConfiguration); ok {
-			return v
-		}
-	}
-	return nil
-}
-
 // onAPIService handles an APIService event. APIServices carry a single
 // caBundle on `.spec.caBundle`; we synthesise a single-entry list with
 // an empty entry name (no per-entry concept here, the
 // `cabundle_entry` label stays empty for these series).
 func (s *Source) onAPIService(sink cert.Sink, obj any, deleted bool) {
-	as := asAPIService(obj)
+	as := kubeinformer.ClusterObject[apiregistrationv1.APIService](obj, deleted)
 	if as == nil {
 		return
 	}
@@ -508,7 +482,7 @@ func (s *Source) onAPIService(sink cert.Sink, obj any, deleted bool) {
 // extracted entries list is empty and reconcile() correctly evicts
 // any tracked refs.
 func (s *Source) onCRD(sink cert.Sink, obj any, deleted bool) {
-	crd := asCRD(obj)
+	crd := kubeinformer.ClusterObject[apiextensionsv1.CustomResourceDefinition](obj, deleted)
 	if crd == nil {
 		return
 	}
@@ -525,28 +499,4 @@ func (s *Source) onCRD(sink cert.Sink, obj any, deleted bool) {
 		entries = append(entries, webhookEntry{name: "", caBundle: c.Webhook.ClientConfig.CABundle})
 	}
 	s.reconcile(sink, id, entries, crd.Labels)
-}
-
-func asAPIService(obj any) *apiregistrationv1.APIService {
-	if v, ok := obj.(*apiregistrationv1.APIService); ok {
-		return v
-	}
-	if t, ok := obj.(cache.DeletedFinalStateUnknown); ok {
-		if v, ok := t.Obj.(*apiregistrationv1.APIService); ok {
-			return v
-		}
-	}
-	return nil
-}
-
-func asCRD(obj any) *apiextensionsv1.CustomResourceDefinition {
-	if v, ok := obj.(*apiextensionsv1.CustomResourceDefinition); ok {
-		return v
-	}
-	if t, ok := obj.(cache.DeletedFinalStateUnknown); ok {
-		if v, ok := t.Obj.(*apiextensionsv1.CustomResourceDefinition); ok {
-			return v
-		}
-	}
-	return nil
 }

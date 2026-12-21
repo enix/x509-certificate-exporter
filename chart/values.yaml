@@ -929,13 +929,13 @@ prometheusRules:
   # type: object
   # additionalProperties: {type: string}
   # @schema
-  # -- Additional labels to add to PrometheusRule rules
+  # -- Labels for all built-in alerts. Setting `severity` here overrides every per-alert severity.
   alertExtraLabels: {}
   # @schema
   # type: object
   # additionalProperties: {type: string}
   # @schema
-  # -- Additional annotations to add to PrometheusRule rules
+  # -- Annotations for all built-in alerts. Setting `summary` or `description` here replaces that text on every built-in alert.
   alertExtraAnnotations: {}
 
   # ─── Source health alerts ──────────────────────────────────────────────

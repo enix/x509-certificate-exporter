@@ -1,7 +1,5 @@
-{{- if .Values.prometheusRules.create }}
-{{- $rulePrefix := .Values.prometheusRules.rulePrefix }}
-{{- $extraLabels := include "x509-certificate-exporter.alertExtraLabels" . }}
-{{- $extraAnnotations := include "x509-certificate-exporter.alertExtraAnnotations" . }}
+{{- $rules := .Values.prometheusRules }}
+{{- if $rules.create }}
 {{- $loc := include "x509-certificate-exporter.alertLocationSuffix" . }}
 {{- $certificate := include "x509-certificate-exporter.alertCertificate" . }}
 {{- $crl := include "x509-certificate-exporter.alertCRL" . }}
@@ -11,8 +9,8 @@ template defers to the matching key in these maps if present, else
 falls back to the chart's default. Both maps key on the bare alert
 name (no `rulePrefix`).
 */}}
-{{- $exprOverrides := .Values.prometheusRules.alertExprOverrides | default dict }}
-{{- $forOverrides := .Values.prometheusRules.alertForOverrides | default dict }}
+{{- $exprOverrides := $rules.alertExprOverrides | default dict }}
+{{- $forOverrides := $rules.alertForOverrides | default dict }}
 apiVersion: monitoring.coreos.com/v1
 kind: PrometheusRule
 metadata:
@@ -20,20 +18,20 @@ metadata:
   namespace: {{ include "x509-certificate-exporter.namespace" . }}
   labels:
     {{- include "x509-certificate-exporter.labels" . | nindent 4 }}
-    {{- with .Values.prometheusRules.extraLabels }}
+    {{- with $rules.extraLabels }}
     {{- . | toYaml | trim | nindent 4 }}
     {{- end }}
 spec:
   groups:
-  {{- if .Values.prometheusRules.disableBuiltinAlertGroup }}
-    {{- if not (len .Values.prometheusRules.extraAlertGroups) }}
+  {{- if $rules.disableBuiltinAlertGroup }}
+    {{- if not (len $rules.extraAlertGroups) }}
       {{ fail "Extra alert groups (extraAlertGroups) are required when disableBuiltinAlertGroup is set!" }}
     {{- end }}
   {{- else }}
 
   - name: x509-certificate-exporter.rules
     rules:
-    {{- if .Values.prometheusRules.alertOnSourceErrors }}
+    {{- if $rules.alertOnSourceErrors }}
     # Two-band alert on x509_source_errors_total. Same shape as
     # KubeTransportErrors below: warning fires on >5 errors in 15min
     # (filters single-event noise like one malformed PEM in one Secret);
@@ -42,79 +40,67 @@ spec:
     #
     # Aggregated over `reason` so the alert routes by source — the
     # reason breakdown stays available on the metric itself for triage.
-    - alert: '{{ printf "%s %s" $rulePrefix "SourceErrors" | trim }}'
+    - alert: {{ printf "%s %s" $rules.rulePrefix "SourceErrors" | trim | quote }}
       expr: {{ default "sum without (reason) (increase(x509_source_errors_total[15m])) > 5" (get $exprOverrides "SourceErrors") | quote }}
       for: {{ default "5m" (get $forOverrides "SourceErrors") }}
-      labels:
-        severity: {{ .Values.prometheusRules.sourceErrorsSeverity }}
-        {{- $extraLabels | nindent 0 }}
-      annotations:
-        summary: x509-certificate-exporter source is producing errors
-        description: Source `{{ "{{" }} $labels.source_name {{ "}}" }}` (kind `{{ "{{" }} $labels.source_kind {{ "}}" }}`) recorded more than 5 errors over the last 15 minutes. This covers both bundle-level failures (parse errors on PEM/PKCS#12/JKS/DER, missing certs, bad passphrase) and transport-level failures from the Kubernetes API. Inspect `x509_source_errors_total` broken down by `reason` for the specific cause.
-        {{- $extraAnnotations | nindent 0 }}
-    - alert: '{{ printf "%s %s" $rulePrefix "SourceErrorsSustained" | trim }}'
+      {{- include "x509-certificate-exporter.alertMetadata" (dict
+          "rules" $rules "severity" $rules.sourceErrorsSeverity
+          "summary" "x509-certificate-exporter source is producing errors"
+          "description" "Source `{{ $labels.source_name }}` (kind `{{ $labels.source_kind }}`) recorded more than 5 errors over the last 15 minutes. This covers both bundle-level failures (parse errors on PEM/PKCS#12/JKS/DER, missing certs, bad passphrase) and transport-level failures from the Kubernetes API. Inspect `x509_source_errors_total` broken down by `reason` for the specific cause."
+        ) | nindent 6 }}
+    - alert: {{ printf "%s %s" $rules.rulePrefix "SourceErrorsSustained" | trim | quote }}
       expr: {{ default "sum without (reason) (increase(x509_source_errors_total[15m])) > 5" (get $exprOverrides "SourceErrorsSustained") | quote }}
       for: {{ default "30m" (get $forOverrides "SourceErrorsSustained") }}
-      labels:
-        severity: {{ .Values.prometheusRules.sourceErrorsSustainedSeverity }}
-        {{- $extraLabels | nindent 0 }}
-      annotations:
-        summary: x509-certificate-exporter source has been producing errors for 30+ minutes
-        description: Source `{{ "{{" }} $labels.source_name {{ "}}" }}` has had a sustained error rate (>5 events per 15min, continuously for 30 minutes). This is no longer a transient state — investigate the breakdown of `x509_source_errors_total` by reason to find the root cause.
-        {{- $extraAnnotations | nindent 0 }}
+      {{- include "x509-certificate-exporter.alertMetadata" (dict
+          "rules" $rules "severity" $rules.sourceErrorsSustainedSeverity
+          "summary" "x509-certificate-exporter source has been producing errors for 30+ minutes"
+          "description" "Source `{{ $labels.source_name }}` has had a sustained error rate (>5 events per 15min, continuously for 30 minutes). This is no longer a transient state — investigate the breakdown of `x509_source_errors_total` by reason to find the root cause."
+        ) | nindent 6 }}
     {{- end }}
-    {{- if .Values.prometheusRules.alertOnSourceDown }}
-    - alert: '{{ printf "%s %s" $rulePrefix "SourceDown" | trim }}'
+    {{- if $rules.alertOnSourceDown }}
+    - alert: {{ printf "%s %s" $rules.rulePrefix "SourceDown" | trim | quote }}
       expr: {{ default "x509_source_up == 0" (get $exprOverrides "SourceDown") | quote }}
       for: {{ default "5m" (get $forOverrides "SourceDown") }}
-      labels:
-        severity: {{ .Values.prometheusRules.sourceDownSeverity }}
-        {{- $extraLabels | nindent 0 }}
-      annotations:
-        summary: x509-certificate-exporter source is not reporting healthy
-        description: Source `{{ "{{" }} $labels.source_name {{ "}}" }}` (kind `{{ "{{" }} $labels.source_kind {{ "}}" }}`) has not completed startup or is failing to collect. Some certificates may be missing or stale. Check file access and Kubernetes LIST and WATCH errors.
-        {{- $extraAnnotations | nindent 0 }}
+      {{- include "x509-certificate-exporter.alertMetadata" (dict
+          "rules" $rules "severity" $rules.sourceDownSeverity
+          "summary" "x509-certificate-exporter source is not reporting healthy"
+          "description" "Source `{{ $labels.source_name }}` (kind `{{ $labels.source_kind }}`) has not completed startup or is failing to collect. Some certificates may be missing or stale. Check file access and Kubernetes LIST and WATCH errors."
+        ) | nindent 6 }}
     {{- end }}
-    {{- if .Values.prometheusRules.alertOnKubeTransportErrors }}
+    {{- if $rules.alertOnKubeTransportErrors }}
     # Two-band alert on x509_kube_transport_errors_total — same pattern
     # as SourceErrors. Warning fires on >5 events in 15min per source
     # (aggregated over resource/reason), filtering routine control-plane
     # events: a rolling kube-apiserver upgrade typically produces 1–3
     # watch_flapped events per series and resolves on its own. Critical
     # fires once the condition has held continuously for 30 minutes.
-    - alert: '{{ printf "%s %s" $rulePrefix "KubeTransportErrors" | trim }}'
+    - alert: {{ printf "%s %s" $rules.rulePrefix "KubeTransportErrors" | trim | quote }}
       expr: {{ default "sum without (resource, reason) (increase(x509_kube_transport_errors_total[15m])) > 5" (get $exprOverrides "KubeTransportErrors") | quote }}
       for: {{ default "5m" (get $forOverrides "KubeTransportErrors") }}
-      labels:
-        severity: {{ .Values.prometheusRules.kubeTransportErrorsSeverity }}
-        {{- $extraLabels | nindent 0 }}
-      annotations:
-        summary: x509-certificate-exporter is having trouble talking to the Kubernetes API
-        description: Source `{{ "{{" }} $labels.source_name {{ "}}" }}` recorded more than 5 Kubernetes API transport-level errors (LIST/WATCH/informer failures) over the last 15 minutes. While this lasts, certificate observations from affected resources may be stale or missing. Typical causes are auth failures (token rotation, RBAC drift), apiserver throttling, or persistent network issues to the control plane.
-        {{- $extraAnnotations | nindent 0 }}
-    - alert: '{{ printf "%s %s" $rulePrefix "KubeTransportErrorsSustained" | trim }}'
+      {{- include "x509-certificate-exporter.alertMetadata" (dict
+          "rules" $rules "severity" $rules.kubeTransportErrorsSeverity
+          "summary" "x509-certificate-exporter is having trouble talking to the Kubernetes API"
+          "description" "Source `{{ $labels.source_name }}` recorded more than 5 Kubernetes API transport-level errors (LIST/WATCH/informer failures) over the last 15 minutes. While this lasts, certificate observations from affected resources may be stale or missing. Typical causes are auth failures (token rotation, RBAC drift), apiserver throttling, or persistent network issues to the control plane."
+        ) | nindent 6 }}
+    - alert: {{ printf "%s %s" $rules.rulePrefix "KubeTransportErrorsSustained" | trim | quote }}
       expr: {{ default "sum without (resource, reason) (increase(x509_kube_transport_errors_total[15m])) > 5" (get $exprOverrides "KubeTransportErrorsSustained") | quote }}
       for: {{ default "30m" (get $forOverrides "KubeTransportErrorsSustained") }}
-      labels:
-        severity: {{ .Values.prometheusRules.kubeTransportErrorsSustainedSeverity }}
-        {{- $extraLabels | nindent 0 }}
-      annotations:
-        summary: x509-certificate-exporter cannot reach the Kubernetes API reliably
-        description: Source `{{ "{{" }} $labels.source_name {{ "}}" }}` has been recording sustained Kubernetes API transport-level errors continuously for at least 30 minutes. Certificate observations have likely been missing fresh updates for that whole window. Investigate apiserver reachability, RBAC, and token/cert rotation drift.
-        {{- $extraAnnotations | nindent 0 }}
+      {{- include "x509-certificate-exporter.alertMetadata" (dict
+          "rules" $rules "severity" $rules.kubeTransportErrorsSustainedSeverity
+          "summary" "x509-certificate-exporter cannot reach the Kubernetes API reliably"
+          "description" "Source `{{ $labels.source_name }}` has been recording sustained Kubernetes API transport-level errors continuously for at least 30 minutes. Certificate observations have likely been missing fresh updates for that whole window. Investigate apiserver reachability, RBAC, and token/cert rotation drift."
+        ) | nindent 6 }}
     {{- end }}
-    {{- if .Values.prometheusRules.alertOnKeystorePassphraseFailures }}
-    - alert: '{{ printf "%s %s" $rulePrefix "KeystorePassphraseFailures" | trim }}'
+    {{- if $rules.alertOnKeystorePassphraseFailures }}
+    - alert: {{ printf "%s %s" $rules.rulePrefix "KeystorePassphraseFailures" | trim | quote }}
       expr: {{ default "(increase(x509_pkcs12_passphrase_failures_total[15m]) > 0) or (increase(x509_jks_passphrase_failures_total[15m]) > 0)" (get $exprOverrides "KeystorePassphraseFailures") | quote }}
       # A single increase is visible for less than the full lookback window.
       for: {{ default "0s" (get $forOverrides "KeystorePassphraseFailures") }}
-      labels:
-        severity: {{ .Values.prometheusRules.keystorePassphraseFailuresSeverity }}
-        {{- $extraLabels | nindent 0 }}
-      annotations:
-        summary: Keystore passphrase failures observed
-        description: Source `{{ "{{" }} $labels.source_name {{ "}}" }}` recorded PKCS#12 or JKS/JCEKS decode failures with reason `bad_passphrase` over the last 15 minutes. The configured passphrase is wrong, missing, or pointing at the wrong key — the affected keystores are not contributing any certificate metrics.
-        {{- $extraAnnotations | nindent 0 }}
+      {{- include "x509-certificate-exporter.alertMetadata" (dict
+          "rules" $rules "severity" $rules.keystorePassphraseFailuresSeverity
+          "summary" "Keystore passphrase failures observed"
+          "description" "Source `{{ $labels.source_name }}` recorded PKCS#12 or JKS/JCEKS decode failures with reason `bad_passphrase` over the last 15 minutes. The configured passphrase is wrong, missing, or pointing at the wrong key — the affected keystores are not contributing any certificate metrics."
+        ) | nindent 6 }}
     {{- end }}
 
     # CertificateRenewal and CertificateExpiration below are intentionally
@@ -124,106 +110,92 @@ spec:
     # are opt-out via toggles because they each guard against a specific
     # operational failure mode rather than the base "your cert is dying"
     # signal.
-    {{- if .Values.prometheusRules.alertOnCertificateError }}
+    {{- if $rules.alertOnCertificateError }}
     # Depends on `exposePerCertificateErrorMetrics: true`. Without it the
     # `x509_cert_error` series isn't emitted and this rule is a silent
     # no-op — documented in values.yaml alongside the toggle.
-    - alert: '{{ printf "%s %s" $rulePrefix "CertificateError" | trim }}'
+    - alert: {{ printf "%s %s" $rules.rulePrefix "CertificateError" | trim | quote }}
       expr: {{ default "x509_cert_error > 0" (get $exprOverrides "CertificateError") | quote }}
       for: {{ default "15m" (get $forOverrides "CertificateError") }}
-      labels:
-        severity: {{ .Values.prometheusRules.certificateErrorSeverity }}
-        {{- $extraLabels | nindent 0 }}
-      annotations:
-        summary: Certificate cannot be decoded
-        description: Certificate could not be decoded {{ $loc }}
-        {{- $extraAnnotations | nindent 0 }}
+      {{- include "x509-certificate-exporter.alertMetadata" (dict
+          "rules" $rules "severity" $rules.certificateErrorSeverity
+          "summary" "Certificate cannot be decoded"
+          "description" (print "Certificate could not be decoded " $loc)
+        ) | nindent 6 }}
     {{- end }}
-    - alert: '{{ printf "%s %s" $rulePrefix "CertificateRenewal" | trim }}'
-      expr: {{ default (printf "(x509_cert_not_after - time()) < (%v * 86400) and (x509_cert_not_after - time()) > 0" .Values.prometheusRules.warningDaysLeft) (get $exprOverrides "CertificateRenewal") | quote }}
+    - alert: {{ printf "%s %s" $rules.rulePrefix "CertificateRenewal" | trim | quote }}
+      expr: {{ default (printf "(x509_cert_not_after - time()) < (%v * 86400) and (x509_cert_not_after - time()) > 0" $rules.warningDaysLeft) (get $exprOverrides "CertificateRenewal") | quote }}
       for: {{ default "15m" (get $forOverrides "CertificateRenewal") }}
-      labels:
-        severity: {{ .Values.prometheusRules.certificateRenewalsSeverity }}
-        {{- $extraLabels | nindent 0 }}
-      annotations:
-        summary: Certificate should be renewed
-        description: {{ $certificate }} should be renewed as it expires in {{`{{`}} humanizeDuration $value {{`}}`}} {{ $loc }}
-        {{- $extraAnnotations | nindent 0 }}
+      {{- include "x509-certificate-exporter.alertMetadata" (dict
+          "rules" $rules "severity" $rules.certificateRenewalsSeverity
+          "summary" "Certificate should be renewed"
+          "description" (print $certificate " should be renewed as it expires in {{ humanizeDuration $value }} " $loc)
+        ) | nindent 6 }}
     # The expression keeps firing once the cert is past NotAfter (the
     # difference goes negative but stays below the threshold), so the
     # description distinguishes "about to expire" from "already expired"
     # via humanizeDuration's sign. AlertManager preserves the same
     # series identity through the transition; no flapping.
-    - alert: '{{ printf "%s %s" $rulePrefix "CertificateExpiration" | trim }}'
-      expr: {{ default (printf "(x509_cert_not_after - time()) < (%v * 86400)" .Values.prometheusRules.criticalDaysLeft) (get $exprOverrides "CertificateExpiration") | quote }}
+    - alert: {{ printf "%s %s" $rules.rulePrefix "CertificateExpiration" | trim | quote }}
+      expr: {{ default (printf "(x509_cert_not_after - time()) < (%v * 86400)" $rules.criticalDaysLeft) (get $exprOverrides "CertificateExpiration") | quote }}
       for: {{ default "15m" (get $forOverrides "CertificateExpiration") }}
-      labels:
-        severity: {{ .Values.prometheusRules.certificateExpirationsSeverity }}
-        {{- $extraLabels | nindent 0 }}
-      annotations:
-        summary: Certificate is expiring or expired
-        description: {{ $certificate }} {{ "{{if lt $value 0.0}}" }}expired {{`{{ reReplaceAll "^-" "" (humanizeDuration $value) }}`}} ago{{ "{{else}}" }}expires in {{`{{`}} humanizeDuration $value {{`}}`}}{{ "{{end}}" }} {{ $loc }}
-        {{- $extraAnnotations | nindent 0 }}
-    {{- if .Values.prometheusRules.alertOnCertificateNotYetValid }}
+      {{- include "x509-certificate-exporter.alertMetadata" (dict
+          "rules" $rules "severity" $rules.certificateExpirationsSeverity
+          "summary" "Certificate is expiring or expired"
+          "description" (print $certificate " {{if lt $value 0.0}}expired {{ reReplaceAll \"^-\" \"\" (humanizeDuration $value) }} ago{{else}}expires in {{ humanizeDuration $value }}{{end}} " $loc)
+        ) | nindent 6 }}
+    {{- if $rules.alertOnCertificateNotYetValid }}
     # Depends on `exposeNotBeforeMetric: true`. Without it the
     # `x509_cert_not_before` series isn't emitted and this rule is a
     # silent no-op — documented in values.yaml alongside the toggle.
-    - alert: '{{ printf "%s %s" $rulePrefix "CertificateNotYetValid" | trim }}'
+    - alert: {{ printf "%s %s" $rules.rulePrefix "CertificateNotYetValid" | trim | quote }}
       expr: {{ default "(x509_cert_not_before - time()) > 0" (get $exprOverrides "CertificateNotYetValid") | quote }}
       for: {{ default "15m" (get $forOverrides "CertificateNotYetValid") }}
-      labels:
-        severity: {{ .Values.prometheusRules.certificateNotYetValidSeverity }}
-        {{- $extraLabels | nindent 0 }}
-      annotations:
-        summary: Certificate is not yet valid
-        description: {{ $certificate }} becomes valid in {{`{{`}} humanizeDuration $value {{`}}`}} {{ $loc }}. Likely a clock drift, a misdated issuance, or a planned-future cert that shipped early.
-        {{- $extraAnnotations | nindent 0 }}
+      {{- include "x509-certificate-exporter.alertMetadata" (dict
+          "rules" $rules "severity" $rules.certificateNotYetValidSeverity
+          "summary" "Certificate is not yet valid"
+          "description" (print $certificate " becomes valid in {{ humanizeDuration $value }} " $loc ". Likely a clock drift, a misdated issuance, or a planned-future cert that shipped early.")
+        ) | nindent 6 }}
     {{- end }}
-    {{- if .Values.prometheusRules.alertOnCertificateCollision }}
+    {{- if $rules.alertOnCertificateCollision }}
     # Targets the `_dropped_total` counter so the alert only fires for
     # actual data-loss (registry CollisionNever policy). The detect-only
     # counter `x509_cert_collision_total` keeps ticking under the default
     # CollisionAuto policy, where the discriminator resolves the overlap
     # and no data is lost — that signal stays available as a diagnostic
     # on dashboards but doesn't page.
-    - alert: '{{ printf "%s %s" $rulePrefix "CertificateCollision" | trim }}'
+    - alert: {{ printf "%s %s" $rules.rulePrefix "CertificateCollision" | trim | quote }}
       expr: {{ default "increase(x509_cert_collision_dropped_total[1h]) > 0" (get $exprOverrides "CertificateCollision") | quote }}
       for: {{ default "15m" (get $forOverrides "CertificateCollision") }}
-      labels:
-        severity: {{ .Values.prometheusRules.certificateCollisionSeverity }}
-        {{- $extraLabels | nindent 0 }}
-      annotations:
-        summary: Certificate label collision dropped a series
-        description: At least one certificate observed by source kind `{{ "{{" }} $labels.source_kind {{ "}}" }}` was dropped because it shared its Prometheus label set with another and the registry is configured with `Collision=Never`. Its expiration will not raise an alert. Typically caused by overlapping `secretTypes` / `configMapKeys` patterns, or identical subjects in two distinct keystores; either disambiguate the source config or switch the registry to the default `Auto` policy so the discriminator label disambiguates the series instead.
-        {{- $extraAnnotations | nindent 0 }}
+      {{- include "x509-certificate-exporter.alertMetadata" (dict
+          "rules" $rules "severity" $rules.certificateCollisionSeverity
+          "summary" "Certificate label collision dropped a series"
+          "description" "At least one certificate observed by source kind `{{ $labels.source_kind }}` was dropped because it shared its Prometheus label set with another and the registry is configured with `Collision=Never`. Its expiration will not raise an alert. Typically caused by overlapping `secretTypes` / `configMapKeys` patterns, or identical subjects in two distinct keystores; either disambiguate the source config or switch the registry to the default `Auto` policy so the discriminator label disambiguates the series instead."
+        ) | nindent 6 }}
     {{- end }}
 
     # CRLs below follow the same always-on pattern as certificate
     # renewal/expiration — the alerts are noise-free when no CRL is
     # being watched (the underlying `x509_crl_*` series simply don't
     # exist), so there's no benefit to a toggle.
-    - alert: '{{ printf "%s %s" $rulePrefix "CRLNeedsRefresh" | trim }}'
-      expr: {{ default (printf "(x509_crl_next_update - time()) < (%v * 86400) and x509_crl_next_update >= time()" .Values.prometheusRules.crlWarningDaysLeft) (get $exprOverrides "CRLNeedsRefresh") | quote }}
+    - alert: {{ printf "%s %s" $rules.rulePrefix "CRLNeedsRefresh" | trim | quote }}
+      expr: {{ default (printf "(x509_crl_next_update - time()) < (%v * 86400) and x509_crl_next_update >= time()" $rules.crlWarningDaysLeft) (get $exprOverrides "CRLNeedsRefresh") | quote }}
       for: {{ default "15m" (get $forOverrides "CRLNeedsRefresh") }}
-      labels:
-        severity: {{ .Values.prometheusRules.crlNeedsRefreshSeverity }}
-        {{- $extraLabels | nindent 0 }}
-      annotations:
-        summary: CRL needs to be refreshed
-        description: {{ $crl }} reaches its nextUpdate in {{`{{`}} humanizeDuration $value {{`}}`}} {{ $loc }}
-        {{- $extraAnnotations | nindent 0 }}
-    - alert: '{{ printf "%s %s" $rulePrefix "CRLStale" | trim }}'
+      {{- include "x509-certificate-exporter.alertMetadata" (dict
+          "rules" $rules "severity" $rules.crlNeedsRefreshSeverity
+          "summary" "CRL needs to be refreshed"
+          "description" (print $crl " reaches its nextUpdate in {{ humanizeDuration $value }} " $loc)
+        ) | nindent 6 }}
+    - alert: {{ printf "%s %s" $rules.rulePrefix "CRLStale" | trim | quote }}
       expr: {{ default "x509_crl_next_update < time()" (get $exprOverrides "CRLStale") | quote }}
       for: {{ default "15m" (get $forOverrides "CRLStale") }}
-      labels:
-        severity: {{ .Values.prometheusRules.crlStaleSeverity }}
-        {{- $extraLabels | nindent 0 }}
-      annotations:
-        summary: CRL is stale (past its nextUpdate)
-        description: {{ $crl }} is past its nextUpdate — clients validating against this CRL are likely to reject the issuer's certs {{ $loc }}
-        {{- $extraAnnotations | nindent 0 }}
+      {{- include "x509-certificate-exporter.alertMetadata" (dict
+          "rules" $rules "severity" $rules.crlStaleSeverity
+          "summary" "CRL is stale (past its nextUpdate)"
+          "description" (print $crl " is past its nextUpdate — clients validating against this CRL are likely to reject the issuer's certs " $loc)
+        ) | nindent 6 }}
   {{- end }}
-{{- range .Values.prometheusRules.extraAlertGroups }}
+{{- range $rules.extraAlertGroups }}
   - {{ tpl (toYaml .) $ | indent 4 | trim }}
 {{- end }}
 {{- end }}

@@ -6,7 +6,13 @@
 # the alert name with a single space.
 prometheusRules:
   create: true
-  rulePrefix: "MyTeam"
+  rulePrefix: "MyTeam's"
+  alertExtraLabels:
+    severity: custom
+    team: operations
+  alertExtraAnnotations:
+    summary: Custom summary
+    description: Custom description
   alertExprOverrides:
     CertificateRenewal: "max by (cluster) (x509_cert_not_after - time()) < (21 * 86400)"
   alertForOverrides:

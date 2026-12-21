@@ -4,6 +4,12 @@
 # enumerate the built-in alert names because users may legitimately
 # pre-populate a key for a rule they're about to enable.
 prometheusRules:
+  # promtool must accept the resulting maps without duplicate keys.
+  alertExtraLabels:
+    severity: info
+  alertExtraAnnotations:
+    summary: 'Check {{ $labels.instance }}'
+    description: ""
   alertExprOverrides:
     CertificateRenewal: |-
       max by (cluster, subject_CN, secret_namespace, secret_name, filepath) (

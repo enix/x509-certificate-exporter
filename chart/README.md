@@ -523,8 +523,8 @@ prometheusPodMonitor:
 | prometheusRules.create | bool | `true` | Should a PrometheusRule object be installed to alert on certificate expiration. For prometheus-operator (kube-prometheus) users. |
 | prometheusRules.rulePrefix | string | `""` | Prefix prepended to the alert rule names of PrometheusRule rules |
 | prometheusRules.extraLabels | object | `{}` | Additional labels to add to PrometheusRule objects |
-| prometheusRules.alertExtraLabels | object | `{}` | Additional labels to add to PrometheusRule rules |
-| prometheusRules.alertExtraAnnotations | object | `{}` | Additional annotations to add to PrometheusRule rules |
+| prometheusRules.alertExtraLabels | object | `{}` | Labels for all built-in alerts. Setting `severity` here overrides every per-alert severity. |
+| prometheusRules.alertExtraAnnotations | object | `{}` | Annotations for all built-in alerts. Setting `summary` or `description` here replaces that text on every built-in alert. |
 | prometheusRules.alertOnSourceErrors | bool | `true` | Should the SourceErrors / SourceErrorsSustained alerting rules be created to notify when a source produces decode or transport errors. Two bands share one toggle and one expression: warning fires after >5 errors in 15 minutes (aggregated across reasons, so a single malformed cert won't page), critical fires once that condition has held continuously for 30 minutes. |
 | prometheusRules.sourceErrorsSeverity | string | `"warning"` | Severity for the SourceErrors alerting rule (warning band — >5 errors in 15min) |
 | prometheusRules.sourceErrorsSustainedSeverity | string | `"critical"` | Severity for the SourceErrorsSustained alerting rule (critical band — warning condition has held for ≥30min) |

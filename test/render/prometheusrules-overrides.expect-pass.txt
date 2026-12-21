@@ -9,5 +9,9 @@ expr: "max by (cluster) (x509_cert_not_after - time()) < (21 * 86400)"
 for: 1h30m
 for: 3m
 # rulePrefix prepends with a single space (printf "%s %s" | trim).
-- alert: 'MyTeam CertificateRenewal'
-- alert: 'MyTeam KubeTransportErrorsSustained'
+- alert: "MyTeam's CertificateRenewal"
+- alert: "MyTeam's KubeTransportErrorsSustained"
+severity: custom
+team: operations
+summary: Custom summary
+description: Custom description

@@ -232,16 +232,13 @@ Inspect both blocks because the chart renders them even on mixed rules. */}}
 {{- $kind -}}
 {{- end -}}
 
-{{- define "x509-certificate-exporter.alertExtraLabels" -}}
-{{- with .Values.prometheusRules.alertExtraLabels }}
-{{- toYaml . | nindent 8 }}
-{{- end }}
-{{- end -}}
-
-{{- define "x509-certificate-exporter.alertExtraAnnotations" -}}
-{{- with .Values.prometheusRules.alertExtraAnnotations }}
-{{- toYaml . | nindent 8 }}
-{{- end }}
+{{/* Merge before serializing so explicit alert overrides, including empty
+strings, take precedence without duplicating YAML keys. */}}
+{{- define "x509-certificate-exporter.alertMetadata" -}}
+labels:
+  {{- mustMergeOverwrite (dict "severity" .severity) .rules.alertExtraLabels | toYaml | nindent 2 }}
+annotations:
+  {{- mustMergeOverwrite (dict "summary" .summary "description" .description) .rules.alertExtraAnnotations | toYaml | nindent 2 }}
 {{- end -}}
 
 {{/*

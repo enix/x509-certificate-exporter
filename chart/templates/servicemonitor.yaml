@@ -16,8 +16,9 @@ spec:
       {{- include "x509-certificate-exporter.selectorLabels" . | nindent 6 }}
   endpoints:
   - port: metrics
-    interval: {{ .Values.prometheusServiceMonitor.scrapeInterval }}
-    scrapeTimeout: {{ .Values.prometheusServiceMonitor.scrapeTimeout }}
+    {{- with include "x509-certificate-exporter.monitorDurations" (dict "name" "prometheusServiceMonitor" "monitor" .Values.prometheusServiceMonitor) }}
+    {{- . | trim | nindent 4 }}
+    {{- end }}
     {{- if .Values.rbacProxy.enabled }}
     bearerTokenFile: /var/run/secrets/kubernetes.io/serviceaccount/token
     {{- end }}

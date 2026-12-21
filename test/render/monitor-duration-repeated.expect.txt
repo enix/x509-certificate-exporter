@@ -1,0 +1,1 @@
+prometheusPodMonitor.scrapeTimeout must be a Prometheus duration, got "1s2s"

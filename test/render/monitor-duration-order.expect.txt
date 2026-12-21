@@ -1,0 +1,1 @@
+prometheusServiceMonitor.scrapeInterval must be a Prometheus duration, got "10s1m"

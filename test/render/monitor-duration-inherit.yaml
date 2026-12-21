@@ -1,0 +1,8 @@
+# Do not compare inherited settings with the other, explicit duration.
+prometheusServiceMonitor:
+  scrapeInterval: ""
+  scrapeTimeout: 90s
+prometheusPodMonitor:
+  create: true
+  scrapeInterval: 5s
+  scrapeTimeout: ""

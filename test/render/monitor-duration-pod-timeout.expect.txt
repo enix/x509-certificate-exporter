@@ -1,0 +1,1 @@
+prometheusPodMonitor.scrapeTimeout (68001ms) must not exceed prometheusPodMonitor.scrapeInterval (1m08s)

@@ -1,0 +1,2 @@
+prometheusServiceMonitor:
+  scrapeInterval: 9223372036s855ms

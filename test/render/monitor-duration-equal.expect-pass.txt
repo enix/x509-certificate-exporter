@@ -1,0 +1,6 @@
+kind: ServiceMonitor
+interval: "1y1w1d1h1m0010s008ms"
+scrapeTimeout: "32230870008ms"
+kind: PodMonitor
+interval: "9223372036s854ms"
+scrapeTimeout: "9223372036854ms"

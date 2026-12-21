@@ -1,0 +1,6 @@
+prometheusServiceMonitor:
+  create: false
+  scrapeInterval: invalid
+prometheusPodMonitor:
+  create: false
+  scrapeTimeout: 90s

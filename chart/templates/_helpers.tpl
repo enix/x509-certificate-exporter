@@ -282,6 +282,44 @@ Inspect both blocks because the chart renders them even on mixed rules. */}}
 {{- $kind -}}
 {{- end -}}
 
+{{/* Prometheus durations use ordered, whole units down to milliseconds.
+Check the time.Duration limit before converting each part to avoid overflow. */}}
+{{- define "x509-certificate-exporter.monitorDurations" -}}
+{{- $pattern := `^([0-9]+y)?([0-9]+w)?([0-9]+d)?([0-9]+h)?([0-9]+m)?([0-9]+s)?([0-9]+ms)?$` -}}
+{{- $units := dict "y" 31536000000 "w" 604800000 "d" 86400000 "h" 3600000 "m" 60000 "s" 1000 "ms" 1 -}}
+{{- $maxMillis := 9223372036854 -}}
+{{- $durations := dict -}}
+{{- range $field := list "scrapeInterval" "scrapeTimeout" -}}
+  {{- $value := index $.monitor $field -}}
+  {{- if and (ne $value "0") (not (regexMatch $pattern $value)) -}}
+    {{- fail (printf "%s.%s must be a Prometheus duration, got %q" $.name $field $value) -}}
+  {{- end -}}
+  {{- $total := int64 0 -}}
+  {{- range $part := regexFindAll `[0-9]+(ms|[ywdhms])` $value -1 -}}
+    {{- $unit := regexFind `[a-z]+$` $part -}}
+    {{- $factor := get $units $unit -}}
+    {{- /* Strip leading zeros before conversion to avoid octal parsing. */ -}}
+    {{- $digits := regexReplaceAll "^0+" (trimSuffix $unit $part) "" | default "0" -}}
+    {{- $limit := div (sub $maxMillis $total) $factor -}}
+    {{- if or (gt (len $digits) (len (toString $limit))) (gt (int64 $digits) $limit) -}}
+      {{- fail (printf "%s.%s exceeds the Prometheus duration limit, got %q" $.name $field $value) -}}
+    {{- end -}}
+    {{- $total = add $total (mul (int64 $digits) $factor) -}}
+  {{- end -}}
+  {{- $_ := set $durations $field $total -}}
+{{- end -}}
+{{- /* Omit empty fields to inherit defaults. An explicit "0" is a duration. */ -}}
+{{- if and .monitor.scrapeInterval .monitor.scrapeTimeout (gt $durations.scrapeTimeout $durations.scrapeInterval) -}}
+  {{- fail (printf "%s.scrapeTimeout (%s) must not exceed %s.scrapeInterval (%s)" .name .monitor.scrapeTimeout .name .monitor.scrapeInterval) -}}
+{{- end -}}
+{{- with .monitor.scrapeInterval }}
+interval: {{ . | quote }}
+{{- end }}
+{{- with .monitor.scrapeTimeout }}
+scrapeTimeout: {{ . | quote }}
+{{- end -}}
+{{- end -}}
+
 {{/* Merge before serializing so explicit alert overrides, including empty
 strings, take precedence without duplicating YAML keys. */}}
 {{- define "x509-certificate-exporter.alertMetadata" -}}

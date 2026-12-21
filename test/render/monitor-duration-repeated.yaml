@@ -1,0 +1,3 @@
+prometheusPodMonitor:
+  create: true
+  scrapeTimeout: 1s2s

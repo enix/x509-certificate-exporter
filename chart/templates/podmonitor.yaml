@@ -12,8 +12,9 @@ spec:
       {{- include "x509-certificate-exporter.selectorLabels" . | nindent 6 }}
   podMetricsEndpoints:
   - port: metrics
-    interval: {{ .Values.prometheusPodMonitor.scrapeInterval }}
-    scrapeTimeout: {{ .Values.prometheusPodMonitor.scrapeTimeout }}
+    {{- with include "x509-certificate-exporter.monitorDurations" (dict "name" "prometheusPodMonitor" "monitor" .Values.prometheusPodMonitor) }}
+    {{- . | trim | nindent 4 }}
+    {{- end }}
     {{- include "x509-certificate-exporter.monitorTLS" (dict "root" . "monitor" .Values.prometheusPodMonitor) | nindent 4 }}
     {{- if and .Values.rbacProxy.enabled .Values.prometheusPodMonitor.basicAuth }}
     {{- fail "prometheusPodMonitor.basicAuth cannot be combined with rbacProxy.enabled: kube-rbac-proxy authenticates scrapes with the Prometheus ServiceAccount bearer token, and a monitor endpoint must define a single authentication method" }}

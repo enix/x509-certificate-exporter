@@ -1,0 +1,4 @@
+kind: ServiceMonitor
+scrapeTimeout: "90s"
+kind: PodMonitor
+interval: "5s"

@@ -1,0 +1,9 @@
+# Equal durations in different units, including decimal leading zeros.
+prometheusServiceMonitor:
+  scrapeInterval: 1y1w1d1h1m0010s008ms
+  scrapeTimeout: 32230870008ms
+prometheusPodMonitor:
+  create: true
+  # Maximum whole milliseconds representable as a signed nanosecond count.
+  scrapeInterval: 9223372036s854ms
+  scrapeTimeout: 9223372036854ms

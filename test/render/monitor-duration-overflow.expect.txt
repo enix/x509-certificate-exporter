@@ -1,0 +1,1 @@
+prometheusServiceMonitor.scrapeInterval exceeds the Prometheus duration limit

@@ -1,0 +1,4 @@
+interval: "0"
+scrapeTimeout: "0s"
+interval: "0ms"
+scrapeTimeout: "0"

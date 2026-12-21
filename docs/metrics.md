@@ -417,7 +417,7 @@ The condition for a value of `1` depends on the source.
 | `file` | The last scan completed without errors walking paths or reading files. |
 | `kubeconfig` | The last scan could read and decode every kubeconfig and read its referenced certificate files. |
 | `kubernetes` | All configured Secret and ConfigMap watches are open after their respective LISTs. The gauge drops to `0` during relists and retries, then recovers when all watches reopen. |
-| `cabundle` | All informer caches have synced and every enabled resource has an active WATCH. A disconnected WATCH drops the gauge to `0`. A streaming initial list must reach its end bookmark before that WATCH counts as active. |
+| `cabundle` | All handlers have published the initial inventory and every enabled resource has an active WATCH. A disconnected WATCH drops the gauge to `0`. A streaming initial list must reach its end bookmark before that WATCH counts as active. |
 
 An empty inventory can be healthy. A certificate parse error is reported
 through [source errors](#x509_source_errors_total) and leaves collection

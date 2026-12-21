@@ -14,7 +14,80 @@ import (
 	"k8s.io/client-go/kubernetes"
 	"k8s.io/client-go/kubernetes/fake"
 	k8stesting "k8s.io/client-go/testing"
+
+	"github.com/enix/x509-certificate-exporter/v4/pkg/cert"
 )
+
+type blockedSink struct {
+	fakeSink
+	entered atomic.Bool
+	resume  chan struct{}
+}
+
+func (s *blockedSink) Upsert(b cert.Bundle) {
+	s.entered.Store(true)
+	<-s.resume
+	s.fakeSink.Upsert(b)
+}
+
+func TestInitialSyncWaitsForPublication(t *testing.T) {
+	for _, tc := range []struct {
+		name        string
+		cancelEarly bool
+	}{
+		{"published", false},
+		{"cancelled", true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				client := fake.NewSimpleClientset(&admissionv1.MutatingWebhookConfiguration{
+					ObjectMeta: metav1.ObjectMeta{Name: "hooks"},
+					Webhooks: []admissionv1.MutatingWebhook{{
+						Name: "hook.example.org", ClientConfig: admissionv1.WebhookClientConfig{CABundle: makeCertPEM(t)},
+					}},
+				})
+				sink := &blockedSink{resume: make(chan struct{})}
+				ready := make(chan bool, 2)
+				var up atomic.Bool
+				src := New(Options{
+					Name: "initial", Client: client, Resources: Resources{Mutating: true},
+					OnReady:  func(ok bool) { ready <- ok },
+					OnHealth: up.Store,
+				}, nopLogger())
+				ctx, cancel := context.WithCancel(t.Context())
+				defer cancel()
+				done := make(chan error, 1)
+				go func() { done <- src.Run(ctx, sink) }()
+
+				time.Sleep(time.Second) // Let the informer sync while the first Upsert is blocked.
+				synctest.Wait()
+				if !sink.entered.Load() || len(ready) != 0 || up.Load() {
+					t.Errorf("before publication: entered=%v ready calls=%d health=%v", sink.entered.Load(), len(ready), up.Load())
+				}
+				if tc.cancelEarly {
+					cancel()
+					synctest.Wait()
+					if len(ready) != 1 || up.Load() || len(done) != 0 {
+						t.Errorf("cancelled during publication: ready calls=%d health=%v returned=%v", len(ready), up.Load(), len(done) != 0)
+					}
+				}
+				close(sink.resume)
+				synctest.Wait()
+				want := !tc.cancelEarly
+				if len(ready) != 1 || <-ready != want || up.Load() != want {
+					t.Errorf("expected readiness and health to be %v after publication", want)
+				}
+				cancel()
+				if err := <-done; err != nil {
+					t.Fatalf("Run: %v", err)
+				}
+				if len(sink.upsert) != 1 {
+					t.Errorf("got %d upserts, want 1", len(sink.upsert))
+				}
+			})
+		})
+	}
+}
 
 func observeHealth(t *testing.T, opts Options) (context.CancelFunc, func(stage string, wantReadyCalls int, wantUp bool)) {
 	t.Helper()
@@ -68,7 +141,7 @@ func TestHealthRequiresEveryConfiguredWatch(t *testing.T) {
 		})
 		defer cancel()
 
-		time.Sleep(time.Second) // Let WaitForCacheSync observe the two empty LISTs.
+		time.Sleep(time.Second) // Let both informers sync their empty LISTs.
 		check("validating WATCH unavailable", 1, false)
 		if mutating == nil {
 			t.Fatal("mutating WATCH was never opened")

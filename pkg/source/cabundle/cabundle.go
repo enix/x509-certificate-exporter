@@ -93,10 +93,10 @@ type Options struct {
 	// labels (via SourceRef.Attributes). Same contract as
 	// Options.ExposeLabels on the kubernetes Source.
 	ExposedLabels []string
-	// OnReady is invoked once after the initial informer sync — true
-	// on success, false if sync was cancelled or hit a fatal error.
+	// OnReady is invoked once after handlers have published the initial
+	// inventory, or with false if that sync was cancelled.
 	OnReady func(bool)
-	// OnHealth reports whether the caches have synced and every enabled
+	// OnHealth reports whether the handlers have synced and every enabled
 	// resource has a live watch. Calls are serialised and should return promptly.
 	OnHealth func(bool)
 	// Recorder receives transport-level error events from the informers'
@@ -200,34 +200,48 @@ func (s *Source) Run(ctx context.Context, sink cert.Sink) error {
 
 	health := &watchHealth{report: s.opts.OnHealth, watching: make(map[string]bool)}
 	var infs []cache.SharedInformer
-	add := func(inf cache.SharedInformer, handle func(cert.Sink, any, bool)) {
-		_, _ = inf.AddEventHandler(cache.ResourceEventHandlerFuncs{
+	var handlers []cache.DoneChecker
+	add := func(inf cache.SharedInformer, handle func(cert.Sink, any, bool)) error {
+		registration, err := inf.AddEventHandler(cache.ResourceEventHandlerFuncs{
 			AddFunc:    func(obj any) { handle(sink, obj, false) },
 			UpdateFunc: func(_, obj any) { handle(sink, obj, false) },
 			DeleteFunc: func(obj any) { handle(sink, obj, true) },
 		})
+		if err != nil {
+			return fmt.Errorf("cabundle source %q: register informer handler: %w", s.opts.Name, err)
+		}
 		infs = append(infs, inf)
+		handlers = append(handlers, registration.HasSyncedChecker())
+		return nil
 	}
 
 	if s.opts.Resources.Mutating {
 		client := s.opts.Client
 		resource := client.AdmissionregistrationV1().MutatingWebhookConfigurations()
-		add(newInformer(s, health, kindMutating, client, resource, &admissionv1.MutatingWebhookConfiguration{}), s.onMWC)
+		if err := add(newInformer(s, health, kindMutating, client, resource, &admissionv1.MutatingWebhookConfiguration{}), s.onMWC); err != nil {
+			return err
+		}
 	}
 	if s.opts.Resources.Validating {
 		client := s.opts.Client
 		resource := client.AdmissionregistrationV1().ValidatingWebhookConfigurations()
-		add(newInformer(s, health, kindValidating, client, resource, &admissionv1.ValidatingWebhookConfiguration{}), s.onVWC)
+		if err := add(newInformer(s, health, kindValidating, client, resource, &admissionv1.ValidatingWebhookConfiguration{}), s.onVWC); err != nil {
+			return err
+		}
 	}
 	if s.opts.Resources.APIService {
 		client := s.opts.AggregatorClient
 		resource := client.ApiregistrationV1().APIServices()
-		add(newInformer(s, health, kindAPIService, client, resource, &apiregistrationv1.APIService{}), s.onAPIService)
+		if err := add(newInformer(s, health, kindAPIService, client, resource, &apiregistrationv1.APIService{}), s.onAPIService); err != nil {
+			return err
+		}
 	}
 	if s.opts.Resources.CRDConversion {
 		client := s.opts.APIExtensionsClient
 		resource := client.ApiextensionsV1().CustomResourceDefinitions()
-		add(newInformer(s, health, kindCRD, client, resource, &apiextensionsv1.CustomResourceDefinition{}), s.onCRD)
+		if err := add(newInformer(s, health, kindCRD, client, resource, &apiextensionsv1.CustomResourceDefinition{}), s.onCRD); err != nil {
+			return err
+		}
 	}
 
 	// Mark the source down immediately, then let in-flight handlers finish
@@ -240,7 +254,9 @@ func (s *Source) Run(ctx context.Context, sink cert.Sink) error {
 	for _, inf := range infs {
 		workers.Go(func() { inf.RunWithContext(ctx) })
 	}
-	syncOK := waitForCacheSync(ctx, infs)
+	// An informer cache can be current before its listener has even begun
+	// parsing the initial objects. Each registration waits for both.
+	syncOK := cache.WaitFor(ctx, "", handlers...)
 	health.setSynced(syncOK)
 	if s.opts.OnReady != nil {
 		s.opts.OnReady(syncOK)
@@ -292,15 +308,6 @@ func (s *Source) ensureClients() error {
 		s.opts.APIExtensionsClient = c
 	}
 	return nil
-}
-
-func waitForCacheSync(ctx context.Context, infs []cache.SharedInformer) bool {
-	for _, inf := range infs {
-		if !cache.WaitForCacheSync(ctx.Done(), inf.HasSynced) {
-			return false
-		}
-	}
-	return true
 }
 
 // onMWC handles a MutatingWebhookConfiguration add/update/delete event.

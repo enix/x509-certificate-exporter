@@ -7,6 +7,7 @@
 - [What's the memory footprint? How many certs can it handle?](#whats-the-memory-footprint-how-many-certs-can-it-handle)
 - [How do I keep label cardinality under control?](#how-do-i-keep-label-cardinality-under-control)
 - [Can I run multiple replicas?](#can-i-run-multiple-replicas)
+- [Which cluster does the exporter connect to?](#which-cluster-does-the-exporter-connect-to)
 - [How do I monitor a non-Kubernetes host?](#how-do-i-monitor-a-non-kubernetes-host)
 
 ## Why expose `not_after` rather than a remaining duration?
@@ -221,11 +222,27 @@ is the same lever as for sizing a single replica — the cost is
 per-replica, but each replica still benefits from the same selector
 narrowing.
 
+## Which cluster does the exporter connect to?
+
+Each `kubernetes` or `cabundle` source can set `kubeconfig` to a single
+file. That file takes precedence over `KUBECONFIG`. To select different
+clusters, give each source its own file and a unique name.
+
+Otherwise a non-empty `KUBECONFIG` selects one file or a list of files,
+separated by `:` on Unix or `;` on Windows. The Kubernetes client merges
+the list in order and uses the resulting current context. For example,
+`KUBECONFIG=/etc/kube/contexts:/etc/kube/clusters` can select a context
+from the first file whose cluster is defined in the second. Relative
+paths resolve from the file defining them. If this list cannot select
+a cluster, startup fails.
+
+With neither setting, the exporter tries the in-cluster ServiceAccount,
+then `$HOME/.kube/config`.
+
 ## How do I monitor a non-Kubernetes host?
 
-Run the binary directly with a YAML config declaring only file-shaped
-sources — no Kubernetes connection is attempted unless a `kind:
-kubernetes` source is declared:
+Run the binary directly with only `file` or `kubeconfig` sources. Both
+read certificates from disk without connecting to a Kubernetes API.
 
 ```yaml
 # /etc/x509-exporter.yaml

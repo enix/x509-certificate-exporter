@@ -14,6 +14,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"regexp"
 	"runtime"
 	"slices"
@@ -848,7 +849,7 @@ func commonSecretType(rules []k8ssource.SecretTypeRule) string {
 // available, in priority order:
 //
 //  1. Explicit YAML field `sources[].kubeconfig`.
-//  2. Environment variable `KUBECONFIG`.
+//  2. Environment variable `KUBECONFIG` (one file or a path list).
 //  3. In-cluster ServiceAccount (when running inside a Pod).
 //  4. `$HOME/.kube/config`.
 //
@@ -861,7 +862,24 @@ func buildKubeClientConfig(kubeconfig string, logger *slog.Logger) (*rest.Config
 	}
 	if env := os.Getenv("KUBECONFIG"); env != "" {
 		logger.Info("loading kubeconfig", "from", "KUBECONFIG", "path", env)
-		return clientcmd.BuildConfigFromFlags("", env)
+		paths := filepath.SplitList(env)
+		rules := &clientcmd.ClientConfigLoadingRules{Precedence: paths}
+		if len(paths) == 1 {
+			// A single missing file should still report its path.
+			rules.ExplicitPath = paths[0]
+		}
+		merged, err := rules.Load()
+		if err != nil {
+			return nil, fmt.Errorf("load KUBECONFIG: %w", err)
+		}
+		// Deferred loading can fall back to in-cluster credentials on an
+		// empty merge. A non-empty path list must select its own cluster.
+		client := clientcmd.NewNonInteractiveClientConfig(*merged, merged.CurrentContext, &clientcmd.ConfigOverrides{}, rules)
+		cfg, err := client.ClientConfig()
+		if err != nil {
+			return nil, fmt.Errorf("resolve KUBECONFIG: %w", err)
+		}
+		return cfg, nil
 	}
 	logger.Info("loading kubeconfig", "from", "in-cluster")
 	if cfg, err := rest.InClusterConfig(); err == nil {

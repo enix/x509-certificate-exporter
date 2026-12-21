@@ -946,27 +946,6 @@ type keyResult struct {
 	tried  bool
 }
 
-// Prefer evidence that the format was recognized, then passphrase and
-// format-specific errors. Ties keep the earlier rule.
-func failurePriority(b cert.Bundle) int {
-	switch {
-	case len(b.Errors) == 0:
-		return 0
-	case !b.HasFatalError():
-		return 4
-	case b.Errors[0].Reason == cert.ReasonBadPassphrase:
-		return 3
-	case b.Errors[0].Reason == cert.ReasonNoCertificateFound:
-		// JKS and PKCS12 return this only after decoding an empty store.
-		if b.Source.Format == cert.FormatJKS || b.Source.Format == cert.FormatPKCS12 {
-			return 4
-		}
-		return 1
-	default:
-		return 2
-	}
-}
-
 func (r *keyResult) accept(b cert.Bundle) bool {
 	if len(b.Items) > 0 || len(b.RevocationItems) > 0 {
 		r.bundle, r.tried = b, true
@@ -975,9 +954,7 @@ func (r *keyResult) accept(b cert.Bundle) bool {
 	if !r.tried {
 		r.bundle, r.tried = b, true
 	} else {
-		if failurePriority(b) > failurePriority(r.bundle) {
-			r.bundle = b
-		}
+		r.bundle = parse.PreferredFailure(r.bundle, b)
 		if len(r.bundle.Errors) > 1 {
 			r.bundle.Errors = r.bundle.Errors[:1]
 		}

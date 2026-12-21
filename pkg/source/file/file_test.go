@@ -21,6 +21,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/enix/x509-certificate-exporter/v4/dev/scenarios"
 	"github.com/enix/x509-certificate-exporter/v4/pkg/cert"
 	"github.com/enix/x509-certificate-exporter/v4/pkg/cert/der"
 	"github.com/enix/x509-certificate-exporter/v4/pkg/cert/jks"
@@ -1004,6 +1005,86 @@ func TestOverlappingPatternsReadOncePerPoll(t *testing.T) {
 	}
 }
 
+func TestMultiFormatKeystorePassphrase(t *testing.T) {
+	ca, _, err := scenarios.Selfsigned(scenarios.CertSpec{CN: "test CA", Algo: scenarios.AlgoECDSAP256, IsCA: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	const phrase = "test fixture"
+	store, err := scenarios.EncodeJKSTrustStore([]*x509.Certificate{ca}, phrase)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p12, err := scenarios.EncodePKCS12TrustStore([]*x509.Certificate{ca}, phrase)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		name    string
+		data    []byte
+		want    string
+		formats []cert.FormatParser
+	}{
+		{"JKS first", store, cert.FormatJKS, []cert.FormatParser{jks.New(), pem.New()}},
+		{"JKS middle", store, cert.FormatJKS, []cert.FormatParser{der.New(), jks.New(), pkcs12.New()}},
+		{"JKS last", store, cert.FormatJKS, []cert.FormatParser{pem.New(), jks.New()}},
+		{"PKCS12 first", p12, cert.FormatPKCS12, []cert.FormatParser{pkcs12.New(), jks.New()}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			p := filepath.Join(t.TempDir(), "store")
+			if err := os.WriteFile(p, tc.data, 0o600); err != nil {
+				t.Fatal(err)
+			}
+			opts := Options{
+				Name: "files", Patterns: []fileglob.Pattern{fileglob.MustCompile(p)},
+				Formats: tc.formats,
+				ParseOpts: cert.ParseOptions{
+					JksPassphrase: "incorrect", JksTryEmpty: true,
+					Pkcs12Passphrase: "incorrect", Pkcs12TryEmpty: true,
+				},
+			}
+			sink := &fakeSink{}
+			New(opts, nopLogger()).runOnce(t.Context(), sink, true)
+			// The registry needs both the format and the reason to increment the alert counter.
+			if len(sink.upsert) != 1 || sink.upsert[0].Source.Format != tc.want ||
+				len(sink.upsert[0].Errors) != 1 || sink.upsert[0].Errors[0].Reason != cert.ReasonBadPassphrase {
+				t.Fatalf("expected one %s passphrase failure", tc.want)
+			}
+			opts.ParseOpts.JksPassphrase = phrase
+			opts.ParseOpts.Pkcs12Passphrase = phrase
+			New(opts, nopLogger()).runOnce(t.Context(), sink, true)
+			if len(sink.upsert) != 2 || len(sink.upsert[1].Items) != 1 ||
+				!sink.upsert[1].Items[0].Cert.Equal(ca) || len(sink.upsert[1].Errors) != 0 {
+				t.Fatal("expected the test CA with the correct passphrase")
+			}
+		})
+	}
+}
+
+func TestMultiFormatCRL(t *testing.T) {
+	now := time.Now()
+	crl, err := scenarios.MakeCRL(scenarios.CRLSpec{IssuerCN: "test CA", Number: 1, ThisUpdate: now, NextUpdate: now.Add(time.Hour)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := filepath.Join(t.TempDir(), "test.crl")
+	if err := os.WriteFile(p, crl.Raw, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	opts := Options{
+		Name: "files", Patterns: []fileglob.Pattern{fileglob.MustCompile(p)},
+		Formats: []cert.FormatParser{pem.New(), der.New(), jks.New()},
+	}
+	parsetest.Check(t, map[string]uint64{cert.FormatPEM: 1, cert.FormatDER: 1}, func(sink cert.Sink) {
+		New(opts, nopLogger()).runOnce(t.Context(), sink, true)
+	})
+	sink := &fakeSink{}
+	New(opts, nopLogger()).runOnce(t.Context(), sink, true)
+	if len(sink.upsert) != 1 || len(sink.upsert[0].RevocationItems) != 1 || len(sink.upsert[0].Errors) != 0 {
+		t.Fatal("expected one CRL without fallback errors")
+	}
+}
+
 func TestMultiFormatMalformedPEM(t *testing.T) {
 	p := filepath.Join(t.TempDir(), "cert.pem")
 	writePEM(t, p, "leaf")
@@ -1013,12 +1094,14 @@ func TestMultiFormatMalformedPEM(t *testing.T) {
 	}
 	bad := []byte("-----BEGIN CERTIFICATE-----\n!!!\n-----END CERTIFICATE-----\n")
 	for _, tc := range []struct {
-		name      string
-		data      []byte
-		wantItems int
+		name       string
+		data       []byte
+		wantItems  int
+		wantErrors int
 	}{
-		{"invalid block only", bad, 0},
-		{"valid leaf after invalid block", append(bad, good...), 1},
+		{"invalid block only", bad, 0, 1},
+		{"two invalid blocks", append(bad, bad...), 0, 2},
+		{"valid leaf after invalid block", append(bad, good...), 1, 1},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			if err := os.WriteFile(p, tc.data, 0o600); err != nil {
@@ -1041,9 +1124,13 @@ func TestMultiFormatMalformedPEM(t *testing.T) {
 				t.Fatalf("got %d published bundles", len(sink.upsert))
 			}
 			b := sink.upsert[0]
-			if b.Source.Format != cert.FormatPEM || len(b.Items) != tc.wantItems || len(b.Errors) != 1 ||
-				b.Errors[0].Index != 0 || b.Errors[0].Reason != cert.ReasonBadPEM {
+			if b.Source.Format != cert.FormatPEM || len(b.Items) != tc.wantItems || len(b.Errors) != tc.wantErrors {
 				t.Fatalf("expected the PEM diagnosis, got %+v", b)
+			}
+			for i, e := range b.Errors {
+				if e.Index != i || e.Reason != cert.ReasonBadPEM {
+					t.Fatalf("expected malformed PEM block %d, got %+v", i, e)
+				}
 			}
 		})
 	}

@@ -281,7 +281,7 @@ func (s *Source) processEntry(ctx context.Context, sink cert.Sink, e fileglob.En
 	}
 
 	// Try formats in order until one produces a certificate or CRL.
-	var indexedFailure cert.Bundle
+	var failure cert.Bundle
 	for i, p := range s.opts.Formats {
 		ref := cert.SourceRef{
 			Kind: cert.KindFile, Format: p.Format(),
@@ -295,16 +295,12 @@ func (s *Source) processEntry(ctx context.Context, sink cert.Sink, e fileglob.En
 		}
 		b := parse.Bundle(sink, p, data, ref, s.opts.ParseOpts)
 		if len(b.Items) == 0 && len(b.RevocationItems) == 0 {
-			// A recognised but malformed block is more informative than a
-			// generic failure from a later parser. Keep it if all formats fail.
-			if len(b.Errors) > 0 && !b.HasFatalError() {
-				indexedFailure = b
+			if i > 0 {
+				b = parse.PreferredFailure(failure, b)
 			}
 			if i+1 < len(s.opts.Formats) {
+				failure = b
 				continue
-			}
-			if len(indexedFailure.Errors) > 0 {
-				b = indexedFailure
 			}
 		}
 		s.mu.Lock()

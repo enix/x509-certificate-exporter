@@ -801,6 +801,14 @@ metrics provider with the synthetic `source_kind="kubernetes"`,
 
 #### Bundle-level
 
+For a file with several `formats`, the first parser to return a certificate
+or CRL wins. If every parser fails, files and overlapping Kubernetes rules
+use the same priority. A malformed block or a decoded empty keystore takes
+precedence over a passphrase error, followed by other format errors and
+finally a generic `no_certificate_found`. Ties keep the earlier format.
+For example, trying PEM after JKS preserves `bad_passphrase` for a JKS
+file with an incorrect password.
+
 | Reason | Emitted by | Cause |
 | --- | --- | --- |
 | `bad_pem` | PEM parser | Malformed certificate envelope or certificate data. Later valid blocks are still exported |

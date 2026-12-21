@@ -187,7 +187,8 @@ spec:
           "description" (print $crl " reaches its nextUpdate in {{ humanizeDuration $value }} " $loc)
         ) | nindent 6 }}
     - alert: {{ printf "%s %s" $rules.rulePrefix "CRLStale" | trim | quote }}
-      expr: {{ default "x509_crl_next_update < time()" (get $exprOverrides "CRLStale") | quote }}
+      # Keep $value = 1 for custom annotations. Filter out fresh CRLs.
+      expr: {{ default "(x509_crl_next_update < bool time()) == 1" (get $exprOverrides "CRLStale") | quote }}
       for: {{ default "15m" (get $forOverrides "CRLStale") }}
       {{- include "x509-certificate-exporter.alertMetadata" (dict
           "rules" $rules "severity" $rules.crlStaleSeverity

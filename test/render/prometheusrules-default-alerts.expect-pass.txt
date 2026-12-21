@@ -16,3 +16,5 @@
 - alert: "CertificateCollision"
 - alert: "CRLNeedsRefresh"
 - alert: "CRLStale"
+# Preserve the value seen by custom annotations on stale CRLs.
+expr: "(x509_crl_next_update < bool time()) == 1"

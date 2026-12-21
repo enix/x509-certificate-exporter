@@ -1,4 +1,4 @@
-package cabundle
+package kubeinformer
 
 import (
 	"testing"
@@ -13,7 +13,7 @@ func TestWatchListStopDuringDelivery(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		stream := watch.NewRaceFreeFake()
 		var active bool
-		w := trackWatch(stream, true, func(up bool) { active = up })
+		w := trackWatch(stream, true, func(up bool) { active = up }, func() { t.Error("unexpected stream error") })
 		stream.Action(watch.Bookmark, &admissionv1.MutatingWebhookConfiguration{
 			ObjectMeta: metav1.ObjectMeta{Annotations: map[string]string{metav1.InitialEventsAnnotationKey: "true"}},
 		})

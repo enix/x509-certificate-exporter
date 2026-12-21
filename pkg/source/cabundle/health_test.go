@@ -182,8 +182,9 @@ func TestHealthWaitsForWatchListBookmarkOnRecovery(t *testing.T) {
 			stream = watch.NewRaceFreeFake()
 			return true, stream, nil
 		})
+		rec := &recordingRecorder{}
 		cancel, check := observeHealth(t, Options{
-			Name: "streaming",
+			Name: "streaming", Recorder: rec,
 			// Hide the fake clientset's opt-out so the reflector uses WatchList.
 			Client:    struct{ kubernetes.Interface }{client},
 			Resources: Resources{Mutating: true},
@@ -209,6 +210,7 @@ func TestHealthWaitsForWatchListBookmarkOnRecovery(t *testing.T) {
 		first := stream
 		first.Error(&metav1.Status{Code: 410, Reason: metav1.StatusReasonExpired})
 		check("expired resource version", 1, false)
+		rec.check(t, [3]string{"streaming", "MutatingWebhookConfiguration", cert.ReasonWatchErrorEvent})
 		time.Sleep(3 * time.Second)
 		check("replacement stream open", 1, false)
 		if stream == first {

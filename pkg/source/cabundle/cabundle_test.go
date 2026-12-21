@@ -631,35 +631,3 @@ func TestMalformedCABundleEmitsBundleError(t *testing.T) {
 		t.Fatalf("malformed caBundle must not yield items, got %d", len(b.Items))
 	}
 }
-
-type recordingRecorder struct {
-	mu    sync.Mutex
-	calls [][3]string // source_name, resource, reason
-}
-
-func (r *recordingRecorder) MarkTransportError(sourceName, resource, reason string) {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	r.calls = append(r.calls, [3]string{sourceName, resource, reason})
-}
-
-func TestWatchErrHandlerForwardsTransportError(t *testing.T) {
-	rec := &recordingRecorder{}
-	src := New(Options{Name: "cabundles", Recorder: rec}, nopLogger())
-	src.watchErrHandler(kindMutating)(nil, io.ErrUnexpectedEOF)
-
-	rec.mu.Lock()
-	defer rec.mu.Unlock()
-	if len(rec.calls) != 1 {
-		t.Fatalf("want 1 transport-error call, got %d", len(rec.calls))
-	}
-	if rec.calls[0] != [3]string{"cabundles", kindMutating, cert.ReasonWatchErrorEvent} {
-		t.Fatalf("call = %v, want {cabundles, %s, watch_error_event}", rec.calls[0], kindMutating)
-	}
-}
-
-func TestWatchErrHandlerNilRecorderIsSafe(t *testing.T) {
-	// No Recorder configured — the handler must no-op, not panic.
-	src := New(Options{Name: "cabundles"}, nopLogger())
-	src.watchErrHandler(kindAPIService)(nil, io.ErrUnexpectedEOF)
-}

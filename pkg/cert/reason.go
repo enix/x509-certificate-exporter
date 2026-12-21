@@ -74,9 +74,8 @@ var BundleReasons = []string{
 
 // KubeTransportPerResourceReasons enumerates the static reasons that
 // may appear as the `reason` label of `x509_kube_transport_errors_total`
-// for `resource in {secrets, configmaps}`. The namespace-informer
-// reason is separate (a single `namespace_sync_failed` value bound to
-// `resource="namespaces"`); see Registry.PreInitKubeTransport.
+// for direct Secret and ConfigMap watches. Informers also report LIST,
+// WATCH start and stream errors, but do not detect flapping.
 var KubeTransportPerResourceReasons = []string{
 	ReasonListFailed,
 	ReasonWatchStartFailed,

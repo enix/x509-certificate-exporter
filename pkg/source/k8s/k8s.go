@@ -55,14 +55,15 @@ import (
 
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/fields"
 	kruntime "k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/apimachinery/pkg/watch"
-	"k8s.io/client-go/informers"
 	"k8s.io/client-go/kubernetes"
 	"k8s.io/client-go/tools/cache"
 
 	"github.com/enix/x509-certificate-exporter/v4/pkg/cert"
+	"github.com/enix/x509-certificate-exporter/v4/pkg/source/internal/kubeinformer"
 	"github.com/enix/x509-certificate-exporter/v4/pkg/source/internal/parse"
 )
 
@@ -216,8 +217,8 @@ type Options struct {
 	FirstSyncDone chan struct{}
 	OnReady       func(success bool)
 
-	// OnHealth reports whether all configured Secret and ConfigMap watches
-	// are active. Calls are serialised across workers and should return promptly.
+	// OnHealth reports whether all required watches are active, including
+	// namespaces when filtering by their labels. Calls are serialised.
 	OnHealth func(up bool)
 
 	// Recorder receives transport-level error events (LIST/WATCH/
@@ -257,6 +258,7 @@ type Source struct {
 	relistConfigMaps chan struct{}
 
 	healthMu           sync.Mutex
+	watchingNamespaces bool
 	watchingSecrets    bool
 	watchingConfigMaps bool
 }
@@ -339,15 +341,22 @@ func (s *Source) Run(ctx context.Context, sink cert.Sink) error {
 	if err != nil {
 		return fmt.Errorf("create informer name %q: %w", s.opts.Name, err)
 	}
-	// Cluster-scoped only; label-based namespace rules require it.
-	if s.opts.Namespace == "" && s.opts.NamespaceFilter.needsLabels() {
-		nsFactory := informers.NewSharedInformerFactoryWithOptions(
-			s.opts.Client, s.opts.ResyncEvery,
-			informers.WithInformerName(infName),
-		)
-		// Shutdown joins the namespace handler and releases infName.
-		defer nsFactory.Shutdown()
-		nsInf := nsFactory.Core().V1().Namespaces().Informer()
+	defer infName.Release()
+	// Keep the sink and metric identifier until every worker has stopped,
+	// including when cancellation arrives during the first LIST.
+	var workers sync.WaitGroup
+	defer workers.Wait()
+	if s.opts.NamespaceFilter.needsLabels() {
+		var selector string
+		if s.opts.Namespace != "" {
+			selector = fields.OneTermEqualSelector("metadata.name", s.opts.Namespace).String()
+		}
+		nsInf := kubeinformer.New(s.opts.Client, s.opts.Client.CoreV1().Namespaces(), &corev1.Namespace{}, kubeinformer.Options{
+			Source: s.opts.Name, Resource: "namespaces", FieldSelector: selector,
+			Identifier:   infName.WithResource(corev1.SchemeGroupVersion.WithResource("namespaces")),
+			ResyncPeriod: s.opts.ResyncEvery, Logger: s.log, Recorder: s.opts.Recorder,
+			SetWatching: func(active bool) { s.setWatching("namespaces", active) },
+		})
 		handler, err := nsInf.AddEventHandler(cache.ResourceEventHandlerFuncs{
 			AddFunc:    func(obj any) { s.onNamespace(sink, obj, false) },
 			UpdateFunc: func(_, obj any) { s.onNamespace(sink, obj, false) },
@@ -356,12 +365,12 @@ func (s *Source) Run(ctx context.Context, sink cert.Sink) error {
 		if err != nil {
 			return fmt.Errorf("register namespace handler: %w", err)
 		}
-		nsFactory.Start(ctx.Done())
+		workers.Go(func() { nsInf.RunWithContext(ctx) })
 		// The informer cache may be current while its handler is still
 		// populating allowedNamespaces. Wait for delivery of initial events.
 		nsSyncStart := time.Now()
 		s.log.Debug("waiting for namespace informer sync")
-		if !cache.WaitForCacheSync(ctx.Done(), handler.HasSynced) {
+		if !cache.WaitFor(ctx, "", handler.HasSyncedChecker()) {
 			s.log.Error("namespace informer sync did not complete",
 				"cause", ctx.Err(), "elapsed", time.Since(nsSyncStart))
 			s.recordTransportErr("namespaces", cert.ReasonNamespaceSyncFail)
@@ -377,8 +386,6 @@ func (s *Source) Run(ctx context.Context, sink cert.Sink) error {
 			}
 		}
 		s.log.Debug("namespace informer synced", "elapsed", time.Since(nsSyncStart))
-	} else {
-		defer infName.Release()
 	}
 
 	// --- Secrets and ConfigMaps: direct paginated LIST + WATCH ---
@@ -388,11 +395,6 @@ func (s *Source) Run(ctx context.Context, sink cert.Sink) error {
 	// initial sync via a dedicated channel.
 	secretsSynced := make(chan struct{})
 	cmsSynced := make(chan struct{})
-	// Cancellation can also arrive while waiting for the first LIST.
-	// Keep the sink owned by Run until both workers have stopped.
-	var workers sync.WaitGroup
-	defer workers.Wait()
-
 	if len(s.opts.SecretRules) > 0 {
 		workers.Go(func() { s.runSecretsDirect(ctx, sink, secretsSynced) })
 	} else {
@@ -487,12 +489,15 @@ func (s *Source) setWatching(kind string, active bool) {
 	s.healthMu.Lock()
 	defer s.healthMu.Unlock()
 	switch kind {
+	case "namespaces":
+		s.watchingNamespaces = active
 	case cert.KindKubeSecret:
 		s.watchingSecrets = active
 	case cert.KindKubeConfigMap:
 		s.watchingConfigMaps = active
 	}
-	s.opts.OnHealth((len(s.opts.SecretRules) == 0 || s.watchingSecrets) &&
+	s.opts.OnHealth((!s.opts.NamespaceFilter.needsLabels() || s.watchingNamespaces) &&
+		(len(s.opts.SecretRules) == 0 || s.watchingSecrets) &&
 		(len(s.opts.ConfigMapRules) == 0 || s.watchingConfigMaps))
 }
 
@@ -1291,6 +1296,9 @@ func (s *Source) namespaceAllowed(ns string) bool {
 }
 
 func (s *Source) namespaceNameAllowed(ns string) bool {
+	if s.opts.Namespace != "" && s.opts.Namespace != ns {
+		return false
+	}
 	f := s.opts.NamespaceFilter
 	return s.acceptName(ns, SecretFilter{IncludeNames: f.IncludeNames, ExcludeNames: f.ExcludeNames})
 }

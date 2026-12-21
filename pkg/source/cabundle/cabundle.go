@@ -8,10 +8,12 @@
 //     (one caBundle per .webhooks[] entry; identified by .webhooks[].name)
 //   - admissionregistration.k8s.io/v1 ValidatingWebhookConfiguration
 //     (same shape)
+//   - apiregistration.k8s.io/v1 APIService
+//   - apiextensions.k8s.io/v1 CustomResourceDefinition (conversion webhook)
 //
 // All four target resources are cluster-scoped; the source therefore
 // requires cluster-wide get+list+watch on the corresponding API group
-// (see chart/templates/clusterrole-cabundles.yaml).
+// (see chart/templates/clusterrole.yaml).
 //
 // Empty caBundle fields (e.g. `apiservice.spec.insecureSkipTLSVerify: true`
 // or a freshly-created webhook waiting for cert-manager CA injection)
@@ -70,11 +72,8 @@ type Options struct {
 	// CustomResourceDefinition. Only required when
 	// Resources.CRDConversion is true.
 	APIExtensionsClient apiextclient.Interface
-	// RESTConfig is kept for test injection: New() lazily builds the
-	// aggregator and apiextensions clients from it when those fields
-	// are left nil and the corresponding resource is enabled. In
-	// production, the caller (cmd/main.go) builds all three clients
-	// from the same rest.Config and passes them explicitly.
+	// Run builds the aggregator and apiextensions clients from RESTConfig
+	// when the corresponding resource is enabled and no client was supplied.
 	RESTConfig *rest.Config
 	// Resources selects which K8s resource kinds to watch.
 	Resources Resources
@@ -99,8 +98,8 @@ type Options struct {
 	// OnHealth reports whether the handlers have synced and every enabled
 	// resource has a live watch. Calls are serialised and should return promptly.
 	OnHealth func(bool)
-	// Recorder receives transport-level error events from the informers'
-	// reflectors (list/watch failures, reconnect storms). Nil keeps the
+	// Recorder receives failures of LIST and WATCH requests and error
+	// events delivered on active streams. Nil keeps the
 	// log-only behaviour. Mirrors the kubernetes Source's Recorder so
 	// both sources feed x509_kube_transport_errors_total identically.
 	Recorder Recorder
@@ -167,22 +166,6 @@ func New(opts Options, logger *slog.Logger) *Source {
 // Name returns the configured source name (used as the `source_name`
 // label on per-source observability metrics).
 func (s *Source) Name() string { return s.opts.Name }
-
-// watchErrHandler returns a reflector WatchErrorHandler that records a
-// transport error against the given resource kind and logs it. Without
-// it, a SharedInformer reflector that loses its watch and can't
-// reconnect (RBAC revoked mid-run, apiserver unreachable) retries
-// silently — invisible in metrics, unlike the kubernetes Source which
-// surfaces the same condition via x509_kube_transport_errors_total.
-// SetWatchErrorHandler must be installed before the informer starts.
-func (s *Source) watchErrHandler(resource string) func(*cache.Reflector, error) {
-	return func(_ *cache.Reflector, err error) {
-		s.log.Debug("cabundle informer watch error", "resource", resource, "err", err)
-		if s.opts.Recorder != nil {
-			s.opts.Recorder.MarkTransportError(s.opts.Name, resource, cert.ReasonWatchErrorEvent)
-		}
-	}
-}
 
 // Run wires up the configured informers and blocks until ctx is
 // cancelled. Returns nil on clean shutdown.

@@ -416,14 +416,16 @@ The condition for a value of `1` depends on the source.
 | --- | --- |
 | `file` | The last scan completed without errors walking paths or reading files. |
 | `kubeconfig` | The last scan could read and decode every kubeconfig and read its referenced certificate files. |
-| `kubernetes` | All configured Secret and ConfigMap watches are open after their respective LISTs. The gauge drops to `0` during relists and retries, then recovers when all watches reopen. |
+| `kubernetes` | All configured Secret and ConfigMap watches are open after their respective LISTs. Namespace label filters also require a live namespace WATCH. The gauge drops to `0` during retries and recovers when all required watches are active. |
 | `cabundle` | All handlers have published the initial inventory and every enabled resource has an active WATCH. A disconnected WATCH drops the gauge to `0`. A streaming initial list must reach its end bookmark before that WATCH counts as active. |
 
 An empty inventory can be healthy. A certificate parse error is reported
 through [source errors](#x509_source_errors_total) and leaves collection
 health unchanged. The `/readyz` endpoint tracks completion of the initial
-sync only. In particular, Kubernetes sources finish their initial LISTs
-before the WATCH requests need to succeed.
+sync only. A `kubernetes` source can finish its initial LISTs before the
+WATCH requests succeed. A `cabundle` source also waits for its handlers
+to publish the initial inventory. A later disconnect affects the gauge
+and leaves readiness unchanged.
 
 Allow time for startup and normal watch reconnections when alerting.
 The chart's `SourceDown` rule uses `for: 5m` by default.
@@ -533,20 +535,19 @@ incrementing the counter.
 - **Labels**: `source_name`, `resource`, `reason`
 - **Emitted for `kubernetes` and `cabundle` sources.**
 
-For `cabundle`, the first informer error creates the counter with
-`reason="watch_error_event"` and the affected resource kind as `resource`
-(`MutatingWebhookConfiguration`, `ValidatingWebhookConfiguration`,
-`APIService` or `CustomResourceDefinition`).
-
-For `kubernetes`, `resource` is one of `secrets`, `configmaps` or
-`namespaces`. The table lists the possible values of `reason`.
+For `kubernetes`, `resource` is `secrets`, `configmaps` or `namespaces`.
+For `cabundle`, it is the affected kind (`MutatingWebhookConfiguration`,
+`ValidatingWebhookConfiguration`, `APIService` or `CustomResourceDefinition`).
+All resources distinguish LIST failures, failed WATCH requests and
+error events on an open stream. A streaming LIST starts with a WATCH
+request, so failure to open it counts as `watch_start_failed`.
 
 | Reason | Trigger |
 | --- | --- |
 | `list_failed` | LIST call returned an error (per attempt, including inside the retry/backoff loop). |
 | `watch_start_failed` | `Watch()` call failed to open a stream. |
 | `watch_error_event` | An `Error` event arrived on the watch stream (token expiry, server-side stream termination, etc.). |
-| `watch_flapped` | The watch stream closed within `WatchFlapThreshold` (5s) of opening — typically token rotation or apiserver instability. |
+| `watch_flapped` | A Secret or ConfigMap watch closed within `WatchFlapThreshold` (5s) of opening. |
 | `namespace_sync_failed` | The namespace informer failed to converge before context cancellation (set only when label-based namespace rules are in use, i.e. the informer is actually started). |
 
 The Helm chart ships a two-band PrometheusRule on this counter:

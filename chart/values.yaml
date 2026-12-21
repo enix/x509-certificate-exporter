@@ -24,7 +24,7 @@ extraDeployVerbatim: []
 # type: array
 # items: {type: object}
 # @schema
-# -- Specify docker-registry secret names as an array
+# -- Image pull secrets for exporter Pods and the pre-upgrade migration Job, for example `[{name: private-mirror}]`.
 imagePullSecrets: []
 
 image:
@@ -50,7 +50,7 @@ image:
 
 migration:
   image:
-    # -- kubectl image registry
+    # -- kubectl image registry. Set to `""` to use the repository without a registry prefix.
     registry: registry.k8s.io
     # -- kubectl image repository
     repository: kubectl

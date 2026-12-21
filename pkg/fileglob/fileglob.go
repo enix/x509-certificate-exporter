@@ -407,8 +407,8 @@ func (e *Error) Error() string {
 // Walk also uses the inverse mapping to recognise overlapping mounts.
 // In handleSymlink the mappings drive two operations:
 //
-//   - Translation: when a Readlink result is absolute and starts with `From`,
-//     that prefix is rewritten to `To` before Stat.
+//   - Translation: an absolute target or a relative target resolved from
+//     its host directory has its `From` prefix rewritten to `To` before Stat.
 //   - Containment: when at least one mapping is configured, every resolved
 //     symlink target (after translation, or the join of dir(symlink)+target
 //     for relative targets) must end up under at least one mapping's `To`
@@ -479,11 +479,6 @@ func Walk(ctx context.Context, opts Options) <-chan Result {
 	out := make(chan Result)
 	go func() {
 		defer close(out)
-		mounts := NewMounts(opts.PathMappings)
-		fsys := opts.FS
-		if fsys == nil {
-			fsys = osFS{mounts: mounts}
-		}
 		emit := func(r Result) bool {
 			select {
 			case <-ctx.Done():
@@ -496,13 +491,20 @@ func Walk(ctx context.Context, opts Options) <-chan Result {
 		// same prefix multiple times.
 		byPrefix := map[string][]Pattern{}
 		var prefixes []string
+		var relative bool
 		for _, p := range opts.Includes {
+			relative = relative || !path.IsAbs(p.prefix)
 			if _, ok := byPrefix[p.prefix]; !ok {
 				prefixes = append(prefixes, p.prefix)
 			}
 			byPrefix[p.prefix] = append(byPrefix[p.prefix], p)
 		}
 		sort.Strings(prefixes)
+		fsys := opts.FS
+		mounts := newMounts(opts.PathMappings, relative && fsys == nil)
+		if fsys == nil {
+			fsys = osFS{mounts: mounts}
+		}
 		// One recursive prefix can span several aliases of a host path.
 		if len(prefixes) > 1 || len(opts.PathMappings) > 1 {
 			emit = uniqueResults(mounts, emit)

@@ -134,6 +134,93 @@ func TestRelativeMountRoot(t *testing.T) {
 	}
 }
 
+func TestRelativePatternWithAbsoluteMount(t *testing.T) {
+	dir := filepath.ToSlash(t.TempDir())
+	t.Chdir(dir)
+	if err := os.MkdirAll("pki/release", 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile("pki/release/leaf.pem", nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink("release/leaf.pem", "pki/link.pem"); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink("/host/release", "pki/current"); err != nil {
+		t.Fatal(err)
+	}
+	mappings := []PathMapping{{From: "/host", To: dir + "/pki"}}
+	entries, errs := collect(Walk(t.Context(), Options{
+		Includes: compileMany(t, "pki/link.pem", "pki/current/*.pem"), FollowSymlinks: true, PathMappings: mappings,
+	}))
+	if len(entries) != 2 || len(errs) != 0 {
+		t.Fatalf("want two paths, got %+v and errors %v", entries, errs)
+	}
+	for i, watched := range []string{"pki/link.pem", "pki/current/leaf.pem"} {
+		if entries[i].Path != watched || entries[i].LinkTo != dir+"/pki/release/leaf.pem" {
+			t.Errorf("want %s through the mount, got %+v", watched, entries[i])
+		}
+	}
+}
+
+func TestRelativeLinksAcrossMounts(t *testing.T) {
+	const watched = "/mnt/live/example/link.pem"
+	for _, tc := range []struct {
+		target, want, reason string
+	}{
+		{"../../archive/example/leaf.pem", "/other/archive/example/leaf.pem", ""},
+		{"../../archive/example/current/../leaf.pem", "/other/archive/example/rev/leaf.pem", ""},
+		{"sub/../../../archive/example/leaf.pem", "/other/archive/example/leaf.pem", ""},
+		{"../../live/example/own.pem", "/mnt/live/example/own.pem", ""},
+		{"../../archive/example/leaf.pem/", "", "broken_symlink"},
+		{"../../archive/example/missing/../leaf.pem", "", "broken_symlink"},
+		// Neither a local sibling nor a nested mount supplies a file
+		// from an unrelated host directory.
+		{"../../neighbor/leaf.pem", "", "out_of_scope_symlink"},
+		{"sub/../../../neighbor/leaf.pem", "", "out_of_scope_symlink"},
+		{"nested/leaf.pem", "", "out_of_scope_symlink"},
+		{"sub/../nested/leaf.pem", "", "out_of_scope_symlink"},
+		{"here/nested/leaf.pem", "", "out_of_scope_symlink"},
+	} {
+		t.Run(tc.target, func(t *testing.T) {
+			fsys := &fakeFS{
+				tree: fstest.MapFS{
+					"mnt/live/example/link.pem":          {},
+					"mnt/live/example/here":              {},
+					"mnt/live/example/sub/file":          {},
+					"mnt/live/example/own.pem":           {},
+					"mnt/live/example/nested/leaf.pem":   {},
+					"mnt/neighbor/leaf.pem":              {},
+					"other/archive/example/leaf.pem":     {},
+					"other/archive/example/current":      {},
+					"other/archive/example/rev/v2/file":  {},
+					"other/archive/example/rev/leaf.pem": {},
+				},
+				symlink: map[string]string{watched: tc.target, "/other/archive/example/current": "rev/v2", "/mnt/live/example/here": "."},
+			}
+			entries, errs := collect(Walk(t.Context(), Options{
+				Includes: compileMany(t, watched), FollowSymlinks: true, FS: fsys,
+				PathMappings: []PathMapping{
+					{From: "/pki/live", To: "/first/live"},
+					{From: "/pki/live", To: "/mnt/live"},
+					{From: "/pki/archive", To: "/other/archive"},
+					{From: "/elsewhere", To: "/mnt/neighbor"},
+					{From: "/different", To: "/mnt/live/example/nested"},
+				},
+			}))
+			if tc.reason != "" {
+				if len(entries) != 0 || len(errs) != 1 || errs[0].Reason != tc.reason {
+					t.Fatalf("want %s, got %+v and errors %v", tc.reason, entries, errs)
+				}
+				return
+			}
+			if len(errs) != 0 || len(entries) != 1 || entries[0].Path != watched || entries[0].LinkTo != tc.want {
+				t.Fatalf("want %s -> %s, got %+v and errors %v", watched, tc.want, entries, errs)
+			}
+		})
+	}
+}
+
 func TestMappedTargetPermissionError(t *testing.T) {
 	fsys := &fakeFS{fail: map[string]error{"lstat": fs.ErrPermission}}
 	mappings := []PathMapping{{From: "/host", To: "/mnt"}}

@@ -361,6 +361,13 @@ one mount. A watch on `/etc/kubernetes/pki` keeps a separate mount.
 Files and kubeconfigs can share the same directory while retaining
 their own scan paths and path mappings.
 
+For file watches, the exporter resolves relative symlinks from the
+link's host directory. For example, `/pki/live/site/fullchain.pem` can
+point to `../../archive/site/fullchain1.pem` when both `/pki/live` and
+`/pki/archive` are mounted by file watches in the same DaemonSet. The
+`filepath` label still identifies `/pki/live/site/fullchain.pem`. A target
+outside the file source's mounts reports `out_of_scope_symlink`.
+
 **Upgrade note.** The internal paths `/mnt/watch/file-…` and
 `/mnt/watch/kube-…` now use `/mnt/watch/dir-…` with a hash of the
 directory. Update any custom references to the old volume names or

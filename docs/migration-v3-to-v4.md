@@ -263,7 +263,10 @@ the recommended form in production once you have run `cosign verify`.
 One small schema break: `migration.image.repository` used to bundle the
 registry (`registry.k8s.io/kubectl`); v4 splits it into
 `registry: registry.k8s.io` + `repository: kubectl`. If you override
-the kubectl image in `values.yaml`, update both keys.
+the kubectl image in `values.yaml`, update both keys. Set
+`migration.image.registry: ""` to use the repository as written.
+The pre-upgrade Job uses the same `imagePullSecrets` as the exporter
+Pods when pulling from a private mirror.
 
 ### PSA-restricted hardening on by default
 

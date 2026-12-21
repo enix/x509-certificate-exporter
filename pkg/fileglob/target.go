@@ -26,6 +26,10 @@ type prefixes map[string]string
 // NewMounts builds a reusable index. The first mount of a host directory
 // wins for absolute symlink targets, but all its aliases map back to it.
 func NewMounts(mappings []PathMapping) Mounts {
+	return newMounts(mappings, false)
+}
+
+func newMounts(mappings []PathMapping, relativePatterns bool) Mounts {
 	if len(mappings) == 0 {
 		return Mounts{}
 	}
@@ -35,9 +39,9 @@ func NewMounts(mappings []PathMapping) Mounts {
 			continue
 		}
 		to, from := path.Clean(filepath.ToSlash(mapping.To)), path.Clean(filepath.ToSlash(mapping.From))
-		if !path.IsAbs(to) && m.cwd == "" {
-			// A mapping to "." must still match files after Join has
-			// removed the leading "./" from their local names.
+		if (relativePatterns || !path.IsAbs(to)) && m.cwd == "" {
+			// Compare relative patterns and mount points in the same
+			// coordinate system, leaving the watched labels unchanged.
 			cwd, err := os.Getwd()
 			if err != nil {
 				return Mounts{initErr: err}
@@ -127,23 +131,46 @@ func cleanTarget(target string) string {
 	return name
 }
 
-func (m Mounts) linkTarget(link, target string) string {
+func (m Mounts) linkTarget(dir, target string) (string, error) {
 	target = cleanTarget(filepath.ToSlash(target))
+	var alias, host string
 	if !filepath.IsAbs(target) {
-		dir := path.Dir(m.localPath(link))
+		// Adjacent host directories can be mounted at unrelated local
+		// paths. Only consume leading parents here. A later ".." may
+		// refer to the parent of an as-yet unresolved directory link.
+		alias, host = m.local.lookup(dir)
+		if path.IsAbs(host) {
+			dir = path.Join(host, dir[len(alias):])
+		}
 		for strings.HasPrefix(target, "../") {
 			dir = path.Dir(dir)
 			target = target[3:]
 		}
 		if target == ".." {
-			return path.Dir(dir)
+			target = path.Dir(dir)
+		} else {
+			target = strings.TrimSuffix(dir, "/") + "/" + target
 		}
-		return strings.TrimSuffix(dir, "/") + "/" + target
+		if !path.IsAbs(host) {
+			return target, nil
+		}
 	}
 	if from, to := m.host.lookup(target); from != "" {
-		return strings.TrimSuffix(to, "/") + "/" + strings.TrimPrefix(target[len(from):], "/")
+		if from == host {
+			to = alias
+		}
+		name := strings.TrimSuffix(to, "/") + "/" + strings.TrimPrefix(target[len(from):], "/")
+		if selected, _ := m.local.lookup(name); host != "" && selected != to {
+			return "", fmt.Errorf("resolved target %q is %w", target, ErrOutsideMounts)
+		}
+		return name, nil
 	}
-	return target
+	if host != "" {
+		// A host-relative target must never fall back to a similarly
+		// named local mount.
+		return "", fmt.Errorf("resolved target %q is %w", target, ErrOutsideMounts)
+	}
+	return target, nil
 }
 
 func (w *walker) resolveTarget(link, target string) (string, fs.FileInfo, error) {
@@ -163,7 +190,11 @@ func (w *walker) resolveTarget(link, target string) (string, fs.FileInfo, error)
 		info, err := w.fsys.Stat(name)
 		return name, info, err
 	}
-	return w.resolveMapped(w.mounts.linkTarget(link, target))
+	name, err := w.mounts.linkTarget(path.Dir(w.mounts.localPath(link)), target)
+	if err != nil {
+		return "", nil, err
+	}
+	return w.resolveMapped(name)
 }
 
 // resolveMapped checks every component below the selected mount, including
@@ -185,10 +216,16 @@ resolve:
 			case "", ".":
 				continue
 			case "..":
-				dir = path.Dir(dir)
-				if root, _ := w.mounts.local.lookup(dir); root == "" {
+				// The resolved parent may lead into another host mount.
+				next, err := w.mounts.linkTarget(dir, "../"+rest)
+				if err != nil {
+					return "", nil, err
+				}
+				dir, _ = w.mounts.local.lookup(next)
+				if dir == "" {
 					return "", nil, fmt.Errorf("resolved target %q is %w", name, ErrOutsideMounts)
 				}
+				rest = next[len(dir):]
 				continue
 			}
 			next := path.Join(dir, part)
@@ -201,9 +238,14 @@ resolve:
 				if err != nil {
 					return "", nil, err
 				}
-				name = w.mounts.linkTarget(next, dest)
-				if more {
-					name += "/" + rest
+				name, err = w.mounts.linkTarget(dir, dest)
+				if err == nil && more {
+					// Check the link itself first, then select the mount for
+					// its full host path, including any nested directory.
+					name, err = w.mounts.linkTarget(dir, dest+"/"+rest)
+				}
+				if err != nil {
+					return "", nil, err
 				}
 				continue resolve
 			}

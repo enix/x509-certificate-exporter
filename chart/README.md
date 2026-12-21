@@ -361,6 +361,13 @@ one mount. A watch on `/etc/kubernetes/pki` keeps a separate mount.
 Files and kubeconfigs can share the same directory while retaining
 their own scan paths and path mappings.
 
+For file watches, the exporter resolves relative symlinks from the
+link's host directory. For example, `/pki/live/site/fullchain.pem` can
+point to `../../archive/site/fullchain1.pem` when both `/pki/live` and
+`/pki/archive` are mounted by file watches in the same DaemonSet. The
+`filepath` label still identifies `/pki/live/site/fullchain.pem`. A target
+outside the file source's mounts reports `out_of_scope_symlink`.
+
 **Upgrade note.** The internal paths `/mnt/watch/file-…` and
 `/mnt/watch/kube-…` now use `/mnt/watch/dir-…` with a hash of the
 directory. Update any custom references to the old volume names or
@@ -543,14 +550,14 @@ prometheusPodMonitor:
 | namespaceOverride | string | `""` | Override the deployment namespace |
 | extraDeploy | list | `[]` | Additional objects to deploy with the release |
 | extraDeployVerbatim | list | `[]` | Same as `extraDeploy` but objects won't go through the templating engine |
-| imagePullSecrets | list | `[]` | Specify docker-registry secret names as an array |
+| imagePullSecrets | list | `[]` | Image pull secrets for exporter Pods and the pre-upgrade migration Job, for example `[{name: private-mirror}]`. |
 | image.registry | string | `"quay.io"` | Exporter image registry. Empty string opts out of the registry prefix and lets the CRI fall back to its configured default (typically docker.io). |
 | image.repository | string | `"enix/x509-certificate-exporter"` | Exporter image repository |
 | image.tag | string | `""` | Exporter image tag (defaults to Chart appVersion) |
 | image.tagSuffix | string | `""` | Appended to the image tag to select a container flavor. Use `-busybox` for a shell-enabled image |
 | image.digest | string | `""` | Exporter image digest. When set, takes precedence over `tag` (immutable reference) |
 | image.pullPolicy | string | `"IfNotPresent"` | Exporter image pull policy |
-| migration.image.registry | string | `"registry.k8s.io"` | kubectl image registry |
+| migration.image.registry | string | `"registry.k8s.io"` | kubectl image registry. Set to `""` to use the repository without a registry prefix. |
 | migration.image.repository | string | `"kubectl"` | kubectl image repository |
 | migration.image.tag | string | `""` | kubectl image tag. When set, takes precedence over the auto-detected cluster version. |
 | migration.image.digest | string | `""` | kubectl image digest. When set, takes precedence over `tag` (immutable reference) |

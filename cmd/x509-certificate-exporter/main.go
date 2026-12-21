@@ -176,8 +176,8 @@ func run() error {
 		ExposeNotBefore:        cfg.Metrics.ExposeNotBefore,
 		ExposeExpired:          cfg.Metrics.ExposeExpired,
 		ExposeDiagnostics:      cfg.Metrics.ExposeDiagnostics,
-		Pkcs12InUse:            pkcs12InUse(cfg),
-		JksInUse:               jksInUse(cfg),
+		Pkcs12InUse:            keystoreInUse(cfg, cert.FormatPKCS12),
+		JksInUse:               keystoreInUse(cfg, cert.FormatJKS),
 		SubjectFields:          cfg.Metrics.ExposeSubjectFields,
 		IssuerFields:           cfg.Metrics.ExposeIssuerFields,
 		TrimPathComponents:     cfg.Metrics.TrimPathComponents,
@@ -384,67 +384,46 @@ func hasRepeatedSourceKind(sources []config.Source) bool {
 	return false
 }
 
-// pkcs12InUse reports whether any source declares a `pkcs12` format,
-// either at the source level (file sources) or per-secret-type
-// (kubernetes sources). The result drives whether the registry
-// registers the `x509_pkcs12_passphrase_failures_total` counter.
-func pkcs12InUse(cfg config.Config) bool {
+// Register a passphrase counter only when an active parser can use it.
+func keystoreInUse(cfg config.Config, format string) bool {
 	for _, s := range cfg.Sources {
-		for _, f := range s.Formats {
-			if f == cert.FormatPKCS12 {
+		switch s.Kind {
+		case config.KindFile:
+			if slices.Contains(s.Formats, format) {
 				return true
 			}
-		}
-		if s.Secrets != nil {
-			for _, t := range s.Secrets.Types {
-				if t.Format == cert.FormatPKCS12 {
-					return true
-				}
-			}
-		}
-		if s.ConfigMaps != nil && s.ConfigMaps.Format == cert.FormatPKCS12 {
-			return true
-		}
-	}
-	return false
-}
-
-// jksInUse reports whether any source declares a `jks` format.
-// The result drives whether the registry registers the
-// `x509_jks_passphrase_failures_total` counter.
-func jksInUse(cfg config.Config) bool {
-	for _, s := range cfg.Sources {
-		for _, f := range s.Formats {
-			if f == cert.FormatJKS {
+		case config.KindKubernetes:
+			if s.WatchesConfigMaps() && s.ConfigMaps.Format == format {
 				return true
 			}
-		}
-		if s.Secrets != nil {
-			for _, t := range s.Secrets.Types {
-				if t.Format == cert.FormatJKS {
-					return true
+			if s.Secrets != nil {
+				for _, rule := range s.Secrets.Types {
+					if len(rule.KeyPatterns) > 0 && rule.Format == format {
+						return true
+					}
 				}
 			}
-		}
-		if s.ConfigMaps != nil && s.ConfigMaps.Format == cert.FormatJKS {
-			return true
 		}
 	}
 	return false
 }
 
 func exposedLabelsFromConfig(cfg config.Config) (secrets, configmaps, cabundles []string) {
-	// The registry deduplicates keys and resolves name conflicts across
-	// all sources in each resource family.
+	// Only watched resources contribute to the shared schema. An unused
+	// key can otherwise force a hash suffix onto another source's labels.
 	for _, s := range cfg.Sources {
-		if s.Secrets != nil {
-			secrets = append(secrets, s.Secrets.ExposeLabels...)
-		}
-		if s.ConfigMaps != nil {
-			configmaps = append(configmaps, s.ConfigMaps.ExposeLabels...)
-		}
-		if s.CABundles != nil {
-			cabundles = append(cabundles, s.CABundles.ExposeLabels...)
+		switch s.Kind {
+		case config.KindKubernetes:
+			if s.WatchesSecrets() {
+				secrets = append(secrets, s.Secrets.ExposeLabels...)
+			}
+			if s.WatchesConfigMaps() {
+				configmaps = append(configmaps, s.ConfigMaps.ExposeLabels...)
+			}
+		case config.KindCABundle:
+			if s.CABundles != nil {
+				cabundles = append(cabundles, s.CABundles.ExposeLabels...)
+			}
 		}
 	}
 	return

@@ -217,7 +217,7 @@ func run() error {
 
 	for i := range cfg.Sources {
 		s := cfg.Sources[i]
-		src, err := buildSource(ctx, s, cfg, agg.Reach(), reg, logger)
+		src, err := buildSource(s, cfg, agg.Reach(), reg, logger)
 		if err != nil {
 			return fmt.Errorf("source %q: %w", s.Name, err)
 		}
@@ -450,7 +450,7 @@ func exposedLabelsFromConfig(cfg config.Config) (secrets, configmaps, cabundles 
 	return
 }
 
-func buildSource(ctx context.Context, s config.Source, cfg config.Config, ready func(bool), reg *registry.Registry, logger *slog.Logger) (cert.Source, error) {
+func buildSource(s config.Source, cfg config.Config, ready func(bool), reg *registry.Registry, logger *slog.Logger) (cert.Source, error) {
 	// Readiness is a one-shot latch. Health can change on each collection.
 	health := func(up bool) { reg.MarkSourceUp(s.Kind, s.Name, up) }
 	switch s.Kind {
@@ -462,7 +462,7 @@ func buildSource(ctx context.Context, s config.Source, cfg config.Config, ready 
 			RefreshInterval: s.Interval(), OnReady: ready, OnHealth: health,
 		}, logger), nil
 	case config.KindKubernetes:
-		return buildKubeSource(ctx, s, ready, reg, logger)
+		return buildKubeSource(s, ready, reg, logger)
 	case config.KindCABundle:
 		return buildCABundleSource(s, ready, reg, logger)
 	}
@@ -612,7 +612,7 @@ func buildSecretRules(secrets *config.SecretsCfg) ([]k8ssource.SecretTypeRule, e
 	return rules, nil
 }
 
-func buildKubeSource(ctx context.Context, s config.Source, ready func(bool), reg *registry.Registry, logger *slog.Logger) (cert.Source, error) {
+func buildKubeSource(s config.Source, ready func(bool), reg *registry.Registry, logger *slog.Logger) (cert.Source, error) {
 	cfg, err := buildKubeClientConfig(s.Kubeconfig, logger)
 	if err != nil {
 		return nil, err
@@ -627,16 +627,8 @@ func buildKubeSource(ctx context.Context, s config.Source, ready func(bool), reg
 		return nil, err
 	}
 
-	// Pre-flight discovery probe — surfaces RBAC and connectivity
-	// issues at startup with a clear log line. Failure is non-fatal:
-	// the source's own LIST will retry with backoff and report the
-	// same error, just less ergonomically.
-	if ver, err := cli.Discovery().ServerVersion(); err != nil {
-		logger.Warn("kube-apiserver version probe failed", "err", err)
-	} else {
-		logger.Info("kube-apiserver reachable", "version", ver.GitVersion)
-	}
-
+	// Defer network I/O to Run. The first LIST checks the actual resource
+	// permissions without blocking HTTP startup or other sources.
 	rules, err := buildSecretRules(s.Secrets)
 	if err != nil {
 		return nil, err

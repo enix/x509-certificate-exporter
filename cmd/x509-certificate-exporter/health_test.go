@@ -189,7 +189,7 @@ func TestSourceHealthRecoveryDoesNotAdvanceReadiness(t *testing.T) {
 		agg := server.NewAggregate(readiness, 2)
 		ctx, cancel := context.WithCancel(t.Context())
 		defer cancel()
-		src, err := buildSource(ctx, s, config.Default(), agg.Reach(), reg, logger)
+		src, err := buildSource(s, config.Default(), agg.Reach(), reg, logger)
 		if err != nil {
 			t.Fatal(err)
 		}

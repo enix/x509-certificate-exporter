@@ -1,0 +1,35 @@
+# Exercise the CertificateRenewal example rendered from the positive schema fixture.
+rule_files:
+  - overrides.yml
+evaluation_interval: 1m
+tests:
+  - name: nearest future renewal per cluster, subject and location
+    interval: 1m
+    input_series:
+      # At minute 1 the two future deadlines are 300s and 3600s away.
+      # The expired certificate must not obscure either upcoming renewal.
+      - series: 'x509_cert_not_after{cluster="east",job="certs",instance="a",subject_CN="web",secret_namespace="apps",secret_name="tls",serial_number="1"}'
+        values: '30 30'
+      - series: 'x509_cert_not_after{cluster="east",job="certs",instance="b",subject_CN="web",secret_namespace="apps",secret_name="tls",serial_number="2"}'
+        values: '360 360'
+      - series: 'x509_cert_not_after{cluster="east",job="certs",instance="a",subject_CN="web",secret_namespace="apps",secret_name="tls",serial_number="3"}'
+        values: '3660 3660'
+      - series: 'x509_cert_not_after{cluster="west",job="certs",instance="c",subject_CN="web",secret_namespace="apps",secret_name="tls",serial_number="4"}'
+        values: '180 180'
+      # Both ends of the window are exclusive (0s and 28 days remaining).
+      - series: 'x509_cert_not_after{cluster="east",filepath="/now.pem",serial_number="5"}'
+        values: '60 60'
+      - series: 'x509_cert_not_after{cluster="east",filepath="/later.pem",serial_number="6"}'
+        values: '2419260 2419260'
+    alert_rule_test:
+      - alertname: CertificateRenewal
+        eval_time: 1m
+        exp_alerts:
+          - exp_labels: {severity: info, cluster: east, subject_CN: web, secret_namespace: apps, secret_name: tls}
+            exp_annotations:
+              summary: Check east in 300s
+              description: ""
+          - exp_labels: {severity: info, cluster: west, subject_CN: web, secret_namespace: apps, secret_name: tls}
+            exp_annotations:
+              summary: Check west in 120s
+              description: ""

@@ -260,8 +260,8 @@ func renderPrometheusRules(ctx context.Context, helm *dagger.Container, args ...
 	return string(rules), err
 }
 
-// Check the schema's positive overrides with Prometheus itself, then
-// exercise the default expressions and hold times with the alert scenarios.
+// Exercise the rendered defaults and the schema's positive overrides
+// in separate rule sets so their alert names cannot interfere.
 func (m *X509Ce) testPrometheusAlerts(ctx context.Context, helm *dagger.Container) error {
 	rules, err := renderPrometheusRules(ctx, helm)
 	if err != nil {
@@ -278,7 +278,8 @@ func (m *X509Ce) testPrometheusAlerts(ctx context.Context, helm *dagger.Containe
 		WithExec([]string{"/bin/promtool", "check", "rules", "overrides.yml"}).
 		WithNewFile("rules.yml", rules).
 		WithFile("alerts.yml", m.Source.File("test/render/prometheus-alerts.test.yml")).
-		WithExec([]string{"/bin/promtool", "test", "rules", "alerts.yml"}).
+		WithFile("overrides.test.yml", m.Source.File("test/render/prometheus-overrides.test.yml")).
+		WithExec([]string{"/bin/promtool", "test", "rules", "alerts.yml", "overrides.test.yml"}).
 		Sync(ctx)
 	return err
 }

@@ -1087,12 +1087,12 @@ prometheusRules:
   # type: object
   # additionalProperties: {type: string}
   # @schema
-  # -- Map of alertName -> Prometheus expression that replaces the default `expr:` of the built-in rule with the same name. Useful for adding label filters in multi-cluster setups (`max by (cluster, …) (x509_cert_not_after - time()) < …`), swapping in aggregation functions, or anything else that doesn't fit through the existing knobs.
+  # -- Map of alertName -> Prometheus expression that replaces the default `expr:` of the built-in rule with the same name. Use it to filter labels or group observations across scrape targets. The example below selects the nearest upcoming renewal per cluster, subject and location.
   alertExprOverrides: {}
   #   CertificateRenewal: |-
-  #     max by (cluster, subject_CN, secret_namespace, secret_name, filepath) (
-  #       x509_cert_not_after - time()
-  #     ) < (28 * 86400) and (x509_cert_not_after - time()) > 0
+  #     min by (cluster, subject_CN, secret_namespace, secret_name, filepath) (
+  #       (x509_cert_not_after - time()) > 0
+  #     ) < (28 * 86400)
   # @schema
   # type: object
   # additionalProperties:

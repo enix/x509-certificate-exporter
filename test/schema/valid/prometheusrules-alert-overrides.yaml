@@ -8,19 +8,20 @@ prometheusRules:
   alertExtraLabels:
     severity: info
   alertExtraAnnotations:
-    summary: 'Check {{ $labels.instance }}'
+    summary: 'Check {{ $labels.cluster }} in {{ $value }}s'
     description: ""
   alertExprOverrides:
     CertificateRenewal: |-
-      max by (cluster, subject_CN, secret_namespace, secret_name, filepath) (
-        x509_cert_not_after - time()
-      ) < (28 * 86400) and (x509_cert_not_after - time()) > 0
+      min by (cluster, subject_CN, secret_namespace, secret_name, filepath) (
+        (x509_cert_not_after - time()) > 0
+      ) < (28 * 86400)
     CertificateExpiration: 'max by (cluster) (x509_cert_not_after - time()) < (14 * 86400)'
   alertForOverrides:
     # Each unit may appear once, ordered from years to milliseconds.
     KubeTransportErrorsSustained: "1h"
     CertificateError: "30s"
     SourceErrorsSustained: "1h30m"
-    CertificateRenewal: "1y2w3d4h5m6s7ms"
+    CertificateExpiration: "1y2w3d4h5m6s7ms"
+    CertificateRenewal: "0s"
     SourceDown: "300ms"
     KeystorePassphraseFailures: "0s"

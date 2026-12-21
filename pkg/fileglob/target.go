@@ -204,10 +204,11 @@ func (w *walker) resolveMapped(name string) (string, fs.FileInfo, error) {
 	const maxLinks = 40
 resolve:
 	for range maxLinks {
-		dir, _ := w.mounts.local.lookup(name)
-		if dir == "" {
+		mount, _ := w.mounts.local.lookup(name)
+		if mount == "" {
 			return "", nil, fmt.Errorf("resolved target %q is %w", name, ErrOutsideMounts)
 		}
+		dir := mount
 		rest := name[len(dir):]
 		for rest != "" {
 			part, tail, more := strings.Cut(rest, "/")
@@ -216,14 +217,30 @@ resolve:
 			case "", ".":
 				continue
 			case "..":
-				// The resolved parent may lead into another host mount.
+				if dir != mount && len(w.mounts.local) == 1 {
+					dir = path.Dir(dir)
+					continue
+				}
+				// A parent can cross a host mount or lead to a nested one.
 				next, err := w.mounts.linkTarget(dir, "../"+rest)
 				if err != nil {
 					return "", nil, err
 				}
-				dir, _ = w.mounts.local.lookup(next)
-				if dir == "" {
+				nextMount, _ := w.mounts.local.lookup(next)
+				if nextMount == "" {
 					return "", nil, fmt.Errorf("resolved target %q is %w", name, ErrOutsideMounts)
+				}
+				if nextMount != mount {
+					mount, dir = nextMount, nextMount
+				} else {
+					// linkTarget consumes consecutive parents. Retain the
+					// common, already resolved prefix on this mount.
+					for dir != mount {
+						dir = path.Dir(dir)
+						if strings.HasPrefix(next, dir+"/") {
+							break
+						}
+					}
 				}
 				rest = next[len(dir):]
 				continue

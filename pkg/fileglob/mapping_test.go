@@ -163,6 +163,39 @@ func TestRelativePatternWithAbsoluteMount(t *testing.T) {
 	}
 }
 
+type countingWalkFS struct {
+	*fakeFS
+	stats int
+}
+
+func (f *countingWalkFS) Lstat(name string) (fs.FileInfo, error) {
+	f.stats++
+	return f.fakeFS.Lstat(name)
+}
+
+func TestMappedParentKeepsResolvedPrefix(t *testing.T) {
+	const depth = 200
+	prefix := "mnt/" + strings.Repeat("d/", depth)
+	target := "/" + prefix + strings.Repeat("x/../", depth) + "leaf.pem"
+	fsys := &countingWalkFS{fakeFS: &fakeFS{tree: fstest.MapFS{
+		prefix + "x/file":   {},
+		prefix + "leaf.pem": {},
+	}}}
+	mappings := []PathMapping{{From: "/host", To: "/mnt"}, {From: "/host/nested", To: "/another"}}
+	for n := 1; n <= len(mappings); n++ {
+		fsys.stats = 0
+		w := walker{fsys: fsys, mounts: NewMounts(mappings[:n])}
+		got, _, err := w.resolveMapped(target)
+		if err != nil || got != "/"+prefix+"leaf.pem" {
+			t.Fatalf("resolved to %q, err=%v", got, err)
+		}
+		// Each d and x must be checked once, followed by the leaf.
+		if want := depth*2 + 1; fsys.stats != want {
+			t.Fatalf("%d mounts: got %d Lstat calls, want %d", n, fsys.stats, want)
+		}
+	}
+}
+
 func TestRelativeLinksAcrossMounts(t *testing.T) {
 	const watched = "/mnt/live/example/link.pem"
 	for _, tc := range []struct {

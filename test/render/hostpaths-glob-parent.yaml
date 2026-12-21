@@ -1,0 +1,4 @@
+hostPathsExporter:
+  daemonSets:
+    nodes:
+      watchDirectories: [/etc/pki/*/../roots/*.crt]

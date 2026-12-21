@@ -1,0 +1,12 @@
+hostPathsExporter:
+  daemonSets:
+    nodes:
+      watchFiles:
+        - "/etc/pki[1]/ca[[]1].pem"
+        - "/etc/pki[1]/*.crt"
+        - "/etc/pki[1]/node?.pem"
+      watchSpecificExtensionDirectories:
+        - directory: "/etc/store?*"
+          extension: crt
+      watchKubeconfFiles:
+        - "/etc/pki[1]/cluster[0].conf"

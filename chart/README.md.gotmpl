@@ -314,7 +314,7 @@ its own `nodeSelector`, `tolerations` and watch list.
 * `watchDirectories` — a literal directory for one level or a pattern
   such as `/etc/kubernetes/**/*.crt` for recursive discovery
 * `watchSpecificExtensionDirectories` — one level filtered by extension
-* `watchFiles` — explicit paths (recommended when paths are predictable)
+* `watchFiles` — file paths with optional glob patterns in the filename
 * `watchKubeconfFiles` — kubeconfigs with embedded or referenced PEMs
 
 Use absolute host paths. Each DaemonSet must have at least one path
@@ -328,6 +328,18 @@ Overlapping file rules in the same DaemonSet collect each host path once
 per scan. Two different filenames containing the same certificate still
 produce separate observations. In patterns, `?` and character classes each
 match one Unicode code point, so `?.pem` matches `é.pem`.
+
+In `watchFiles`, write the parent directory literally. For example,
+`/etc/pki[1]/*.crt` selects all CRT files in the directory named
+`pki[1]`. In the **filename**, use `[[]` for `[`, `[?]` for `?`, and
+`[*]` for `*`. Use `/etc/pki[1]/ca[[]1].pem` to select `ca[1].pem`.
+The pattern `ca[1].pem` matches `ca1.pem`. YAML quotes alone do not
+escape glob characters. Kubeconfig paths are literal throughout.
+
+Use `watchDirectories` for wildcards in directory components. The chart
+rejects `..` after a wildcard because normalizing such a path can remove
+part of the pattern. An extension must stay within one filename, and
+`/` cannot serve as a file or kubeconfig.
 
 For each entry in `watchKubeconfFiles`, the chart mounts the file's parent
 directory. A kubeconfig at `/etc/kubernetes/admin.conf` can reference the

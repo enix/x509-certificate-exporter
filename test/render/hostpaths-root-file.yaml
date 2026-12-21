@@ -1,0 +1,4 @@
+hostPathsExporter:
+  daemonSets:
+    nodes:
+      watchFiles: [/etc/..]

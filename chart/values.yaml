@@ -715,7 +715,7 @@ hostPathsExporter:
   # type: array
   # items: {type: string}
   # @schema
-  # -- [SEE README] List of file paths of the host for PEM encoded certificates to be watched and exported as metrics (one level deep)
+  # -- Absolute paths to PEM files on the host. The parent directory is literal. Filenames accept glob patterns (see README for escaping).
   watchFiles: []
   # @schema
   # type: array

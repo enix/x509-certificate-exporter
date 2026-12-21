@@ -1,0 +1,2 @@
+invalid watchFiles entry
+expected a file, got the root directory

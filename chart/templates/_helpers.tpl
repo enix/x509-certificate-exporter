@@ -331,8 +331,16 @@ the PSP a `pathPrefix: /` allowance. Users must anchor every
 recursive pattern under a concrete directory.
 */}}
 {{- define "x509-certificate-exporter.watchDirStaticPrefix" -}}
+{{- if not (kindIs "string" .) -}}
+  {{- fail "invalid watchDirectories entry: expected an absolute host path" -}}
+{{- end -}}
+{{- /* fileglob preserves the tail after a wildcard. Cleaning .. there
+      could erase the wildcard and silently select a different tree. */ -}}
+{{- if regexMatch "(?s)[*?\\[].*/\\.\\.(?:/|$)" . -}}
+  {{- fail (printf "invalid watchDirectories entry %q: cannot use .. after a wildcard" .) -}}
+{{- end -}}
 {{- $cleaned := . | clean -}}
-{{- $stripped := regexReplaceAll "(?:^|/)[^/]*[*?\\[].*$" $cleaned "" -}}
+{{- $stripped := regexReplaceAll "(?s)(?:^|/)[^/]*[*?\\[].*$" $cleaned "" -}}
 {{- if eq $stripped "" -}}
 {{- fail (printf "invalid watchDirectories entry %q: must be anchored at a non-glob static prefix (e.g. /var/lib/.../**/*.pem); refusing to widen to /" .) -}}
 {{- else if not (isAbs $stripped) -}}
@@ -340,6 +348,12 @@ recursive pattern under a concrete directory.
 {{- else -}}
 {{- $stripped -}}
 {{- end -}}
+{{- end -}}
+
+{{/* A host directory is a literal mount. Quote it only in file patterns,
+     before appending the filename glob. Mappings use the raw directory. */}}
+{{- define "x509-certificate-exporter.literalDirectory" -}}
+{{- . | replace "[" "[[]" | replace "*" "[*]" | replace "?" "[?]" -}}
 {{- end -}}
 
 {{/*
@@ -359,6 +373,9 @@ Literal files share a mount only when their cleaned paths coincide.
   {{- if not (isAbs $entry.directory) -}}
     {{- fail (printf "invalid watchSpecificExtensionDirectories directory %q: expected an absolute host path" $entry.directory) -}}
   {{- end -}}
+  {{- if contains "/" $entry.extension -}}
+    {{- fail (printf "invalid watchSpecificExtensionDirectories extension %q: cannot contain a slash" $entry.extension) -}}
+  {{- end -}}
   {{- $prefixes = append $prefixes ($entry.directory | clean) -}}
 {{- end -}}
 {{- $paths := dict "prefixes" ($prefixes | uniq) -}}
@@ -367,6 +384,9 @@ Literal files share a mount only when their cleaned paths coincide.
   {{- range $file := dig $key (index $.defaults $key) $.ds -}}
     {{- if not (and (kindIs "string" $file) (isAbs $file)) -}}
       {{- fail (printf "invalid %s entry %q: expected an absolute host path" $key $file) -}}
+    {{- end -}}
+    {{- if eq (clean $file) "/" -}}
+      {{- fail (printf "invalid %s entry %q: expected a file, got the root directory" $key $file) -}}
     {{- end -}}
     {{- $files = append $files (clean $file) -}}
   {{- end -}}

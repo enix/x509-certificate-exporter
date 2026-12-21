@@ -1,0 +1,7 @@
+/etc/pki[[]1]/ca[[]1].pem"
+/etc/pki[[]1]/*.crt"
+/etc/pki[[]1]/node?.pem"
+/etc/store[?][*]/*.crt"
+/etc/pki[1]/cluster[0].conf"
+from: "/etc/pki[1]"
+path: "/etc/store?*"

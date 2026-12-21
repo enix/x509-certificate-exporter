@@ -206,10 +206,11 @@ data:
           {{- end }}
           {{- end }}
           {{- range dig "watchSpecificExtensionDirectories" $root.Values.hostPathsExporter.watchSpecificExtensionDirectories $dsDef }}
-          - {{ printf "/mnt/watch/dir-%s/%s/*.%s" (.directory | clean | sha1sum) (.directory | clean) (.extension | clean) | clean | quote }}
+          {{- $dir := .directory | clean }}
+          - {{ printf "/mnt/watch/dir-%s/%s/*.%s" ($dir | sha1sum) (include "x509-certificate-exporter.literalDirectory" $dir) .extension | clean | quote }}
           {{- end }}
           {{- range $paths.watchFiles }}
-          - {{ printf "/mnt/watch/file-%s%s" (. | sha1sum) . | clean | quote }}
+          - {{ printf "/mnt/watch/file-%s%s/%s" (. | sha1sum) (include "x509-certificate-exporter.literalDirectory" (dir .)) (base .) | clean | quote }}
           {{- end }}
         # Map host-namespace path prefixes (where symlink targets are
         # recorded) to the paths the exporter actually sees inside the pod.

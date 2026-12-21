@@ -293,13 +293,13 @@ secretsExporter:
   # type: array
   # items: {type: object}
   # @schema
-  # -- Additional volumes added to Pods of the TLS Secrets exporter (combined with global `extraVolumes`)
+  # -- Deployment volumes, followed by global `extraVolumes`. Applies to the shared Secrets and CA bundles Deployment.
   extraVolumes: []
   # @schema
   # type: array
   # items: {type: object}
   # @schema
-  # -- Additional volume mounts added to Pod containers of the TLS Secrets exporter (combined with global `extraVolumeMounts`)
+  # -- Mounts for the Deployment's exporter container, followed by global `extraVolumeMounts`.
   extraVolumeMounts: []
 
   # @schema
@@ -676,13 +676,13 @@ hostPathsExporter:
   # type: array
   # items: {type: object}
   # @schema
-  # -- Additional volumes added to Pods of hostPath exporters (default for all hostPathsExporter.daemonSets ; combined with global `extraVolumes`)
+  # -- Default volumes for DaemonSets. Each DaemonSet can replace this list. Global `extraVolumes` are always appended.
   extraVolumes: []
   # @schema
   # type: array
   # items: {type: object}
   # @schema
-  # -- Additional volume mounts added to Pod containers of hostPath exporters (default for all hostPathsExporter.daemonSets ; combined with global `extraVolumeMounts`)
+  # -- Default mounts for DaemonSet exporter containers. Each DaemonSet can replace this list. Global `extraVolumeMounts` are always appended.
   extraVolumeMounts: []
 
   # @schema
@@ -1135,14 +1135,14 @@ priorityClassName: ""
 # type: array
 # items: {type: object}
 # @schema
-# -- Additional volumes added to all Pods (see also the `secretsExporter` and `hostPathsExporter` variants)
+# -- Additional volumes for every exporter Pod. Each volume needs a unique name within the Pod after templating.
 extraVolumes: []
 
 # @schema
 # type: array
 # items: {type: object}
 # @schema
-# -- Additional volume mounts added to all Pod containers (see also the `secretsExporter` and `hostPathsExporter` variants)
+# -- Additional mounts for every exporter container. Each destination must be unique within its container. The RBAC proxy has separate mounts.
 extraVolumeMounts: []
 
 psp:

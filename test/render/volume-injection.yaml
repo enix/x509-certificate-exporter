@@ -1,0 +1,12 @@
+# A post-renderer adds the actual volume to the workload.
+hostPathsExporter:
+  watchFiles: [/etc/node.pem]
+  extraVolumes:
+    - name: cache
+      emptyDir: {}
+  extraVolumeMounts:
+    - name: cache
+      mountPath: /cache
+  daemonSets:
+    nodes:
+      extraVolumes: []

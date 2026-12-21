@@ -1,0 +1,7 @@
+extraVolumes:
+  - name: '{{ .Release.Name }}'
+    emptyDir: {}
+secretsExporter:
+  extraVolumes:
+    - name: release-name
+      emptyDir: {}

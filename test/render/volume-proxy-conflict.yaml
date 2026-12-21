@@ -1,0 +1,11 @@
+rbacProxy:
+  enabled: true
+secretsExporter:
+  enabled: false
+hostPathsExporter:
+  daemonSets:
+    nodes:
+      watchFiles: [/etc/node.pem]
+      extraVolumes:
+        - name: rbac-proxy-tls
+          emptyDir: {}

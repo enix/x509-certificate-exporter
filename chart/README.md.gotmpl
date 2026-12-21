@@ -360,6 +360,25 @@ relative target that stays within the same mount.
 
 Distribution-specific starter values live in [`docs/examples/`][examples].
 
+### Extra volumes and mounts
+
+The Deployment uses `secretsExporter.extraVolumes` and
+`secretsExporter.extraVolumeMounts` even when only CA bundles are enabled.
+Each DaemonSet inherits these two lists from `hostPathsExporter` and can
+replace them independently. To remove an inherited volume and its mount,
+set **both** lists to `[]`. The top-level lists are always appended.
+Mounts apply to the exporter container. The RBAC proxy has its own mounts.
+
+Helm evaluates the templates in the entries before checking them against
+the generated volumes and mounts. Volume names must be unique per Pod.
+Each container can mount one volume at multiple destinations. Paths
+such as `/mnt` and `/mnt/` count as the same destination, while a nested
+mount like `/mnt/tls` is allowed.
+
+Helm allows a mount to reference a volume supplied later by a
+post-renderer or an admission webhook on the workload. Check that the
+volume exists in the final Deployment or DaemonSet before validation.
+
 ### DaemonSet environment variables
 
 The chart reads `hostPathsExporter.env` first and then each DaemonSet's

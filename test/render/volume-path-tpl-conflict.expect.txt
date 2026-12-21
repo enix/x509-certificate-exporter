@@ -1,0 +1,2 @@
+DaemonSet
+duplicate mountPath "/logs/release-name"

@@ -1,0 +1,7 @@
+webConfigurationExistingSecret: web
+extraVolumes:
+  - name: logs
+    emptyDir: {}
+extraVolumeMounts:
+  - name: logs
+    mountPath: /mnt

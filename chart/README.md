@@ -360,6 +360,25 @@ relative target that stays within the same mount.
 
 Distribution-specific starter values live in [`docs/examples/`][examples].
 
+### Extra volumes and mounts
+
+The Deployment uses `secretsExporter.extraVolumes` and
+`secretsExporter.extraVolumeMounts` even when only CA bundles are enabled.
+Each DaemonSet inherits these two lists from `hostPathsExporter` and can
+replace them independently. To remove an inherited volume and its mount,
+set **both** lists to `[]`. The top-level lists are always appended.
+Mounts apply to the exporter container. The RBAC proxy has its own mounts.
+
+Helm evaluates the templates in the entries before checking them against
+the generated volumes and mounts. Volume names must be unique per Pod.
+Each container can mount one volume at multiple destinations. Paths
+such as `/mnt` and `/mnt/` count as the same destination, while a nested
+mount like `/mnt/tls` is allowed.
+
+Helm allows a mount to reference a volume supplied later by a
+post-renderer or an admission webhook on the workload. Check that the
+volume exists in the final Deployment or DaemonSet before validation.
+
 ### DaemonSet environment variables
 
 The chart reads `hostPathsExporter.env` first and then each DaemonSet's
@@ -522,8 +541,8 @@ prometheusPodMonitor:
 | secretsExporter.podAnnotations | object | `{}` | Annotations added to Pods of the TLS Secrets exporter |
 | secretsExporter.podSecurityContext | object | see `values.yaml` | PodSecurityContext for Pods of the TLS Secrets exporter |
 | secretsExporter.securityContext | object | see `values.yaml` | SecurityContext for containers of the TLS Secrets exporter |
-| secretsExporter.extraVolumes | list | `[]` | Additional volumes added to Pods of the TLS Secrets exporter (combined with global `extraVolumes`) |
-| secretsExporter.extraVolumeMounts | list | `[]` | Additional volume mounts added to Pod containers of the TLS Secrets exporter (combined with global `extraVolumeMounts`) |
+| secretsExporter.extraVolumes | list | `[]` | Deployment volumes, followed by global `extraVolumes`. Applies to the shared Secrets and CA bundles Deployment. |
+| secretsExporter.extraVolumeMounts | list | `[]` | Mounts for the Deployment's exporter container, followed by global `extraVolumeMounts`. |
 | secretsExporter.secretTypes | list | see `values.yaml` | Which type of Secrets should be watched. Each entry takes either `key` (a single Secret data key — the matching regex `^<key>$` is built for you) or `keyPatterns` (a list of regexes, full control). Optional `format` is `pem` (default), `pkcs12`, `der`, or `jks` (Java KeyStore); `pkcs12` and `jks` blocks accept the same passphrase options: `passphrase`, `passphraseKey` (read passphrase from a sibling key in the same Secret), `passphraseFile`, `passphraseSecretRef` (read from a separate Secret, optionally in another namespace), `tryEmptyPassphrase`. Prefer a Secret reference. A non-empty literal `passphrase` switches the Deployment config to a Secret and remains in Helm release history. |
 | secretsExporter.configMapKeys | list | see `values.yaml` | If the exporter should watch for certificates in ConfigMaps, just specify the keys it needs to watch. E.g.: `configMapKeys: ["tls.crt"]` |
 | secretsExporter.includeNamespaces | list | `[]` | Restrict the list of namespaces the TLS Secrets exporter should scan for certificates to watch (all namespaces if empty). Each entry is a shell-glob pattern (`*`, `?`, `[abc]`) or a literal name — e.g. `team-*` matches `team-alpha` and `team-beta`. |
@@ -574,8 +593,8 @@ prometheusPodMonitor:
 | hostPathsExporter.podAnnotations | object | `{}` | Annotations added to Pods of hostPath exporters (default for all hostPathsExporter.daemonSets) |
 | hostPathsExporter.podSecurityContext | object | see `values.yaml` | PodSecurityContext for Pods of hostPath exporters (default for all hostPathsExporter.daemonSets) |
 | hostPathsExporter.securityContext | object | see `values.yaml` | SecurityContext for containers of hostPath exporters (default for all hostPathsExporter.daemonSets) |
-| hostPathsExporter.extraVolumes | list | `[]` | Additional volumes added to Pods of hostPath exporters (default for all hostPathsExporter.daemonSets ; combined with global `extraVolumes`) |
-| hostPathsExporter.extraVolumeMounts | list | `[]` | Additional volume mounts added to Pod containers of hostPath exporters (default for all hostPathsExporter.daemonSets ; combined with global `extraVolumeMounts`) |
+| hostPathsExporter.extraVolumes | list | `[]` | Default volumes for DaemonSets. Each DaemonSet can replace this list. Global `extraVolumes` are always appended. |
+| hostPathsExporter.extraVolumeMounts | list | `[]` | Default mounts for DaemonSet exporter containers. Each DaemonSet can replace this list. Global `extraVolumeMounts` are always appended. |
 | hostPathsExporter.hostPathVolumeType | string | `"Directory"` | Type for HostPath volumes used with watched paths. Can be set to `""` or null to use Kubernetes defaults. May be required with RKE if Pods don't start. |
 | hostPathsExporter.watchDirectories | list | `[]` | [SEE README] List of directory paths of the host to scan for PEM encoded certificate files to be watched and exported as metrics. Each entry is a literal directory (scanned one level deep, default) or a shell-glob pattern with `**` for recursion — e.g. `/var/lib/kubelet/pods/**/*.crt` walks every Pod's volume subtree. The static prefix before any `*`/`?`/`[`/`**` is what gets mounted from the host, so a recursive pattern still binds the smallest containing directory rather than the whole filesystem. |
 | hostPathsExporter.watchSpecificExtensionDirectories | list | `[]` | List of `{directory: /etc/ssl/certs, extension: crt}` entries to scan one level deep. Specify the extension without a leading dot. |
@@ -650,8 +669,8 @@ prometheusPodMonitor:
 | podExtraLabels | object | `{}` | Additional labels added to all Pods |
 | podAnnotations | object | `{}` | Annotations added to all Pods |
 | priorityClassName | string | `""` | PriorityClassName set for all Pods by default (can be overridden with `secretsExporter` and `hostPathsExporter` specific values) |
-| extraVolumes | list | `[]` | Additional volumes added to all Pods (see also the `secretsExporter` and `hostPathsExporter` variants) |
-| extraVolumeMounts | list | `[]` | Additional volume mounts added to all Pod containers (see also the `secretsExporter` and `hostPathsExporter` variants) |
+| extraVolumes | list | `[]` | Additional volumes for every exporter Pod. Each volume needs a unique name within the Pod after templating. |
+| extraVolumeMounts | list | `[]` | Additional mounts for every exporter container. Each destination must be unique within its container. The RBAC proxy has separate mounts. |
 | psp.create | bool | `false` | Should Pod Security Policy objects be created |
 | rbac.create | bool | `true` | Should RBAC objects be created |
 | rbac.secretsExporter.serviceAccountName | string | `nil` | ServiceAccount name for the Secrets and caBundle Deployment. With `rbac.create=false` this defaults to `default`. Use distinct names when the chart creates both ServiceAccounts. |

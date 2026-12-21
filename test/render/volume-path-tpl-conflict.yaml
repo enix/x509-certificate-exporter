@@ -1,0 +1,12 @@
+hostPathsExporter:
+  watchFiles: [/etc/node.pem]
+  extraVolumes:
+    - name: logs
+      emptyDir: {}
+  daemonSets:
+    nodes:
+      extraVolumeMounts:
+        - name: logs
+          mountPath: /logs/{{ .Release.Name }}
+        - name: logs
+          mountPath: /logs/release-name

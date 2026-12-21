@@ -1,5 +1,12 @@
-{{- with .Values.hostPathsExporter.daemonSets }}
-{{- range $dsName, $dsDef := . }}
+{{- range $dsName, $dsDef := .Values.hostPathsExporter.daemonSets }}
+---
+{{- include "x509-certificate-exporter.daemonSet" (dict "root" $ "ds" $dsDef "name" $dsName) | include "x509-certificate-exporter.checkedWorkload" }}
+{{- end }}
+
+{{- define "x509-certificate-exporter.daemonSet" }}
+{{- $dsName := .name }}
+{{- $dsDef := .ds }}
+{{- $ := .root }}
 {{- $paths := include "x509-certificate-exporter.watchPaths" (dict "defaults" $.Values.hostPathsExporter "ds" $dsDef "name" $dsName) | fromJson }}
 {{- range $key := list "extraVolumes" "extraVolumeMounts" }}
   {{- $local := index $dsDef $key }}
@@ -10,7 +17,6 @@
 {{- $extraVolumes := concat (dig "extraVolumes" $.Values.hostPathsExporter.extraVolumes $dsDef | default list) ($.Values.extraVolumes | default list) }}
 {{- $extraVolumeMounts := concat (dig "extraVolumeMounts" $.Values.hostPathsExporter.extraVolumeMounts $dsDef | default list) ($.Values.extraVolumeMounts | default list) }}
 {{- $component := dict "app.kubernetes.io/component" (printf "host-%s" $dsName) }}
----
 apiVersion: apps/v1
 kind: DaemonSet
 metadata:
@@ -214,5 +220,4 @@ spec:
       {{- range $extraVolumes }}
       - {{ tpl (. | toYaml) $ | indent 8 | trim }}
       {{- end }}
-{{- end }}
 {{- end }}

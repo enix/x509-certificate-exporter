@@ -1,0 +1,1 @@
+hostPathsExporter.daemonSets.nodes.extraVolumes must be a list

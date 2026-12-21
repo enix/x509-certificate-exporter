@@ -1,6 +1,6 @@
-{{- $extraVolumes := concat .Values.secretsExporter.extraVolumes .Values.extraVolumes }}
-{{- $extraVolumeMounts := concat .Values.secretsExporter.extraVolumeMounts .Values.extraVolumeMounts }}
 {{- if or .Values.secretsExporter.enabled .Values.cabundlesExporter.enabled }}
+{{- $extraVolumes := concat (.Values.secretsExporter.extraVolumes | default list) (.Values.extraVolumes | default list) }}
+{{- $extraVolumeMounts := concat (.Values.secretsExporter.extraVolumeMounts | default list) (.Values.extraVolumeMounts | default list) }}
 {{- $component := dict "app.kubernetes.io/component" "secrets" }}
 apiVersion: apps/v1
 kind: Deployment

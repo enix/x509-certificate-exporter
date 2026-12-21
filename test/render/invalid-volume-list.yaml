@@ -1,0 +1,5 @@
+hostPathsExporter:
+  daemonSets:
+    nodes:
+      watchFiles: [/etc/node.pem]
+      extraVolumes: {}

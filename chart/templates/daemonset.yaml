@@ -1,8 +1,14 @@
 {{- with .Values.hostPathsExporter.daemonSets }}
 {{- range $dsName, $dsDef := . }}
 {{- $paths := include "x509-certificate-exporter.watchPaths" (dict "defaults" $.Values.hostPathsExporter "ds" $dsDef "name" $dsName) | fromJson }}
-{{- $extraVolumes := concat (dig "extraVolumes" $.Values.hostPathsExporter.extraVolumes $dsDef) $.Values.extraVolumes }}
-{{- $extraVolumeMounts := concat (dig "extraVolumeMounts" $.Values.hostPathsExporter.extraVolumeMounts $dsDef) $.Values.extraVolumeMounts }}
+{{- range $key := list "extraVolumes" "extraVolumeMounts" }}
+  {{- $local := index $dsDef $key }}
+  {{- if not (or (kindIs "invalid" $local) (kindIs "slice" $local)) }}
+    {{- fail (printf "hostPathsExporter.daemonSets.%s.%s must be a list" $dsName $key) }}
+  {{- end }}
+{{- end }}
+{{- $extraVolumes := concat (dig "extraVolumes" $.Values.hostPathsExporter.extraVolumes $dsDef | default list) ($.Values.extraVolumes | default list) }}
+{{- $extraVolumeMounts := concat (dig "extraVolumeMounts" $.Values.hostPathsExporter.extraVolumeMounts $dsDef | default list) ($.Values.extraVolumeMounts | default list) }}
 {{- $component := dict "app.kubernetes.io/component" (printf "host-%s" $dsName) }}
 ---
 apiVersion: apps/v1

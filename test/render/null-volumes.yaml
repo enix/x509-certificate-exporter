@@ -1,0 +1,22 @@
+# Helm removes keys set to null when coalescing values.
+extraVolumes: null
+extraVolumeMounts: null
+secretsExporter:
+  extraVolumes: null
+  extraVolumeMounts: null
+hostPathsExporter:
+  extraVolumes: null
+  extraVolumeMounts: null
+  watchFiles: [/etc/node.pem]
+  daemonSets:
+    inherited: {}
+    explicit:
+      extraVolumes: null
+      extraVolumeMounts: null
+    local:
+      extraVolumes:
+        - name: scratch
+          emptyDir: {}
+      extraVolumeMounts:
+        - name: scratch
+          mountPath: /scratch

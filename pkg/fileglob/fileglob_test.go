@@ -203,6 +203,12 @@ func TestPatternMatch(t *testing.T) {
 		{"/etc/ssl/certs/**", "/etc/ssl/certsold/x.pem", false},
 		{"/etc/ssl/certs/*.pem", "/etc/ssl/certs.pem", false},
 		{"/**/*.pem", "/etc/x.pem", true},
+		{"/*.pem", "/x.pem", true},
+		{"/*.pem", "x.pem", false},
+		{"/**/*.pem", "etc/x.pem", false},
+		{"/**", "/", true},
+		{"/**", "", false},
+		{"**/archive/**", "/etc/archive/x.pem", true},
 		// Same boundary for a pattern with no glob at all, and for a
 		// relative one.
 		{"/a/b", "/ab", false},
@@ -384,7 +390,7 @@ func TestWalkExcludedStaticDirectories(t *testing.T) {
 		"pki/archive/sub/old.pem": {},
 		"pki/active/new.pem":      {},
 	}}
-	for _, exclude := range []string{"/pki/archive", "/pki/arch*"} {
+	for _, exclude := range []string{"/pki/archive", "/pki/arch*", "**/archive/**"} {
 		entries, errs := collect(Walk(t.Context(), Options{
 			Includes: compileMany(t, "/pki/**/*.pem", "/pki/archive/*.pem", "/pki/archive/sub/old.pem", "/pki/archive/missing/*.pem"),
 			Excludes: compileMany(t, exclude), FS: fsys,
@@ -392,6 +398,17 @@ func TestWalkExcludedStaticDirectories(t *testing.T) {
 		if len(errs) != 0 || len(entries) != 1 || entries[0].Path != "/pki/active/new.pem" {
 			t.Errorf("exclude %q: entries=%v errors=%v", exclude, entries, errs)
 		}
+	}
+}
+
+func TestWalkAbsoluteExcludesOnRelativePaths(t *testing.T) {
+	entries, errs := collect(Walk(t.Context(), Options{
+		Includes: compileMany(t, "**/*.pem", "sub/*.pem"),
+		Excludes: compileMany(t, "/*.pem", "/**/leaf.pem", "/s*"),
+		FS:       &fakeFS{tree: fstest.MapFS{"leaf.pem": {}, "sub/leaf.pem": {}}},
+	}))
+	if len(errs) != 0 || len(entries) != 2 || entries[0].Path != "leaf.pem" || entries[1].Path != "sub/leaf.pem" {
+		t.Fatalf("want both relative paths, got %+v and errors %v", entries, errs)
 	}
 }
 

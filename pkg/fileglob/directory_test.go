@@ -54,6 +54,70 @@ func TestDirectoryAliases(t *testing.T) {
 	}
 }
 
+func TestUnmappedLinkTargets(t *testing.T) {
+	root := filepath.ToSlash(t.TempDir())
+	for _, dir := range []string{"versions/v2", "versions/store", "store"} {
+		if err := os.MkdirAll(root+"/"+dir, 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// Lexically cancelling current/.. would pick a different, readable file.
+	for _, dir := range []string{"versions/store", "store"} {
+		if err := os.WriteFile(root+"/"+dir+"/leaf.pem", []byte(dir), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Symlink("leaf.pem", root+"/"+dir+"/alias.pem"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for link, target := range map[string]string{
+		"current":       "versions/v2",
+		"picked":        "current/../store",
+		"relative.link": "current/../store/leaf.pem",
+		"absolute.link": root + "/current/../store/leaf.pem",
+	} {
+		if err := os.Symlink(target, root+"/"+link); err != nil {
+			t.Fatal(err)
+		}
+	}
+	entries, errs := collect(Walk(t.Context(), Options{
+		Includes:       compileMany(t, root+"/*.link", root+"/pick*/*.pem"),
+		FollowSymlinks: true, FollowSymlinkDirs: true,
+	}))
+	if len(errs) != 0 || len(entries) != 4 {
+		t.Fatalf("want four paths, got %+v and errors %v", entries, errs)
+	}
+	for _, entry := range entries {
+		info, err := os.Stat(entry.Path)
+		if err != nil || !os.SameFile(info, entry.Target) {
+			t.Errorf("%s: wrong file identity for %s, error %v", entry.Path, entry.LinkTo, err)
+		}
+		data, err := os.ReadFile(entry.LinkTo)
+		if err != nil || string(data) != "versions/store" {
+			t.Errorf("%s: read %q from %s, error %v", entry.Path, data, entry.LinkTo, err)
+		}
+	}
+}
+
+func TestUnmappedBrokenLinkTargets(t *testing.T) {
+	for _, target := range []string{"leaf.pem/", "leaf.pem/.", "missing/../leaf.pem", "leaf.pem/../leaf.pem"} {
+		root := filepath.ToSlash(t.TempDir())
+		if err := os.WriteFile(root+"/leaf.pem", nil, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		link := root + "/broken"
+		if err := os.Symlink(target, link); err != nil {
+			t.Fatal(err)
+		}
+		entries, errs := collect(Walk(t.Context(), Options{
+			Includes: compileMany(t, link), FollowSymlinks: true,
+		}))
+		if len(entries) != 0 || len(errs) != 1 || errs[0].Path != link || errs[0].Reason != "broken_symlink" {
+			t.Errorf("target %q: want broken_symlink, got %+v and errors %v", target, entries, errs)
+		}
+	}
+}
+
 type cycleFS struct {
 	*fakeFS
 	reads int

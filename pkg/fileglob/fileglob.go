@@ -333,6 +333,10 @@ func matchAll(segs []segment, parts []string) bool {
 // Match compares a concrete path with the compiled pattern, using the
 // same lexical cleaning as Walk's path.Join.
 func (p Pattern) Match(target string) bool {
+	// Keep the root anchor even when "/" is the entire static prefix.
+	if p.prefix == "/" && !path.IsAbs(target) {
+		return false
+	}
 	if target != "" {
 		target = path.Clean(target)
 	}
@@ -646,7 +650,8 @@ func (w *walker) descend(ctx context.Context, dir walkNode, ancestors []walkNode
 		}
 		local := full
 		if dir.local != dir.watched {
-			local = path.Join(dir.local, e.Name())
+			// A directory link can contain an unresolved "link/.." pair.
+			local = strings.TrimSuffix(dir.local, "/") + "/" + e.Name()
 		}
 		info, err := w.fsys.Lstat(local)
 		if err != nil {

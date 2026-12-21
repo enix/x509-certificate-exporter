@@ -148,10 +148,18 @@ func (m Mounts) linkTarget(link, target string) string {
 
 func (w *walker) resolveTarget(link, target string) (string, fs.FileInfo, error) {
 	if len(w.opts.PathMappings) == 0 {
+		// Let Stat and Open resolve ".." after any intermediate links.
+		// A trailing slash or "/." must still require a directory.
+		name := filepath.ToSlash(target)
 		if !filepath.IsAbs(target) {
-			target = filepath.Join(filepath.Dir(link), target)
+			dir, _ := path.Split(link)
+			name = dir + name
 		}
-		name := filepath.ToSlash(filepath.Clean(target))
+		if w.opts.FS != nil {
+			// Virtual filesystems expect canonical names, including for
+			// directory cycle detection when there are no inode identities.
+			name = path.Clean(name)
+		}
 		info, err := w.fsys.Stat(name)
 		return name, info, err
 	}

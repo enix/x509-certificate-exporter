@@ -268,28 +268,17 @@ the kubectl image in `values.yaml`, update both keys. Set
 The pre-upgrade Job uses the same `imagePullSecrets` as the exporter
 Pods when pulling from a private mirror.
 
-### PSA-restricted hardening on by default
+### Pod security defaults
 
-Every component (`secretsExporter`, `hostPathsExporter`, `migration`,
-`rbacProxy`) now ships with the extra fields the Pod Security Admission
-`restricted` profile requires:
+The chart sets `seccompProfile.type: RuntimeDefault` on Pods and
+`allowPrivilegeEscalation: false` on containers. The Secrets Deployment
+runs as a non-root user by default.
 
-- `podSecurityContext.seccompProfile.type: RuntimeDefault`
-- `securityContext.allowPrivilegeEscalation: false`
-
-The chart was already running as `runAsNonRoot: true` with `drop: [ALL]`
-capabilities and `readOnlyRootFilesystem: true`; the two new fields
-close the remaining PSA gap. No action required for stock deployments
-— modern container runtimes (containerd, CRI-O, Docker) ship a
-permissive default seccomp profile that a plain Go HTTP server
-runs under unchanged. If you have an unusual cluster that
-forbids `seccompProfile: RuntimeDefault`, override per-component:
-
-```yaml
-secretsExporter:
-  podSecurityContext:
-    seccompProfile: null
-```
+The node DaemonSets run as UID 0 to read node certificates. Their
+`hostPath` volumes require a namespace that permits them. Both the
+Baseline and Restricted Pod Security Standards forbid these volumes.
+Review the [distribution-specific permissions](./examples/README.md#permissions)
+before enabling `hostPathsExporter`.
 
 ### `web.enableStats` — new optional endpoint
 

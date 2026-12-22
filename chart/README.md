@@ -117,11 +117,10 @@ secretsExporter:
 
 ## 📚 Examples & starting points
 
-A curated set of ready-to-adapt `values.yaml` files lives in
-[`docs/examples/`][examples] — generic baselines (a fully tuned
-secretsExporter, a rich hostPathsExporter with role-specific
-DaemonSets) plus distribution-specific examples for kubeadm, Talos,
-RKE2, k3s, k0s and OpenShift.
+[Choose a values file][examples] for kubeadm, VKS (TKGS), K3s, RKE2,
+k0s, Talos or OpenShift. The guide covers node permissions and how to
+verify the certificates collected on each node. It also includes examples
+for Secrets, ConfigMaps and custom node pools.
 
 [examples]: https://github.com/enix/x509-certificate-exporter/blob/main/docs/examples/README.md
 
@@ -148,12 +147,6 @@ covers the territory:
 [hardening]: https://github.com/enix/x509-certificate-exporter/blob/main/docs/hardening.md
 
 ## 🧩 Configuration concepts
-
-Every knob is documented in the [Values](#values) section below; this
-prose just sketches *what each block lets you do*. Ready-to-adapt
-`values.yaml` for the common shapes — including kubeadm, Talos, RKE2,
-k3s, k0s, OpenShift, and a fully tuned `hostPathsExporter` with
-role-split DaemonSets — lives in [`docs/examples/`][examples].
 
 ### Labels and annotations
 
@@ -334,13 +327,11 @@ e.g. `x509_cert_not_after{..., secret_label_environment="prod"}`.
 
 ### Metrics for node certificates (hostPath)
 
-Cluster PKI (kubelet, etcd, kube-apiserver, kubeconfigs, …) is the
-most common preventable outage source. `hostPathsExporter` deploys
-DaemonSets with hostPath mounts so each node publishes metrics for its
-own PKI. Defaults under `hostPathsExporter.*` cascade into every
-`hostPathsExporter.daemonSets` entry, which can override individually
-— spawn one DaemonSet per node role (control plane, ingress, …) with
-its own `nodeSelector`, `tolerations` and watch list.
+Each `hostPathsExporter.daemonSets` entry runs an exporter on the
+selected nodes. Use `hostPathsExporter` for shared defaults and set
+`nodeSelector`, `tolerations` and watch lists per DaemonSet.
+The Pods run as UID 0 and use read-only host directories. Check the
+[node access requirements][examples] before deploying.
 
 **Upgrading DaemonSet overrides.** Use YAML booleans for `skipSymlinks`
 and `debugMode` and an unquoted integer from 0 to 2147483647 for
@@ -415,8 +406,6 @@ If a reference points outside it, the exporter reports `read_failed` and
 sets `x509_source_up` to 0 for that source. Embed the PEM in the kubeconfig
 or place it under a mounted kubeconfig directory. For symlinks, use a
 relative target that stays within the same mount.
-
-Distribution-specific starter values live in [`docs/examples/`][examples].
 
 ### Extra volumes and mounts
 

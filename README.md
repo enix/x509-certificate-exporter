@@ -83,6 +83,7 @@ cluster it observes, but equally happy as a standalone binary.
 | Where to go | What you'll find |
 | --- | --- |
 | 🚀 [**Install on Kubernetes**](./chart) | Helm chart values, secretTypes / PKCS#12 wiring, hostPath PKI DaemonSets |
+| 📚 [**Kubernetes examples**](./docs/examples/README.md) | Distribution-specific Helm values, node permissions and verification |
 | 📊 [**Metrics**](./docs/metrics.md) | Per-cert / per-source / health series, label schema, PromQL examples |
 | 🛡️ [**Hardening**](./docs/hardening.md) | Supply-chain verification, SBOM queries, immutable-digest pinning |
 | ❓ [**FAQ**](./docs/faq.md) | Memory sizing, cardinality control, HA, non-Kubernetes use |

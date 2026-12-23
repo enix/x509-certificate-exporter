@@ -1220,6 +1220,12 @@ func (s *Source) refConfigMap(cm *corev1.ConfigMap, key, format string) cert.Sou
 	}
 }
 
+// Sinks that support metadata updates can refresh exposed labels while
+// retaining the last successful parse. Keep cert.Sink backwards compatible.
+type attributeUpdater interface {
+	UpdateAttributes(cert.SourceRef)
+}
+
 // reconcile replaces the complete set of matching keys for one object on
 // every LIST and WATCH update. Parsing and Secret lookups happen outside
 // the lock. Serialize publication with namespace eviction so the tracking
@@ -1252,6 +1258,9 @@ func (s *Source) reconcileWithReferences(sink cert.Sink, id objectID, bundles []
 			// no valid cached result. Never retain a removed sibling key.
 			if old, found := prev.stores[key]; found && old == digest {
 				next[key] = prev.keys[key]
+				if updater, ok := sink.(attributeUpdater); ok && len(s.opts.ExposedSecretLabels) > 0 {
+					updater.UpdateAttributes(b.Source)
+				}
 				continue
 			}
 			delete(stores, key)

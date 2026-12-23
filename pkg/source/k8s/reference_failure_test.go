@@ -10,6 +10,7 @@ import (
 	"testing/synctest"
 	"time"
 
+	"github.com/prometheus/client_golang/prometheus"
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -56,10 +57,13 @@ func testPassphraseGETRecovery(t *testing.T, event string, data []byte) {
 		ObjectMeta: metav1.ObjectMeta{Namespace: "ns", Name: "vault", ResourceVersion: "1"},
 		Data:       map[string][]byte{"value": []byte("fixture")},
 	}
+	store.Labels = map[string]string{"team": "original"}
 	client := fake.NewSimpleClientset(store, vault)
-	reg := registry.New(registry.Config{EnableStats: true, Pkcs12InUse: true}, nopLogger())
+	labels := []string{"team"}
+	reg := registry.New(registry.Config{EnableStats: true, Pkcs12InUse: true, ExposedSecretLabels: labels}, nopLogger())
 	src := New(Options{
 		Name: "test", Client: client, Recorder: reg,
+		ExposedSecretLabels:   labels,
 		DisablePeriodicResync: event != "scheduled LIST",
 		SecretRules: []SecretTypeRule{{
 			KeyRe: regexp.MustCompile(`\.p12$`), Parser: pkcs12.New(),
@@ -106,6 +110,10 @@ func testPassphraseGETRecovery(t *testing.T, event string, data []byte) {
 			}
 		default:
 			store.Annotations = map[string]string{"version": "2"}
+			store.Labels["team"] = "updated"
+			if event == "persistent failure" {
+				delete(store.Labels, "team")
+			}
 			delete(store.Data, "sibling.p12")
 			if event == "changed key" {
 				store.Data["keystore.p12"] = []byte("replacement")
@@ -122,6 +130,7 @@ func testPassphraseGETRecovery(t *testing.T, event string, data []byte) {
 		}
 	} else {
 		check(1, 1)
+		checkRetainedLabel(t, reg, store.Labels["team"])
 	}
 	if event == "deleted owner" || event == "changed key" {
 		if err := secrets.Delete(ctx, store.Name, metav1.DeleteOptions{}); err != nil {
@@ -152,6 +161,7 @@ func testPassphraseGETRecovery(t *testing.T, event string, data []byte) {
 		}
 	case "persistent failure":
 		check(1, 2)
+		checkRetainedLabel(t, reg, "")
 		if gets != 1 || lists != 0 {
 			t.Fatal("expected only one additional GET during a sustained outage")
 		}
@@ -161,6 +171,30 @@ func testPassphraseGETRecovery(t *testing.T, event string, data []byte) {
 			t.Fatalf("got %d GETs, %d LISTs, want a single targeted retry", gets, lists)
 		}
 	}
+}
+
+func checkRetainedLabel(t *testing.T, reg *registry.Registry, want string) {
+	t.Helper()
+	g := prometheus.NewPedanticRegistry()
+	g.MustRegister(reg)
+	families, err := g.Gather()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, family := range families {
+		if family.GetName() != "x509_cert_not_after" {
+			continue
+		}
+		for _, label := range family.Metric[0].Label {
+			if label.GetName() == "secret_label_team" {
+				if got := label.GetValue(); got != want {
+					t.Errorf("retained certificate has team %q, want %q", got, want)
+				}
+				return
+			}
+		}
+	}
+	t.Fatal("missing certificate or exposed team label")
 }
 
 // A shared GET should retry only the owner that missed this version.

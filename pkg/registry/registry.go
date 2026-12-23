@@ -291,6 +291,18 @@ func (r *Registry) Upsert(b cert.Bundle) {
 	r.recordBundleErrors(b)
 }
 
+// UpdateAttributes replaces the labels on a retained bundle without
+// republishing its items or counting previous parse errors again.
+func (r *Registry) UpdateAttributes(ref cert.SourceRef) {
+	key := keyFor(ref)
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if b, ok := r.bundles[key]; ok {
+		b.Source.Attributes = maps.Clone(ref.Attributes)
+		r.bundles[key] = b
+	}
+}
+
 // Delete removes the Bundle keyed by ref. No-op if absent.
 func (r *Registry) Delete(ref cert.SourceRef) {
 	key := keyFor(ref)

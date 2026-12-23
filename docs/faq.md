@@ -106,9 +106,10 @@ still trigger re-lists. With the timer off and the WATCH uninterrupted,
 a rotation outside that WATCH can remain invisible indefinitely.
 
 If a GET fails temporarily, the exporter keeps the last successful
-result for each unchanged keystore. New or changed keys without a
-successful fallback report `read_failed`. Removed keys disappear and
-other keys can still rotate. The exporter batches failed lookups for
+result for each unchanged keystore and updates its exposed Secret labels.
+New or changed keys without a successful fallback report `read_failed`.
+Removed keys disappear and other keys can still rotate.
+The exporter batches failed lookups for
 one delayed retry through the existing WATCH worker, even with
 `refreshInterval: 0s`. A failed name-scoped LIST also gets one retry.
 If the retry fails, recovery waits for the next relevant event or full

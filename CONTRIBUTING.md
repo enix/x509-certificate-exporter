@@ -516,37 +516,27 @@ build per run) and CI catches everything before merge.
 
 ### Dependency updates (Renovate)
 
-Dependencies are kept current by Renovate, **self-hosted on GitHub
-Actions** rather than via the Mend hosted app. The
-[Renovate workflow](./.github/workflows/renovate.yaml) runs every Monday
-morning + on every push that modifies `renovate.json5`, and opens PRs
-authored by the bot identity of the GitHub App that backs it. You'll
-see them tagged with the `dependencies` label.
+The [Renovate workflow](./.github/workflows/renovate.yaml) runs daily at
+08:00 UTC and on pushes to `main` that change the workflow or
+[`renovate.json5`](./renovate.json5). Routine updates are scheduled for
+Mondays (Europe/Paris). Vulnerability alerts can run any day. To process
+routine updates outside that window, select `ignoreSchedule` when running
+the workflow manually.
 
-There is intentionally **no `schedule:` field at the top of
-`renovate.json5`** — the workflow's cron is the single source of timing
-truth. A repo-config schedule would silently neuter manual
-`workflow_dispatch` runs outside the configured window.
-
-To debug `renovate.json5` locally — verify a manager catches what you
-expect, inspect groupings, see `skipReason`s — without polluting GitHub
-with experimental PRs:
+To preview or apply updates locally without opening PRs, run one of
+these tasks.
 
 ```sh
-task renovate:plan      # list planned bumps, do not modify files
-task renovate:patch     # apply the same bumps to the working tree
+task renovate:plan      # list planned updates
+task renovate:patch     # run a fresh plan and apply eligible updates
 ```
 
-`renovate:plan` runs the Renovate CLI in `--platform=local` mode and
-logs every detected update. It does NOT modify files. `renovate:patch`
-runs the same dry-run, then pipes the JSON debug output to
-`scripts/renovate-patch.py` which applies each dep's first update by
-substituting the exact `replaceString` Renovate would have edited —
-formatting and comments preserved byte-for-byte. Anything ambiguous
-gets skipped (with a diagnostic on stderr) so Renovate can pick it up
-cleanly on its next run. To force a real run between weekly cron
-triggers, use the `workflow_dispatch` button on the
-Actions tab.
+Both tasks run Renovate in local mode. After a successful run,
+`renovate:patch` takes the first proposed update for each dependency.
+It matches versions and digests against the original file and preserves
+the surrounding text. Ambiguous edits and version changes missing a
+replacement digest for a pinned dependency are skipped with a diagnostic.
+Review the diff before committing.
 
 ## Working on the Helm chart
 

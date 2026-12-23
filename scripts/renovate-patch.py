@@ -3,9 +3,9 @@
 
 Reads Renovate's structured JSON debug logs from stdin, finds the
 `packageFiles with updates` event, and applies each dep's first update
-by performing a targeted substitution on the exact `replaceString`
-Renovate would have edited. Formatting, comments, and indentation are
-preserved byte-for-byte outside the substitution range.
+by locating its version and digest in the original `replaceString`.
+All matches use the original file, so an edit cannot create or hide a
+match for another manager. Unchanged bytes are preserved verbatim.
 
 Best-effort by design — when anything is ambiguous (replaceString
 missing, not unique, not present in the file, currentValue not unique
@@ -21,7 +21,8 @@ Diagnostics on stderr:
 Exit code is 0 unless the JSON event was missing entirely.
 
 Usage:
-    docker run ... renovate/renovate ... | python3 scripts/renovate-patch.py
+    task renovate:patch
+    python3 scripts/renovate-patch.py < successful-renovate-run.log
 """
 
 from __future__ import annotations
@@ -30,6 +31,9 @@ import json
 import sys
 from pathlib import Path
 from typing import Any
+
+# Original byte offsets (end exclusive) and replacement bytes.
+Edit = tuple[int, int, bytes]
 
 
 def main() -> int:
@@ -40,21 +44,36 @@ def main() -> int:
         )
         return 1
 
-    applied = 0
-    skipped = 0
-    for _manager, files in (event.get("config") or {}).items():
+    by_file: dict[Path, list] = {}
+    for files in (event.get("config") or {}).values():
         for f in files or []:
             path = Path(f.get("packageFile", ""))
             for dep in f.get("deps") or []:
-                ok, msg = _apply_first_update(path, dep)
-                if ok:
-                    sys.stdout.write(f"updated  {path}: {msg}\n")
-                    applied += 1
-                elif msg is not None:
-                    sys.stderr.write(
-                        f"skipped  {path}: {dep.get('depName', '?')}: {msg}\n"
-                    )
-                    skipped += 1
+                if dep.get("updates"):
+                    by_file.setdefault(path, []).append(dep)
+
+    applied = skipped = 0
+    for path, deps in by_file.items():
+        content = path.read_bytes() if path.is_file() else None
+        plans = [_plan_first_update(content, dep) for dep in deps]
+        conflicts = _conflicts(plans)
+        edits = []
+        summaries = []
+        for i, (changes, msg) in enumerate(plans):
+            name = deps[i].get("depName", "?")
+            if i in conflicts:
+                msg = "overlapping updates, ambiguous"
+            elif changes:
+                edits.extend(changes)
+                summaries.append(f"updated  {path}: {name} {msg}\n")
+                continue
+            if msg:
+                sys.stderr.write(f"skipped  {path}: {name}: {msg}\n")
+                skipped += 1
+        if edits and content is not None:
+            path.write_bytes(_replace(content, edits))
+            sys.stdout.writelines(summaries)
+            applied += len(summaries)
 
     sys.stderr.write(f"renovate-patch: {applied} applied, {skipped} skipped\n")
     return 0
@@ -71,78 +90,94 @@ def _read_event(stream) -> dict[str, Any] | None:
         except json.JSONDecodeError:
             continue
         if obj.get("msg") == "packageFiles with updates":
-            # Keep only the first plan, but let Renovate finish writing.
-            # Closing the pipe early makes renovate:patch fail under pipefail.
+            # Keep the first plan and drain any piped input to avoid SIGPIPE.
             for _ in stream:
                 pass
             return obj
     return None
 
 
-def _apply_first_update(path: Path, dep: dict[str, Any]) -> tuple[bool, str | None]:
-    """Apply the first update for `dep` to `path`.
+def _conflicts(plans) -> set[int]:
+    """Reject the entire update if either of its tokens overlaps another."""
+    spans = sorted((a, b, i) for i, (edits, _) in enumerate(plans) for a, b, _ in edits)
+    conflicts = set()
+    end = owner = -1
+    for start, stop, i in spans:
+        if start < end:
+            conflicts.update((owner, i))
+        if stop > end:
+            end, owner = stop, i
+    return conflicts
 
-    Returns (True, summary) on success, (False, reason) on skip,
-    (False, None) when there is nothing to do (no updates, silently ignored).
-    """
-    updates = dep.get("updates") or []
-    if not updates:
-        return False, None
-    update = updates[0]
+
+def _replace(content: bytes, edits: list[Edit]) -> bytes:
+    result = bytearray(content)
+    for start, end, value in sorted(edits, reverse=True):
+        result[start:end] = value
+    return bytes(result)
+
+
+def _plan_first_update(
+    content: bytes | None, dep: dict[str, Any]
+) -> tuple[list[Edit], str | None]:
+    """Return original file edits and their summary, or a skip reason."""
+    update = dep["updates"][0]
 
     # Skip rollbacks — Renovate sometimes proposes them, but they're
     # never what we want to apply blindly.
     if update.get("updateType") == "rollback":
-        return False, "first update is a rollback; bailing"
+        return [], "first update is a rollback; bailing"
 
     old = dep.get("replaceString")
     if not old:
-        return False, "no replaceString — manager not supported by patch"
+        return [], "no replaceString — manager not supported by patch"
 
     cur_value = dep.get("currentValue") or ""
     new_value = update.get("newValue") or cur_value
     cur_digest = dep.get("currentDigest") or ""
     new_digest = update.get("newDigest") or ""
 
-    # `pinDigest` on a previously-unpinned dep adds a digest where there
-    # was none. The new replaceString needs to be reconstructed from
-    # `autoReplaceStringTemplate` (Handlebars), which we can't evaluate
-    # safely without a real templating engine. Skip — Renovate will pick
-    # this up on its next run.
+    # Only Renovate can evaluate the template to insert a first pin.
     if not cur_digest and new_digest:
-        return False, "pinDigest on unpinned dep — needs template eval, leaving to Renovate"
+        return [], "pinDigest on unpinned dep — needs template eval, leaving to Renovate"
+    if cur_digest and cur_value != new_value and not new_digest:
+        return [], "version update on pinned dependency has no newDigest"
 
-    new = old
-    # Replace digest first (longer + more specific). currentDigest cannot
-    # appear inside currentValue (sha256:<64hex> vs a tag like vN.M.P).
-    if cur_digest and new_digest and cur_digest != new_digest:
-        if old.count(cur_digest) != 1:
-            return False, "currentDigest not unique in replaceString"
-        new = new.replace(cur_digest, new_digest)
-    if cur_value and new_value and cur_value != new_value:
-        # Count against the post-digest-substitution string: the digest
-        # might overlap nothing, but checking on `new` is the safe form.
-        if new.count(cur_value) != 1:
-            return False, f"currentValue {cur_value!r} not unique in replaceString"
-        new = new.replace(cur_value, new_value)
+    raw = old.encode()
+    edits = []
+    change_tag = bool(cur_value) and cur_value != new_value
+    context = raw
+    if cur_digest and new_digest and (change_tag or cur_digest != new_digest):
+        # Reserve even an unchanged pin so another update cannot change
+        # it independently of the tag it was confirmed for.
+        digest = cur_digest.encode()
+        pos = raw.find(digest)
+        if pos < 0 or pos != raw.rfind(digest):
+            return [], "currentDigest not unique in replaceString"
+        edits.append((pos, pos + len(digest), new_digest.encode()))
+        # A short tag can also occur inside a digest. Mask it in place
+        # with non-UTF-8 bytes to preserve all original byte offsets.
+        context = raw.replace(digest, b"\xff" * len(digest))
+    if change_tag:
+        value = cur_value.encode()
+        pos = context.find(value)
+        if pos < 0 or pos != context.rfind(value):
+            return [], f"currentValue {cur_value!r} not unique in replaceString"
+        edits.append((pos, pos + len(value), new_value.encode()))
 
-    if new == old:
-        return False, None  # nothing to do, e.g. update arrived without a delta
+    if not edits:
+        return [], None
+    if content is None:
+        return [], "file does not exist"
+    start = content.find(raw)
+    if start < 0:
+        return [], "replaceString not found in file (already edited?)"
+    if start != content.rfind(raw):
+        return [], "replaceString not unique in file, ambiguous"
 
-    if not path.is_file():
-        return False, f"file does not exist: {path}"
-
-    # Text mode would normalise CRLF and mixed line endings on every edit.
-    content = path.read_bytes()
-    old_bytes = old.encode("utf-8")
-    occurrences = content.count(old_bytes)
-    if occurrences == 0:
-        return False, "replaceString not found in file (already edited?)"
-    if occurrences > 1:
-        return False, f"replaceString appears {occurrences}× in file, ambiguous"
-
-    path.write_bytes(content.replace(old_bytes, new.encode("utf-8"), 1))
-    return True, f"{dep.get('depName', '?')} {_snippet(old)} -> {_snippet(new)}"
+    new = _replace(raw, edits).decode()
+    absolute = [(start + a, start + b, value) for a, b, value in edits]
+    return absolute, f"{_snippet(old)} -> {_snippet(new)}"
 
 
 def _snippet(s: str, limit: int = 80) -> str:

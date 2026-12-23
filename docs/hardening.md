@@ -54,8 +54,9 @@ A successful `cosign verify` proves three things at once:
 3. The Fulcio CA chain was anchored in the Sigstore TUF root at the
    time of signing.
 
-The SBOM payload lists every Go module (and its version) that landed
-in the image. To check for a specific package:
+The SBOM is attached to the multi-platform index. It lists packages
+Syft identified in the `linux/amd64` image. Other architectures can
+have different dependencies. This command looks up a specific package.
 
 ```sh
 cosign verify-attestation ghcr.io/enix/x509-certificate-exporter:4.0.0 \
@@ -218,9 +219,9 @@ verifies the digest. Two consequences:
      --certificate-oidc-issuer https://token.actions.githubusercontent.com
    ```
 
-The `release.yaml` workflow itself does this internally when it
-attaches SBOMs — see the `Generate + attest image SBOMs` step for
-the canonical pattern.
+The [release script](../scripts/attest-image-sboms.py) scans and attests
+the digest GoReleaser recorded at push time. Moving a tag such as
+`latest` afterwards cannot redirect the attestation to a different index.
 
 ## Automating verification
 

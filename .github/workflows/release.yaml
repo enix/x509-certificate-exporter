@@ -206,49 +206,13 @@ jobs:
         with:
           subject-checksums: dist/checksums.txt
 
-      # CycloneDX SBOMs on the multi-arch manifests, as cosign
-      # attestations. Iterates over the images GoReleaser pushed
-      # (read from dist/artifacts.json — its source of truth).
-      #
-      # dockers_v2 emits one "Docker Image" artifact per (registry, tag),
-      # where each tag is the multi-arch index manifest pushed by a single
-      # `docker buildx build --push --platform=...` invocation. There's no
-      # separate "Docker Manifest" artifact type anymore — those existed
-      # only for the legacy `dockers + docker_manifests` two-step flow.
-      #
-      # Dedup by digest before attesting: on stable releases, the same
-      # multi-arch index is pushed under multiple tags (e.g. `:VERSION`
-      # and `:latest`), which resolve to the SAME digest. Without
-      # dedup we'd run syft + cosign attest twice on the same content,
-      # doubling the work and the exposure to registry flakes.
-      #
-      # GODEBUG=http2client=0 forces HTTP/1.1 in the Go HTTP client used
-      # by cosign / go-containerregistry. Mitigates Docker Hub's flaky
-      # HTTP/2 stream resets ("INTERNAL_ERROR; received from peer") that
-      # have hit this step intermittently on the attestation upload.
+      # Use the index digests recorded at push time, even if a tag has moved.
       - name: Generate + attest image SBOMs
         env:
           COSIGN_YES: "true"
+          # Avoid intermittent HTTP/2 stream resets during Docker Hub uploads.
           GODEBUG: http2client=0
-        run: |
-          set -euo pipefail
-          # Resolve every pushed (registry, tag) to its digest, then
-          # dedup — the digest is the immutable identity, so attesting
-          # once per digest is enough. `${ref%:*}` strips the trailing
-          # `:tag` (shortest-match suffix removal).
-          while read -r ref; do
-            digest=$(docker buildx imagetools inspect "$ref" \
-                        --format '{{ .Manifest.Digest }}')
-            echo "${ref%:*}@${digest}"
-          done < <(jq -r '.[] | select(.type == "Docker Image") | .name' dist/artifacts.json) \
-            | sort -u \
-            | while read -r ref_by_digest; do
-                echo "::group::SBOM for $ref_by_digest"
-                syft "$ref_by_digest" -o cyclonedx-json=/tmp/sbom.json
-                cosign attest --predicate /tmp/sbom.json --type cyclonedx "$ref_by_digest"
-                rm -f /tmp/sbom.json
-                echo "::endgroup::"
-              done
+        run: python3 scripts/attest-image-sboms.py
 
   # ─── 2. Helm chart: package, push as OCI, cosign-sign, update classic ───
   # Single job by design: the `release` Environment requires a maintainer's

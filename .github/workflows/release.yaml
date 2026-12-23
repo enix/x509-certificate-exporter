@@ -24,15 +24,14 @@ name: Release
 #                    classic index update on charts.enix.io so the
 #                    `helm repo add` install path keeps working.
 #
-# Container image SBOMs (CycloneDX via syft, attached as cosign
-# attestations) are generated in a post-loop inside the goreleaser job,
-# after GoReleaser has pushed the manifests.
+# GoReleaser signs each multi-platform index. Syft and Cosign generate
+# and attest a separate CycloneDX SBOM for each platform manifest.
 #
 # Verification by consumers (commands shown for the upstream repo;
 # substitute the source-uri / certificate-identity / owner for forks):
 #   - Binary:   gh attestation verify <archive> --owner enix
 #   - Image:    cosign verify <ref> --certificate-identity-regexp '...' --certificate-oidc-issuer https://token.actions.githubusercontent.com
-#   - SBOM:     cosign verify-attestation <ref> --type cyclonedx --certificate-identity-regexp ...
+#   - SBOM:     cosign verify-attestation <repo>@<platform-digest> --type cyclonedx --certificate-identity-regexp ...
 #   - Chart:    cosign verify <chart-oci-ref> --certificate-identity-regexp '...' --certificate-oidc-issuer https://token.actions.githubusercontent.com
 #
 # Manual setup required:
@@ -206,8 +205,7 @@ jobs:
         with:
           subject-checksums: dist/checksums.txt
 
-      # Use the index digests recorded at push time, even if a tag has moved.
-      - name: Generate + attest image SBOMs
+      - name: Generate and attest SBOMs by platform
         env:
           COSIGN_YES: "true"
           # Avoid intermittent HTTP/2 stream resets during Docker Hub uploads.

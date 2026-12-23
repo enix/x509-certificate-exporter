@@ -596,7 +596,8 @@ func buildKubeSource(s config.Source, ready func(bool), reg *registry.Registry, 
 	if err != nil {
 		return nil, err
 	}
-	logger.Info("kubeconfig loaded", "apiserver_host", cfg.Host)
+	// The API server URL can include credentials or a private path.
+	logger.Info("kubeconfig loaded", "source_name", s.Name)
 	if s.RateLimit != nil {
 		cfg.QPS = float32(s.RateLimit.QPS)
 		cfg.Burst = s.RateLimit.Burst

@@ -1,13 +1,47 @@
 package main
 
 import (
+	"bytes"
 	"errors"
 	"log/slog"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/enix/x509-certificate-exporter/v4/internal/config"
+	xlog "github.com/enix/x509-certificate-exporter/v4/internal/log"
+	"github.com/enix/x509-certificate-exporter/v4/pkg/registry"
 )
+
+func TestKubeSourceLogsSourceNameWithoutServerURL(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "kubeconfig")
+	const data = `apiVersion: v1
+kind: Config
+current-context: selected
+contexts: [{name: selected, context: {cluster: remote}}]
+clusters: [{name: remote, cluster: {server: "https://fixture-user:fixture-password@remote.invalid:6443/fixture-path"}}]
+`
+	if err := os.WriteFile(path, []byte(data), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for _, format := range []xlog.Format{xlog.FormatText, xlog.FormatJSON} {
+		var buf bytes.Buffer
+		logger := xlog.New(&buf, slog.LevelDebug, format)
+		source := config.Source{Name: "test-source", Kubeconfig: path}
+		if _, err := buildKubeSource(source, nil, registry.New(registry.Config{}, logger), logger); err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(buf.String(), source.Name) {
+			t.Error("missing source name in kubeconfig log")
+		}
+		for _, field := range []string{"fixture-user", "fixture-password", "fixture-path"} {
+			if strings.Contains(buf.String(), field) {
+				t.Errorf("server URL field %q appeared in logs", field)
+			}
+		}
+	}
+}
 
 func TestKubeClientConfigPrecedence(t *testing.T) {
 	write := func(dir, name, data string) string {

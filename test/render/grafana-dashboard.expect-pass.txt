@@ -4,7 +4,13 @@ lHnsYlPGk
 label_values(x509_exporter_build_info, cluster)
 # Count and rank scrape targets, scoped by the same filters as the inventory.
 count(group by (cluster, job, instance) (x509_exporter_build_info{cluster=~\\\"$cluster\\\",job=~\\\"$job\\\",instance=~\\\"$instance\\\"})) or vector(0)
-sum(max by (cluster, job, instance) (x509_source_errors_total{cluster=~\\\"$cluster\\\",job=~\\\"$job\\\",instance=~\\\"$instance\\\"}) \u003e bool 0) or vector(0)
+# Count each affected target once even when both error counters increase.
+count(group by (cluster, job, instance) ((x509_source_errors_total{cluster=~\\\"$cluster\\\",job=~\\\"$job\\\",instance=~\\\"$instance\\\"} \u003e 0) or (x509_kube_transport_errors_total{cluster=~\\\"$cluster\\\",job=~\\\"$job\\\",instance=~\\\"$instance\\\"} \u003e 0))) or vector(0)
+# Show current source health and Kubernetes transport failures independently.
+sum(min by (cluster, job, instance, source_kind, source_name) (x509_source_up{cluster=~\\\"$cluster\\\",job=~\\\"$job\\\",instance=~\\\"$instance\\\"}) == bool 0)
+sort(bottomk(100, min by (cluster, job, instance, source_kind, source_name) (x509_source_up{cluster=~\\\"$cluster\\\",job=~\\\"$job\\\",instance=~\\\"$instance\\\"})))
+topk(20, x509_kube_transport_errors_total{cluster=~\\\"$cluster\\\",job=~\\\"$job\\\",instance=~\\\"$instance\\\"} \u003e 0)
+^(Value|reason|source_name|resource|cluster|job|instance)$
 topk(10, sum by (cluster, job, instance) (rate(x509_source_errors_total{cluster=~\\\"$cluster\\\",job=~\\\"$job\\\",instance=~\\\"$instance\\\"}[6h])))
 topk(10, sum by (cluster, job, instance) (x509_source_errors_total{cluster=~\\\"$cluster\\\",job=~\\\"$job\\\",instance=~\\\"$instance\\\"}))
 ^(cluster|job|instance|Value)$

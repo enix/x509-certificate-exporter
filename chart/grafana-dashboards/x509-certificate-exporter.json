@@ -55,7 +55,7 @@
       }
     ]
   },
-  "description": "Certificate expirations, issuers, validity periods, revocation lists and exporter diagnostics. Window, List and Rows apply only to the expiration table. Each observed copy counts separately.",
+  "description": "Certificate expirations, issuers, validity periods, revocation lists, source health and exporter diagnostics. Window, List and Rows apply only to the expiration table. Each observed copy counts separately.",
   "editable": true,
   "fiscalYearStartMonth": 0,
   "gnetId": 13922,
@@ -96,9 +96,9 @@
         "x": 0,
         "y": 0,
         "w": 3,
-        "h": 4
+        "h": 2
       },
-      "description": "Reporting targets identified by cluster (when present), job and instance. Each target counts once across all its sources.",
+      "description": "Reporting targets identified by cluster (when present), job and instance. Sources down counts unavailable sources on those targets, including startup and reconnects. See Source health for details.",
       "id": 17,
       "options": {
         "colorMode": "value",
@@ -114,7 +114,9 @@
           "values": false
         },
         "showPercentChange": false,
-        "text": {},
+        "text": {
+          "valueSize": 24
+        },
         "textMode": "value",
         "wideLayout": true
       },
@@ -134,6 +136,84 @@
         }
       ],
       "title": "Targets",
+      "type": "stat"
+    },
+    {
+      "datasource": {
+        "uid": "${DS_PROMETHEUS}",
+        "type": "prometheus"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "thresholds"
+          },
+          "mappings": [],
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "text",
+                "value": null
+              },
+              {
+                "color": "green",
+                "value": 0
+              },
+              {
+                "color": "dark-red",
+                "value": 1
+              }
+            ]
+          },
+          "unit": "none",
+          "decimals": 0
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 2,
+        "w": 3,
+        "h": 2
+      },
+      "id": 124,
+      "options": {
+        "colorMode": "value",
+        "graphMode": "none",
+        "justifyMode": "auto",
+        "orientation": "auto",
+        "percentChangeColorMode": "standard",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "showPercentChange": false,
+        "text": {
+          "valueSize": 24
+        },
+        "textMode": "value",
+        "wideLayout": true
+      },
+      "pluginVersion": "11.1.0",
+      "targets": [
+        {
+          "datasource": {
+            "uid": "${DS_PROMETHEUS}",
+            "type": "prometheus"
+          },
+          "editorMode": "code",
+          "expr": "sum(min by (cluster, job, instance, source_kind, source_name) (x509_source_up{cluster=~\"$cluster\",job=~\"$job\",instance=~\"$instance\"}) == bool 0)",
+          "refId": "A",
+          "instant": true,
+          "range": false,
+          "format": "time_series"
+        }
+      ],
+      "title": "Sources down",
       "type": "stat"
     },
     {
@@ -548,7 +628,7 @@
         "w": 3,
         "h": 4
       },
-      "description": "Observations matching Window and List before the row limit. The six counters on the left cover all selected targets.",
+      "description": "Observations matching Window and List before the row limit. The seven counters on the left cover all selected targets.",
       "id": 109,
       "options": {
         "colorMode": "value",
@@ -2231,7 +2311,7 @@
       "collapsed": false,
       "panels": [],
       "id": 123,
-      "title": "Revocation lists and source errors",
+      "title": "Revocation lists and source health",
       "gridPos": {
         "x": 0,
         "y": 30,
@@ -2561,6 +2641,360 @@
           {
             "matcher": {
               "id": "byName",
+              "options": "Status"
+            },
+            "properties": [
+              {
+                "id": "custom.cellOptions",
+                "value": {
+                  "type": "color-text"
+                }
+              },
+              {
+                "id": "custom.width",
+                "value": 80
+              },
+              {
+                "id": "custom.align",
+                "value": "center"
+              },
+              {
+                "id": "mappings",
+                "value": [
+                  {
+                    "type": "value",
+                    "options": {
+                      "0": {
+                        "text": "Down",
+                        "color": "red",
+                        "index": 0
+                      },
+                      "1": {
+                        "text": "Up",
+                        "color": "green",
+                        "index": 1
+                      }
+                    }
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Source"
+            },
+            "properties": [
+              {
+                "id": "custom.cellOptions",
+                "value": {
+                  "type": "auto",
+                  "wrapText": true
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Instance"
+            },
+            "properties": [
+              {
+                "id": "custom.cellOptions",
+                "value": {
+                  "type": "auto",
+                  "wrapText": true
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 38,
+        "w": 24,
+        "h": 7
+      },
+      "id": 125,
+      "options": {
+        "cellHeight": "sm",
+        "footer": {
+          "countRows": false,
+          "fields": "",
+          "reducer": [
+            "sum"
+          ],
+          "show": false
+        },
+        "showHeader": true
+      },
+      "pluginVersion": "11.1.0",
+      "targets": [
+        {
+          "datasource": {
+            "uid": "${DS_PROMETHEUS}",
+            "type": "prometheus"
+          },
+          "editorMode": "code",
+          "expr": "sort(bottomk(100, min by (cluster, job, instance, source_kind, source_name) (x509_source_up{cluster=~\"$cluster\",job=~\"$job\",instance=~\"$instance\"})))",
+          "refId": "A",
+          "instant": true,
+          "range": false,
+          "format": "table"
+        }
+      ],
+      "title": "Source health · down first",
+      "transformations": [
+        {
+          "id": "filterFieldsByName",
+          "options": {
+            "include": {
+              "pattern": "^(Value|source_name|source_kind|cluster|job|instance)$"
+            }
+          }
+        },
+        {
+          "id": "organize",
+          "options": {
+            "excludeByName": {},
+            "indexByName": {
+              "Value": 0,
+              "source_name": 1,
+              "source_kind": 2,
+              "cluster": 3,
+              "job": 4,
+              "instance": 5
+            },
+            "renameByName": {
+              "Value": "Status",
+              "source_name": "Source",
+              "source_kind": "Kind",
+              "cluster": "Cluster",
+              "job": "Job",
+              "instance": "Instance"
+            }
+          }
+        }
+      ],
+      "type": "table",
+      "description": "Up to 100 sources on reporting targets at the end of the range. Down includes initial sync and reconnects. Inventory may be incomplete or stale. Narrow the target filters if there are more than 100 sources."
+    },
+    {
+      "datasource": {
+        "uid": "${DS_PROMETHEUS}",
+        "type": "prometheus"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "thresholds"
+          },
+          "custom": {
+            "cellOptions": {
+              "type": "auto"
+            },
+            "filterable": true,
+            "inspect": true,
+            "minWidth": 95
+          },
+          "mappings": [],
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "text",
+                "value": null
+              }
+            ]
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Failures"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 100
+              },
+              {
+                "id": "custom.align",
+                "value": "center"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Source"
+            },
+            "properties": [
+              {
+                "id": "custom.cellOptions",
+                "value": {
+                  "type": "auto",
+                  "wrapText": true
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Instance"
+            },
+            "properties": [
+              {
+                "id": "custom.cellOptions",
+                "value": {
+                  "type": "auto",
+                  "wrapText": true
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Reason"
+            },
+            "properties": [
+              {
+                "id": "custom.cellOptions",
+                "value": {
+                  "type": "auto",
+                  "wrapText": true
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Resource"
+            },
+            "properties": [
+              {
+                "id": "custom.cellOptions",
+                "value": {
+                  "type": "auto",
+                  "wrapText": true
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 45,
+        "w": 24,
+        "h": 6
+      },
+      "id": 126,
+      "options": {
+        "cellHeight": "sm",
+        "footer": {
+          "countRows": false,
+          "fields": "",
+          "reducer": [
+            "sum"
+          ],
+          "show": false
+        },
+        "showHeader": true
+      },
+      "pluginVersion": "11.1.0",
+      "targets": [
+        {
+          "datasource": {
+            "uid": "${DS_PROMETHEUS}",
+            "type": "prometheus"
+          },
+          "editorMode": "code",
+          "expr": "topk(20, x509_kube_transport_errors_total{cluster=~\"$cluster\",job=~\"$job\",instance=~\"$instance\"} > 0)",
+          "refId": "A",
+          "instant": true,
+          "range": false,
+          "format": "table"
+        }
+      ],
+      "title": "Kubernetes transport failures · since start",
+      "transformations": [
+        {
+          "id": "filterFieldsByName",
+          "options": {
+            "include": {
+              "pattern": "^(Value|reason|source_name|resource|cluster|job|instance)$"
+            }
+          }
+        },
+        {
+          "id": "organize",
+          "options": {
+            "excludeByName": {},
+            "indexByName": {
+              "Value": 0,
+              "reason": 1,
+              "source_name": 2,
+              "resource": 3,
+              "cluster": 4,
+              "job": 5,
+              "instance": 6
+            },
+            "renameByName": {
+              "Value": "Failures",
+              "reason": "Reason",
+              "source_name": "Source",
+              "resource": "Resource",
+              "cluster": "Cluster",
+              "job": "Job",
+              "instance": "Instance"
+            }
+          }
+        }
+      ],
+      "type": "table",
+      "description": "Top 20 nonzero counters by source, resource and reason. Counts include recovered failures since each exporter started. A Kubernetes API error can also appear in source errors."
+    },
+    {
+      "datasource": {
+        "uid": "${DS_PROMETHEUS}",
+        "type": "prometheus"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "thresholds"
+          },
+          "custom": {
+            "cellOptions": {
+              "type": "auto"
+            },
+            "filterable": true,
+            "inspect": true,
+            "minWidth": 95
+          },
+          "mappings": [],
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "text",
+                "value": null
+              }
+            ]
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
               "options": "Errors"
             },
             "properties": [
@@ -2674,7 +3108,7 @@
       },
       "gridPos": {
         "x": 0,
-        "y": 38,
+        "y": 51,
         "w": 24,
         "h": 8
       },
@@ -2751,7 +3185,7 @@
       "title": "Inventory breakdown",
       "gridPos": {
         "x": 0,
-        "y": 46,
+        "y": 59,
         "w": 24,
         "h": 1
       },
@@ -2781,7 +3215,7 @@
           },
           "gridPos": {
             "x": 0,
-            "y": 47,
+            "y": 60,
             "w": 24,
             "h": 8
           },
@@ -2960,7 +3394,7 @@
           },
           "gridPos": {
             "x": 0,
-            "y": 55,
+            "y": 68,
             "w": 14,
             "h": 12
           },
@@ -3105,7 +3539,7 @@
           },
           "gridPos": {
             "x": 14,
-            "y": 55,
+            "y": 68,
             "w": 10,
             "h": 12
           },
@@ -3178,7 +3612,7 @@
       "title": "Exporter history and rankings",
       "gridPos": {
         "x": 0,
-        "y": 47,
+        "y": 60,
         "w": 24,
         "h": 1
       },
@@ -3194,7 +3628,7 @@
           },
           "gridPos": {
             "x": 0,
-            "y": 48,
+            "y": 61,
             "w": 12,
             "h": 8
           },
@@ -3249,14 +3683,14 @@
           "id": 39,
           "type": "timeseries",
           "title": "Exporters with errors",
-          "description": "Reporting targets with at least one source error since the exporter started. Multiple sources or error reasons on the same target count once.",
+          "description": "Targets with at least one source error or Kubernetes transport failure since startup. Each target counts once even if both counters increased. See Source health for current status.",
           "datasource": {
             "type": "prometheus",
             "uid": "${DS_PROMETHEUS}"
           },
           "gridPos": {
             "x": 12,
-            "y": 48,
+            "y": 61,
             "w": 12,
             "h": 8
           },
@@ -3298,7 +3732,7 @@
                 "uid": "${DS_PROMETHEUS}"
               },
               "editorMode": "code",
-              "expr": "sum(max by (cluster, job, instance) (x509_source_errors_total{cluster=~\"$cluster\",job=~\"$job\",instance=~\"$instance\"}) > bool 0) or vector(0)",
+              "expr": "count(group by (cluster, job, instance) ((x509_source_errors_total{cluster=~\"$cluster\",job=~\"$job\",instance=~\"$instance\"} > 0) or (x509_kube_transport_errors_total{cluster=~\"$cluster\",job=~\"$job\",instance=~\"$instance\"} > 0))) or vector(0)",
               "legendFormat": "exporters with errors",
               "instant": false,
               "range": true,
@@ -3310,15 +3744,15 @@
         {
           "id": 41,
           "type": "timeseries",
-          "title": "Error rate · 15 minutes",
-          "description": "Errors per second across selected targets, averaged over 15 minutes.",
+          "title": "Source error rate · 15 minutes",
+          "description": "Source errors per second across selected targets, averaged over 15 minutes.",
           "datasource": {
             "type": "prometheus",
             "uid": "${DS_PROMETHEUS}"
           },
           "gridPos": {
             "x": 0,
-            "y": 56,
+            "y": 69,
             "w": 12,
             "h": 8
           },
@@ -3372,15 +3806,15 @@
         {
           "id": 40,
           "type": "timeseries",
-          "title": "Cumulative errors",
-          "description": "Sum of current counters. It can decrease when an exporter restarts or stops reporting.",
+          "title": "Cumulative source errors",
+          "description": "Sum of current source error counters. It can decrease when an exporter restarts or stops reporting.",
           "datasource": {
             "type": "prometheus",
             "uid": "${DS_PROMETHEUS}"
           },
           "gridPos": {
             "x": 12,
-            "y": 56,
+            "y": 69,
             "w": 8,
             "h": 8
           },
@@ -3458,7 +3892,7 @@
           },
           "gridPos": {
             "x": 20,
-            "y": 56,
+            "y": 69,
             "w": 4,
             "h": 8
           },
@@ -3497,7 +3931,7 @@
               "format": "time_series"
             }
           ],
-          "title": "Errors since start",
+          "title": "Source errors since start",
           "type": "stat"
         },
         {
@@ -3551,7 +3985,7 @@
             "h": 12,
             "w": 12,
             "x": 0,
-            "y": 64
+            "y": 77
           },
           "description": "Average errors per second over the last six hours. Rates are calculated for each counter before summing by target.",
           "id": 43,
@@ -3573,7 +4007,7 @@
               "expr": "topk(10, sum by (cluster, job, instance) (rate(x509_source_errors_total{cluster=~\"$cluster\",job=~\"$job\",instance=~\"$instance\"}[6h])))"
             }
           ],
-          "title": "Top Exporters by Error Rate (6h)",
+          "title": "Top exporters by source error rate · 6 hours",
           "transformations": [
             {
               "id": "filterFieldsByName",
@@ -3655,7 +4089,7 @@
             "h": 12,
             "w": 12,
             "x": 12,
-            "y": 64
+            "y": 77
           },
           "description": "Source errors since the exporter started, summed across all sources and error reasons on each target.",
           "id": 44,
@@ -3677,7 +4111,7 @@
               "expr": "topk(10, sum by (cluster, job, instance) (x509_source_errors_total{cluster=~\"$cluster\",job=~\"$job\",instance=~\"$instance\"}))"
             }
           ],
-          "title": "Top Exporters by Cumulative Errors",
+          "title": "Top exporters by cumulative source errors",
           "transformations": [
             {
               "id": "filterFieldsByName",
@@ -4002,6 +4436,6 @@
   "timezone": "",
   "title": "Certificates Expiration (X509 Certificate Exporter)",
   "uid": "lHnsYlPGk",
-  "version": 85,
+  "version": 86,
   "weekStart": ""
 }

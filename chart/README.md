@@ -499,6 +499,18 @@ documented inline in `values.yaml`.
 > `hostPathsExporter` DaemonSets along role boundaries rather than
 > disabling them.
 
+### Grafana source health
+
+**Sources down** counts sources reporting `x509_source_up == 0` on the
+selected targets, including startup and reconnects. **Source health**
+lists up to 100 sources, with unavailable sources first. Narrow the
+target filters to inspect more sources.
+
+**Exporters with errors** counts each target once if it has reported a
+source error or a Kubernetes transport failure since startup. The
+dashboard shows these counters separately because a failed Kubernetes
+request can increment both.
+
 ### Securing the `/metrics` endpoint
 
 v4 supports `prometheus/exporter-toolkit` natively — set

@@ -1,0 +1,1 @@
+webConfiguration.basic_auth_users cannot be combined with rbacProxy.enabled

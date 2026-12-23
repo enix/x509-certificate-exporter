@@ -781,10 +781,10 @@ web:
   # -- Show certificate and CRL counts, source health, errors and informer statistics on the HTML page at `/`.
   enableStats: true
 
-# -- HTTP server configuration for enabling TLS and authentication (password, mTLS) ; see [documentation at Exporter Toolkit](https://github.com/prometheus/exporter-toolkit/blob/master/docs/web-configuration.md)
+# -- [Exporter-toolkit web configuration](https://github.com/prometheus/exporter-toolkit/blob/master/docs/web-configuration.md). With the RBAC proxy, use HTTP settings only. The chart rejects TLS and Basic authentication on the proxy upstream.
 webConfiguration: ""
 
-# -- Load the HTTP server configuration from an existing Secret instead of `webConfiguration`. Key must be `webconfig.yaml`.
+# -- Load `webconfig.yaml` from this Secret instead of `webConfiguration`. With the RBAC proxy, the file must serve HTTP without Basic authentication. Helm cannot check its contents.
 webConfigurationExistingSecret: ""
 
 service:

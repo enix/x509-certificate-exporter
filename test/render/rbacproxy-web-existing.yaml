@@ -1,0 +1,6 @@
+rbacProxy:
+  enabled: true
+webConfigurationExistingSecret: custom-web
+# The external file takes precedence.
+webConfiguration: |
+  tls_server_config: {cert_file: /unused.crt, key_file: /unused.key}

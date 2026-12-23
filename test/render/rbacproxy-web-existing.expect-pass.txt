@@ -1,0 +1,3 @@
+secretName: "custom-web"
+webConfigFile: "/mnt/webconfig.yaml"
+- --upstream=http://127.0.0.1:9091

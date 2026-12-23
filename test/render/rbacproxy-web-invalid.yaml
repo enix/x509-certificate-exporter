@@ -1,0 +1,4 @@
+rbacProxy:
+  enabled: true
+webConfiguration: |
+  basic_auth_users: [

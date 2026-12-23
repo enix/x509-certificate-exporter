@@ -163,6 +163,9 @@ func TestRbacproxy(t *testing.T) {
 		if resp.StatusCode != 200 {
 			t.Fatalf("status: got %d, want 200", resp.StatusCode)
 		}
+		if got := resp.Header.Get("X-Frame-Options"); got != "deny" {
+			t.Errorf("exporter header through proxy: got %q, want deny", got)
+		}
 	})
 
 	t.Run("NoToken", func(t *testing.T) {

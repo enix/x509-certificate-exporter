@@ -53,9 +53,37 @@
   {{- end -}}
 {{- end -}}
 
-{{- /* The Deployment and a DaemonSet named secrets can target the same ConfigMap. */ -}}
 {{- $daemonSets := .Values.hostPathsExporter.daemonSets | default dict -}}
 {{- $deployment := or $source.enabled $ca.enabled -}}
+
+{{- /* The proxy forwards plain HTTP to the exporter. Only the inline
+      file is available at render time. Never print its contents in errors. */ -}}
+{{- if and (or $deployment $daemonSets) .Values.rbacProxy.enabled .Values.webConfiguration (not .Values.webConfigurationExistingSecret) -}}
+  {{- $web := fromYaml .Values.webConfiguration -}}
+  {{- if hasKey $web "Error" -}}
+    {{- fail "rbacProxy.enabled requires webConfiguration to be a valid YAML mapping" -}}
+  {{- end -}}
+  {{- range $section := list "tls_server_config" "basic_auth_users" -}}
+    {{- $value := index $web $section -}}
+    {{- if not (or (kindIs "invalid" $value) (kindIs "map" $value)) -}}
+      {{- fail (printf "webConfiguration.%s must be a mapping" $section) -}}
+    {{- end -}}
+  {{- end -}}
+  {{- /* Match exporter-toolkit TLSConfig.IsEnabled. Version or cipher
+        preferences alone do not enable the TLS listener. */ -}}
+  {{- $tls := $web.tls_server_config | default dict -}}
+  {{- range $field := list "cert" "cert_file" "key" "key_file" "client_ca" "client_ca_file" "client_auth_type" -}}
+    {{- $value := index $tls $field -}}
+    {{- if and (not (kindIs "invalid" $value)) (ne (toString $value) "") -}}
+      {{- fail "webConfiguration.tls_server_config cannot be combined with rbacProxy.enabled. Configure TLS on the proxy or disable the proxy" -}}
+    {{- end -}}
+  {{- end -}}
+  {{- if $web.basic_auth_users -}}
+    {{- fail "webConfiguration.basic_auth_users cannot be combined with rbacProxy.enabled. Remove Basic authentication or disable the proxy" -}}
+  {{- end -}}
+{{- end -}}
+
+{{- /* The Deployment and a DaemonSet named secrets can target the same ConfigMap. */ -}}
 {{- if and (hasKey $daemonSets "secrets") $deployment (eq (include "x509-certificate-exporter.deploymentConfigKind" .) "ConfigMap") -}}
   {{- fail "hostPathsExporter.daemonSets.secrets conflicts with the Deployment ConfigMap. Choose a different DaemonSet name" -}}
 {{- end -}}

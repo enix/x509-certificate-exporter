@@ -513,15 +513,18 @@ request can increment both.
 
 ### Securing the `/metrics` endpoint
 
-v4 supports `prometheus/exporter-toolkit` natively — set
-`webConfiguration` to a [web-config][web-config] body (TLS cert/key,
-BasicAuth users) and the chart wires a Secret + volume mount +
-`--web.config.file`. Use `webConfigurationExistingSecret` to point at
-an existing Secret instead.
+For TLS, mTLS or Basic authentication directly on the exporter, leave
+`rbacProxy.enabled` off and supply an [exporter-toolkit web configuration][web-config]
+in `webConfiguration`. The chart mounts it from a Secret and sets
+`server.webConfigFile`. An existing Secret named by
+`webConfigurationExistingSecret` takes precedence.
 
-The legacy `kube-rbac-proxy` sidecar (`rbacProxy.enabled`) is still
-available for clusters authenticating scrapes via TokenReview, but
-exporter-toolkit is the recommended path on new installs.
+For Kubernetes TokenReview, set `rbacProxy.enabled=true`. The proxy
+terminates TLS and forwards plain HTTP to the exporter on loopback.
+Helm rejects inline settings that enable TLS or require Basic
+authentication on this upstream. HTTP headers and rate limits still work.
+Helm cannot check an external Secret's `webconfig.yaml`. Keep that file
+HTTP-only and free of Basic authentication, even if the probes are green.
 
 With `rbacProxy.enabled=true`, both monitors use HTTPS. The chart sets
 `tlsConfig.serverName` to the Service DNS name and uses the generated
@@ -669,8 +672,8 @@ prometheusPodMonitor:
 | probeListenPort | int | `0` | TCP port for a separate plain-HTTP server exposing only `/healthz` and `/readyz`, used as the kubelet probe target. `0` disables it; the chart auto-enables `8080` when the main `/metrics` port is auth-gated (`webConfiguration` set or `rbacProxy.enabled`), so kubelet probes can succeed without a TLS / mTLS / Bearer credential. Set explicitly to override the auto-default. This port, `podListenPort` and the proxy upstream port (when enabled) must be distinct. |
 | hostNetwork | bool | `false` | Use the node network for hostPath DaemonSets only. The Secrets and caBundle Deployment keeps its Pod network. Avoid scheduling multiple host-networked exporters on the same node with the same ports. |
 | web.enableStats | bool | `true` | Show certificate and CRL counts, source health, errors and informer statistics on the HTML page at `/`. |
-| webConfiguration | string | `""` | HTTP server configuration for enabling TLS and authentication (password, mTLS) ; see [documentation at Exporter Toolkit](https://github.com/prometheus/exporter-toolkit/blob/master/docs/web-configuration.md) |
-| webConfigurationExistingSecret | string | `""` | Load the HTTP server configuration from an existing Secret instead of `webConfiguration`. Key must be `webconfig.yaml`. |
+| webConfiguration | string | `""` | [Exporter-toolkit web configuration](https://github.com/prometheus/exporter-toolkit/blob/master/docs/web-configuration.md). With the RBAC proxy, use HTTP settings only. The chart rejects TLS and Basic authentication on the proxy upstream. |
+| webConfigurationExistingSecret | string | `""` | Load `webconfig.yaml` from this Secret instead of `webConfiguration`. With the RBAC proxy, the file must serve HTTP without Basic authentication. Helm cannot check its contents. |
 | service.create | bool | `true` | Should a Service be installed, targeting all Deployment and DaemonSet instances (required for ServiceMonitor) |
 | service.headless | bool | `true` | Should the Service be headless (`clusterIP: None`). |
 | service.port | int | `9793` | TCP port to expose the Service on |

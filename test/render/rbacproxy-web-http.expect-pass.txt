@@ -1,0 +1,3 @@
+webConfigFile: "/mnt/webconfig.yaml"
+webconfig.yaml:
+- --upstream=http://127.0.0.1:9091

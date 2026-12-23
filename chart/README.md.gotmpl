@@ -513,15 +513,18 @@ request can increment both.
 
 ### Securing the `/metrics` endpoint
 
-v4 supports `prometheus/exporter-toolkit` natively — set
-`webConfiguration` to a [web-config][web-config] body (TLS cert/key,
-BasicAuth users) and the chart wires a Secret + volume mount +
-`--web.config.file`. Use `webConfigurationExistingSecret` to point at
-an existing Secret instead.
+For TLS, mTLS or Basic authentication directly on the exporter, leave
+`rbacProxy.enabled` off and supply an [exporter-toolkit web configuration][web-config]
+in `webConfiguration`. The chart mounts it from a Secret and sets
+`server.webConfigFile`. An existing Secret named by
+`webConfigurationExistingSecret` takes precedence.
 
-The legacy `kube-rbac-proxy` sidecar (`rbacProxy.enabled`) is still
-available for clusters authenticating scrapes via TokenReview, but
-exporter-toolkit is the recommended path on new installs.
+For Kubernetes TokenReview, set `rbacProxy.enabled=true`. The proxy
+terminates TLS and forwards plain HTTP to the exporter on loopback.
+Helm rejects inline settings that enable TLS or require Basic
+authentication on this upstream. HTTP headers and rate limits still work.
+Helm cannot check an external Secret's `webconfig.yaml`. Keep that file
+HTTP-only and free of Basic authentication, even if the probes are green.
 
 With `rbacProxy.enabled=true`, both monitors use HTTPS. The chart sets
 `tlsConfig.serverName` to the Service DNS name and uses the generated

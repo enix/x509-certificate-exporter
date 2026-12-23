@@ -1,0 +1,1 @@
+rbacProxy.enabled requires webConfiguration to be a valid YAML mapping

@@ -19,6 +19,12 @@ prometheusRules:
 rbacProxy:
   enabled: true
 
+# The upstream still supports HTTP response headers behind the proxy.
+webConfiguration: |
+  http_server_config:
+    headers:
+      X-Frame-Options: deny
+
 secretsExporter:
   secretTypes:
     - type: kubernetes.io/tls

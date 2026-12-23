@@ -1,0 +1,12 @@
+rbacProxy:
+  enabled: true
+webConfiguration: |
+  http_server_config:
+    headers:
+      X-Content-Type-Options: nosniff
+  rate_limit:
+    interval: 1s
+    burst: 10
+  tls_server_config:
+    min_version: TLS12
+  basic_auth_users: {}

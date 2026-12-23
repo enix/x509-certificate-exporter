@@ -115,17 +115,22 @@ def image_refs(path: Path) -> dict[str, str]:
 
 
 def main() -> None:
-    for ref, platform in image_refs(Path("dist/artifacts.json")).items():
-        print(f"::group::SBOM for {platform} {ref}", flush=True)
-        try:
-            with tempfile.TemporaryDirectory() as work:
-                sbom = Path(work) / "sbom.json"
-                subprocess.run(["syft", "scan", f"registry:{ref}", "--platform", platform,
-                                "-o", f"cyclonedx-json={sbom}"], check=True)
-                subprocess.run(["cosign", "attest", "--predicate", sbom,
-                                "--type", "cyclonedx", ref], check=True)
-        finally:
-            print("::endgroup::", flush=True)
+    refs = image_refs(Path("dist/artifacts.json"))
+    with tempfile.TemporaryDirectory() as work:
+        # A failed scan must leave no attestations behind. Registry uploads
+        # are independent and an upload failure can still leave a partial set.
+        pending = []
+        for i, (ref, platform) in enumerate(refs.items()):
+            print(f"Scanning {platform} {ref}", flush=True)
+            sbom = Path(work) / f"sbom-{i}.json"
+            subprocess.run(["syft", "scan", f"registry:{ref}", "--platform", platform,
+                            "-o", f"cyclonedx-json={sbom}"], check=True)
+            pending.append((ref, sbom))
+
+        for ref, sbom in pending:
+            print(f"Attesting {ref}", flush=True)
+            subprocess.run(["cosign", "attest", "--predicate", sbom,
+                            "--type", "cyclonedx", ref], check=True)
 
 
 if __name__ == "__main__":

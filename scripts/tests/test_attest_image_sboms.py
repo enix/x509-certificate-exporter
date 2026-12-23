@@ -49,6 +49,7 @@ case "${0##*/}" in
     syft)
         echo "scan $2 $4" >> calls
         [ "$1 $3 $5" = "scan --platform -o" ]
+        [ "$FAIL" != "$4" ]
         echo "$2" > "${6#cyclonedx-json=}" ;;
     cosign)
         echo "attest $6" >> calls
@@ -148,10 +149,17 @@ esac
 
     def test_propagates_tool_failures(self):
         self.plan.write_text(json.dumps([image("ghcr.io/org/demo:v1", self.digest)]))
-        for count, tool in enumerate(("docker", "syft", "cosign"), start=1):
+        for tool, count in [("docker", 1), ("syft", 2), ("cosign", 5)]:
             with self.subTest(tool=tool):
                 self.assertNotEqual(self.invoke(tool).returncode, 0)
                 self.assertEqual(len(self.calls.read_text().splitlines()), count)
+
+    def test_last_scan_failure_prevents_all_uploads(self):
+        self.plan.write_text(json.dumps([image("ghcr.io/org/demo:v1", self.digest)]))
+        self.assertNotEqual(self.invoke("linux/riscv64").returncode, 0)
+        calls = self.calls.read_text()
+        self.assertEqual(calls.count("scan "), 3)
+        self.assertNotIn("attest ", calls)
 
 
 if __name__ == "__main__":

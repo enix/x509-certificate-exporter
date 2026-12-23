@@ -4,6 +4,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -485,6 +486,45 @@ func TestApplyCLI(t *testing.T) {
 	}
 	if err := Validate(c); err != nil {
 		t.Fatalf("synthesized config invalid: %v", err)
+	}
+}
+
+func TestWatchDirSourceNames(t *testing.T) {
+	const (
+		dash  = "cli-dir-opt-ca-trust_h216b2240"
+		dot   = "cli-dir-opt-ca-trust_hce196644"
+		slash = "cli-dir-opt-ca-trust_hf042e65d"
+	)
+	for _, tc := range []struct {
+		dirs, paths, names []string
+	}{
+		{
+			[]string{"/opt/ca-trust", "/opt/ca.trust"},
+			[]string{"/opt/ca-trust/*", "/opt/ca.trust/*"},
+			[]string{dash, dot},
+		},
+		{
+			[]string{"/opt/ca.trust/", "/opt/ca/trust", "/other", "/opt/ca-trust", "/opt/ca.trust"},
+			[]string{"/opt/ca.trust/*", "/opt/ca/trust/*", "/other/*", "/opt/ca-trust/*"},
+			[]string{dot, slash, "cli-dir-other", dash},
+		},
+		{
+			[]string{"/opt/ca-trust", "/opt/ca-trust/", "/opt/ca-trust"},
+			[]string{"/opt/ca-trust/*"},
+			[]string{"cli-dir-opt-ca-trust"},
+		},
+	} {
+		cfg := ApplyCLI(Default(), CLIOverrides{WatchDirs: tc.dirs})
+		if err := Validate(cfg); err != nil {
+			t.Fatal(err)
+		}
+		var names []string
+		for _, source := range cfg.Sources {
+			names = append(names, source.Name)
+		}
+		if !slices.Equal(names, tc.names) || !slices.Equal(SourcePaths(cfg), tc.paths) {
+			t.Errorf("dirs %q yielded names %q and paths %q, want %q and %q", tc.dirs, names, SourcePaths(cfg), tc.names, tc.paths)
+		}
 	}
 }
 

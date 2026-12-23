@@ -143,9 +143,12 @@ func TestSourceNameConflictsAfterCLIOverrides(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), "cli-files") {
 		t.Fatalf("want conflicting YAML and CLI names, got %v", err)
 	}
-	_, err = loadConfig(CLI{Config: path, WatchDirs: []string{"/a/b", "/a-b"}})
-	if err == nil || !strings.Contains(err.Error(), "cli-dir-a-b") {
-		t.Fatalf("want conflicting generated directory names, got %v", err)
+	cfg, err := loadConfig(CLI{Config: path, WatchDirs: []string{"/a/b", "/a-b"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(cfg.Sources) != 3 || cfg.Sources[0].Name != "cli-files" || cfg.Sources[1].Name == cfg.Sources[2].Name {
+		t.Fatalf("expected the YAML source and two distinct directory sources, got %+v", cfg.Sources)
 	}
 }
 

@@ -12,6 +12,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"github.com/enix/x509-certificate-exporter/v4/internal/uniquename"
 	"github.com/enix/x509-certificate-exporter/v4/pkg/cert"
 )
 
@@ -240,25 +241,6 @@ type schema struct {
 	idxDiscriminator                                                      int
 }
 
-// Use the original key, independent of its position in the sorted list.
-// A literal key may already occupy a generated name, even at full length.
-func disambiguateLabelName(base, key string, reserved map[string]int) string {
-	sum := sha256.Sum256([]byte(key))
-	digest := hex.EncodeToString(sum[:])
-	for n := 8; n <= len(digest); n++ {
-		name := base + "_h" + digest[:n]
-		if reserved[name] == 0 {
-			return name
-		}
-	}
-	for i := 1; ; i++ {
-		name := base + "_h" + digest + "_" + strconv.Itoa(i)
-		if reserved[name] == 0 {
-			return name
-		}
-	}
-}
-
 // addExposedLabels returns the original keys in the same order as their
 // metric labels. Reserve all natural names before resolving conflicts.
 func (s *schema) addExposedLabels(prefix string, keys []string) []string {
@@ -272,7 +254,7 @@ func (s *schema) addExposedLabels(prefix string, keys []string) []string {
 	for _, key := range keys {
 		name := sanitiseLabel(key)
 		if counts[name] > 1 {
-			name = disambiguateLabelName(name, key, counts)
+			name = uniquename.Disambiguate(name, key, counts)
 			counts[name] = 1
 		}
 		s.names = append(s.names, prefix+name)

@@ -12,14 +12,17 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"os"
 	"path"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
 	"gopkg.in/yaml.v3"
 
+	"github.com/enix/x509-certificate-exporter/v4/internal/uniquename"
 	"github.com/enix/x509-certificate-exporter/v4/pkg/cert"
 	"github.com/enix/x509-certificate-exporter/v4/pkg/fileglob"
 )
@@ -591,14 +594,7 @@ func ApplyCLI(base Config, ov CLIOverrides) Config {
 			Formats: []string{cert.FormatPEM},
 		})
 	}
-	for _, d := range ov.WatchDirs {
-		base.Sources = append(base.Sources, Source{
-			Kind:    KindFile,
-			Name:    "cli-dir-" + sanitize(d),
-			Paths:   []string{strings.TrimRight(d, "/") + "/*"},
-			Formats: []string{cert.FormatPEM},
-		})
-	}
+	base.Sources = appendWatchDirs(base.Sources, ov.WatchDirs)
 	if len(ov.WatchKubeconf) > 0 {
 		base.Sources = append(base.Sources, Source{
 			Kind:  KindKubeconfig,
@@ -619,6 +615,36 @@ func ApplyCLI(base Config, ov CLIOverrides) Config {
 	}
 	mergeDefaults(&base)
 	return base
+}
+
+func appendWatchDirs(sources []Source, dirs []string) []Source {
+	index := make(map[string]int, len(dirs))
+	counts := make(map[string]int, len(dirs))
+	for _, dir := range dirs {
+		dir = strings.TrimRight(dir, "/")
+		if _, seen := index[dir]; seen {
+			continue
+		}
+		index[dir] = len(sources)
+		name := "cli-dir-" + sanitize(dir)
+		counts[name]++
+		sources = append(sources, Source{
+			Kind:    KindFile,
+			Name:    name,
+			Paths:   []string{dir + "/*"},
+			Formats: []string{cert.FormatPEM},
+		})
+	}
+	// Resolve ties deterministically while keeping sources in CLI order.
+	// Validate still rejects conflicts with explicit YAML names.
+	for _, dir := range slices.Sorted(maps.Keys(index)) {
+		s := &sources[index[dir]]
+		if counts[s.Name] > 1 {
+			s.Name = uniquename.Disambiguate(s.Name, dir, counts)
+			counts[s.Name] = 1
+		}
+	}
+	return sources
 }
 
 func sanitize(s string) string {

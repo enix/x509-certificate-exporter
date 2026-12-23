@@ -176,23 +176,18 @@ tasks:
 
   renovate:patch:
     desc: "Apply Renovate's planned bumps to the working tree (best-effort, format-preserving)"
-    # Same Renovate dry-run as renovate:plan, but pipe the JSON debug log
-    # to scripts/renovate-patch.py — which finds the `packageFiles with
-    # updates` event and rewrites each `replaceString` in place. Intent:
-    # leave the working tree in a state Renovate's own delta logic can
-    # pick up cleanly on its next run, so we never get a diff Renovate
-    # would refuse. Any ambiguity is a SKIP with diagnostic on stderr —
-    # better to do nothing than to corrupt formatting Renovate would
-    # then have to fight.
+    # Renovate can log a complete plan and still fail before it exits.
     cmds:
       - |
-        set -o pipefail
+        set -e
+        plan=$(mktemp "${TMPDIR:-/tmp}/x509-renovate.XXXXXXXX")
+        trap 'rm -f -- "$plan"' EXIT
         export GITHUB_COM_TOKEN="$(gh auth token 2>/dev/null || echo '')"
         # See `renovate:plan` for the rationale on Docker Hub auth.
         if [ -n "${DOCKERHUB_TOKEN:-}" ]; then
           export RENOVATE_HOST_RULES='[{"matchHost":"index.docker.io","username":"'"$DOCKERHUB_USERNAME"'","password":"'"$DOCKERHUB_TOKEN"'"}]'
         fi
-        docker run --rm \
+        if ! docker run --rm \
           -v "$(pwd):/usr/src/app" \
           -w /usr/src/app \
           --user "$(id -u):$(id -g)" \
@@ -201,8 +196,11 @@ tasks:
           -e LOG_FORMAT=json \
           -e GITHUB_COM_TOKEN \
           ${RENOVATE_HOST_RULES:+-e RENOVATE_HOST_RULES} \
-          {{.RENOVATE_IMAGE}} 2>&1 \
-          | python3 scripts/renovate-patch.py
+          {{.RENOVATE_IMAGE}} >"$plan" 2>&1; then
+          echo "Renovate failed. No updates applied." >&2
+          exit 1
+        fi
+        python3 scripts/renovate-patch.py <"$plan"
 
   # ─── Tests ───────────────────────────────────────────────────────────────
   test:

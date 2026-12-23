@@ -138,11 +138,10 @@ cluster it observes, but equally happy as a standalone binary.
 
 - **Open, signed, attested supply chain.** Every release is built by a
   single open-source GitHub Actions
-  [pipeline](.github/workflows/release.yaml). Container images, Helm
-  chart, and binaries are signed with **sigstore/cosign** keyless (no
-  maintainer-held private key); binaries carry a **SLSA Level 3** in-toto
-  provenance attestation; images carry a CycloneDX SBOM as a cosign
-  attestation. Verification recipes live in the
+  [pipeline](.github/workflows/release.yaml). It signs image indexes,
+  the Helm chart and binary checksums with **sigstore/cosign** keyless.
+  Binaries carry a **SLSA Level 3** in-toto provenance attestation.
+  Each platform manifest carries a signed CycloneDX SBOM. See the
   [hardening guide](./docs/hardening.md).
 
 - **Defensive by intent.** The project tracks the

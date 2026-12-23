@@ -23,51 +23,62 @@ GitHub Actions. Consumers can verify what they pull before trusting it
 
 ### Container images
 
-Signed keyless via [sigstore/cosign](https://docs.sigstore.dev/cosign/overview/)
-(GitHub OIDC → Fulcio short-lived cert → Rekor transparency log) and
-shipped with a [CycloneDX](https://cyclonedx.org) SBOM attached as a
-cosign attestation. The same commands work against `quay.io/enix/...`,
-`ghcr.io/enix/...`, and `enix/...` (Docker Hub).
+The release workflow signs the multi-platform index with
+[Cosign](https://docs.sigstore.dev/cosign/overview/). Each Linux image
+(`amd64`, `arm64`, `riscv64`) has its own signed [CycloneDX](https://cyclonedx.org)
+SBOM attestation. The index lists the digest of each platform manifest.
 
-```sh
-# Verify the signature
-cosign verify ghcr.io/enix/x509-certificate-exporter:4.0.0 \
-  --certificate-identity-regexp '^https://github\.com/enix/x509-certificate-exporter/' \
+**Migration for SBOM consumers.** Keep verifying the signature on the
+index. Change `cosign verify-attestation` to target the platform manifest
+digest. A policy requiring an SBOM on the index will reject new releases.
+If the deployment can run on multiple architectures, check every eligible
+platform before deployment and pin the verified index digest.
+
+#### Verify the index and select a platform
+
+Use Bash with Cosign 3, Docker Buildx and jq. Set `VERSION` to a release
+using per-platform SBOMs, without the leading `v`. The same steps work
+with `quay.io/enix/...` and `docker.io/enix/...`.
+
+```bash
+set -euo pipefail
+repo=ghcr.io/enix/x509-certificate-exporter
+tag="${VERSION:?Set VERSION to the release version}"  # or "${VERSION}-busybox"
+arch=arm64
+trust=(
+  --certificate-identity "https://github.com/enix/x509-certificate-exporter/.github/workflows/release.yaml@refs/tags/v${VERSION}"
   --certificate-oidc-issuer https://token.actions.githubusercontent.com
+)
 
-# Inspect the SBOM (CycloneDX, attached as a cosign attestation)
-cosign verify-attestation ghcr.io/enix/x509-certificate-exporter:4.0.0 \
-  --type cyclonedx \
-  --certificate-identity-regexp '^https://github\.com/enix/x509-certificate-exporter/' \
-  --certificate-oidc-issuer https://token.actions.githubusercontent.com \
-  | jq -r '.payload | @base64d | fromjson | .predicate'
+index=$(cosign verify "${trust[@]}" --output json "$repo:$tag" |
+  jq -er '.[0].critical.image["docker-manifest-digest"]')
+
+child=$(docker buildx imagetools inspect --raw "$repo@$index" |
+  jq -er --arg arch "$arch" '
+    [.manifests[] | select(.platform.os == "linux" and .platform.architecture == $arch)]
+    | if length == 1 then .[0].digest else error("expected one platform manifest") end')
 ```
 
-A successful `cosign verify` proves three things at once:
+The first command verifies the index against the release workflow identity
+for that Git tag. The second reads the verified index by digest, so moving
+the image tag between commands cannot change the selected manifest.
 
-1. The image was pushed by the GitHub Actions workflow at
-   `github.com/enix/x509-certificate-exporter` (the certificate
-   identity).
-2. The signature is recorded in the public
-   [Rekor](https://docs.sigstore.dev/rekor/overview/) transparency log,
-   so any later tampering is detectable.
-3. The Fulcio CA chain was anchored in the Sigstore TUF root at the
-   time of signing.
+#### Verify the platform SBOM
 
-The SBOM is attached to the multi-platform index. It lists packages
-Syft identified in the `linux/amd64` image. Other architectures can
-have different dependencies. This command looks up a specific package.
+Continue in the same shell. The signed attestation must refer to the
+selected manifest. This example saves the SBOM and looks up a Go dependency.
 
-```sh
-cosign verify-attestation ghcr.io/enix/x509-certificate-exporter:4.0.0 \
-  --type cyclonedx \
-  --certificate-identity-regexp '^https://github\.com/enix/x509-certificate-exporter/' \
-  --certificate-oidc-issuer https://token.actions.githubusercontent.com \
-  | jq -r '.payload | @base64d | fromjson
-           | .predicate.components[]
-           | select(.name | contains("k8s.io/client-go"))
-           | "\(.name)@\(.version)"'
+```bash
+cosign verify-attestation "${trust[@]}" --type cyclonedx "$repo@$child" |
+  jq -e '.payload | @base64d | fromjson | .predicate' > sbom.cdx.json
+
+jq -r '.components[] | select(.name | contains("k8s.io/client-go"))
+       | "\(.name)@\(.version)"' sbom.cdx.json
 ```
+
+Earlier releases, including 4.2.7, attached the `linux/amd64` SBOM to the
+index. For those releases only, use `"$repo@$index"` as the attestation
+target. Never fall back to it automatically when a platform check fails.
 
 ### Helm chart
 
@@ -219,9 +230,10 @@ verifies the digest. Two consequences:
      --certificate-oidc-issuer https://token.actions.githubusercontent.com
    ```
 
-The [release script](../scripts/attest-image-sboms.py) scans and attests
-the digest GoReleaser recorded at push time. Moving a tag such as
-`latest` afterwards cannot redirect the attestation to a different index.
+The [release script](../scripts/attest-image-sboms.py) reads each index
+by the digest recorded at push time. It checks the platform list against
+GoReleaser's build metadata before scanning and attesting the individual
+manifest digests.
 
 ## Automating verification
 

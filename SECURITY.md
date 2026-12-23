@@ -40,6 +40,7 @@ Out of scope:
 
 ## Verifying releases
 
-Every release ships with cosign keyless signatures, SLSA Build
-Level 3 build provenance, and a CycloneDX SBOM. Verification recipes
-are documented in [`docs/hardening.md`](./docs/hardening.md).
+New releases ship with cosign keyless signatures, SLSA Build
+Level 3 build provenance, and a CycloneDX SBOM per image platform.
+The [verification guide](./docs/hardening.md#container-images) covers
+index signatures and per-platform attestations.

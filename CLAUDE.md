@@ -373,10 +373,11 @@ tag. Then two jobs, all driven by
    shell; each spans amd64/arm64/riscv64) via GoReleaser's
    `dockers_v2` — one `docker buildx build --push --platform=...` per
    variant, hitting ghcr/quay/docker.io in one go. Each pushed multi-arch image is signed with cosign keyless
-   (`docker_signs` → `artifacts: images`). Then a post-loop reads
-   `dist/artifacts.json`, resolves each pushed image tag → digest,
-   runs syft for an image SBOM, and attaches it as a cosign
-   attestation (predicateType `cyclonedx`). The Dockerfiles use
+   (`docker_signs` → `artifacts: images`). The release script
+   `scripts/attest-image-sboms.py` resolves the platform manifests
+   from each index digest in `dist/artifacts.json`. Syft scans each
+   platform and Cosign attests its CycloneDX SBOM against the
+   corresponding manifest digest. The Dockerfiles use
    `ARG TARGETPLATFORM` + `COPY $TARGETPLATFORM/<binary>` per the
    dockers_v2 build-context layout.
    The same job emits a SLSA Build Level 3 provenance attestation

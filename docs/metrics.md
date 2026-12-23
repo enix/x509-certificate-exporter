@@ -426,7 +426,7 @@ The condition for a value of `1` depends on the source.
 | --- | --- |
 | `file` | The last scan completed without errors walking paths or reading files. |
 | `kubeconfig` | The last scan could read and decode every kubeconfig and read its referenced certificate files. |
-| `kubernetes` | All configured Secret and ConfigMap watches are open after their respective LISTs. Namespace label filters also require a live namespace WATCH. The gauge drops to `0` during retries and recovers when all required watches are active. |
+| `kubernetes` | All configured Secret and ConfigMap watches are open after their respective LISTs. Namespace label filters also require a live namespace WATCH. The gauge drops to `0` during watch reconnection. A failed GET of a passphrase Secret leaves the watches active. |
 | `cabundle` | All handlers have published the initial inventory and every enabled resource has an active WATCH. A disconnected WATCH drops the gauge to `0`. A streaming initial list must reach its end bookmark before that WATCH counts as active. |
 
 An empty inventory can be healthy. A certificate parse error is reported
@@ -535,11 +535,17 @@ rate(x509_kube_watch_resyncs_total[15m]) * 60 > 1
 
 ### `x509_kube_transport_errors_total`
 
-Counts failures of Kubernetes LIST and WATCH operations, including
-errors reported by the namespace and CA bundle informers. Use
-[`x509_source_up`](#x509_source_up) to check whether collection has
-recovered. A normal stream closure can trigger a reconnect without
+Counts Kubernetes GET, LIST and WATCH failures, including errors reported
+by the namespace and CA bundle informers. Use
+[`x509_source_up`](#x509_source_up) to check whether the watches are
+active. A normal stream closure can trigger a reconnect without
 incrementing the counter.
+
+Only sources with an active `passphraseSecretRef` rule initialise a
+`get_failed` series for Secrets. A temporary GET failure can leave
+an unchanged keystore serving its previous certificates. See
+[passphrase rotations](faq.md#how-do-kubernetes-passphrase-rotations-work)
+for retry and fallback behaviour.
 
 Each LIST page and each attempt to open a WATCH has a 30-second
 timeout. A timeout counts as `list_failed` or `watch_start_failed` and
@@ -564,6 +570,7 @@ three per enabled caBundle kind. The default chart enables neither.
 
 | Reason | Trigger |
 | --- | --- |
+| `get_failed` | A passphrase Secret GET failed, excluding confirmed absence (404) and shutdown. A failed retry counts separately. |
 | `list_failed` | LIST call returned an error (per attempt, including inside the retry/backoff loop). |
 | `watch_start_failed` | `Watch()` call failed to open a stream. |
 | `watch_error_event` | An `Error` event arrived on the watch stream (token expiry, server-side stream termination, etc.). |
@@ -845,7 +852,7 @@ file with an incorrect password.
 | `bad_pkcs12` | any source running the PKCS#12 parser (file with `formats: [pkcs12]`, kube-secret / kube-configmap with `format: pkcs12`) | PKCS#12 archive malformed or uses an unsupported algorithm |
 | `bad_jks` | any source running the JKS parser (file with `formats: [jks]`, kube-secret / kube-configmap with `format: jks`) | JKS / JCEKS archive malformed or magic bytes not recognised |
 | `bad_passphrase` | PKCS#12, JKS or JCEKS | Passphrase missing, incorrect or unsupported by the decoder |
-| `read_failed` | `file`, `kubeconfig` | File read failed, including an unreadable certificate referenced by a kubeconfig |
+| `read_failed` | `file`, `kubeconfig`, `kube-secret` | File read failed, or a failed passphrase Secret GET left a keystore without a usable result |
 | `permission_denied` | `file` | Permission denied while listing a directory, accessing a file or resolving a symlink |
 | `not_found` | `file` | A path was missing during traversal or disappeared before the read |
 | `broken_symlink` | `file` | Symlink target is missing or unreachable for a reason other than permissions |

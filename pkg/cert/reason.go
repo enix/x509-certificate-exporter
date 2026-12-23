@@ -35,14 +35,15 @@ const (
 	// Kubernetes-source transport reasons. Surface as the `reason` label
 	// of x509_kube_transport_errors_total. Distinct from the bundle
 	// reasons above: these describe what went wrong below the bundle
-	// layer (LIST/WATCH/informer), not what went wrong parsing a
+	// layer (GET/LIST/WATCH/informer), not what went wrong parsing a
 	// certificate. Kept here so call sites in pkg/source/k8s and the
 	// alerting rules stay in lockstep on spelling.
-	ReasonListFailed         = "list_failed"
-	ReasonWatchStartFailed   = "watch_start_failed"
-	ReasonWatchErrorEvent    = "watch_error_event"
-	ReasonWatchFlapped       = "watch_flapped"
-	ReasonNamespaceSyncFail  = "namespace_sync_failed"
+	ReasonGetFailed         = "get_failed"
+	ReasonListFailed        = "list_failed"
+	ReasonWatchStartFailed  = "watch_start_failed"
+	ReasonWatchErrorEvent   = "watch_error_event"
+	ReasonWatchFlapped      = "watch_flapped"
+	ReasonNamespaceSyncFail = "namespace_sync_failed"
 )
 
 // BundleReasons lists the reasons the registry initialises at zero for

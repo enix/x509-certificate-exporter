@@ -93,6 +93,46 @@ func TestInactiveRulesDoNotChangeMetrics(t *testing.T) {
 	}
 }
 
+func TestPassphraseGETBaseline(t *testing.T) {
+	reg := registry.New(registry.Config{}, nil)
+	ref := &config.SecretRef{Name: "vault", Key: "password"}
+	for _, format := range []string{cert.FormatPKCS12, cert.FormatJKS, cert.FormatPEM} {
+		preInitSourceMetrics(reg, config.Source{
+			Kind: config.KindKubernetes, Name: format,
+			Secrets: &config.SecretsCfg{Types: []config.SecretTypeCfg{
+				{Format: format, KeyPatterns: []string{"key"},
+					Pkcs12: &config.Pkcs12{PassphraseSecretRef: ref},
+					Jks:    &config.Jks{PassphraseSecretRef: ref}},
+				{Format: cert.FormatJKS, Jks: &config.Jks{PassphraseSecretRef: ref}},
+			}},
+		})
+	}
+	g := prometheus.NewPedanticRegistry()
+	g.MustRegister(reg)
+	families, err := g.Gather()
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := map[string]float64{}
+	for _, family := range families {
+		if family.GetName() != "x509_kube_transport_errors_total" {
+			continue
+		}
+		for _, m := range family.Metric {
+			labels := map[string]string{}
+			for _, label := range m.Label {
+				labels[label.GetName()] = label.GetValue()
+			}
+			if labels["reason"] == "get_failed" {
+				got[labels["source_name"]+"/"+labels["resource"]] = m.GetCounter().GetValue()
+			}
+		}
+	}
+	if !maps.Equal(got, map[string]float64{"pkcs12/secrets": 0, "jks/secrets": 0}) {
+		t.Fatalf("unexpected GET baselines: %v", got)
+	}
+}
+
 func TestKeystoreInUse(t *testing.T) {
 	for _, format := range []string{cert.FormatJKS, cert.FormatPKCS12} {
 		for _, s := range []config.Source{

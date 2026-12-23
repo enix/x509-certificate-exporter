@@ -92,8 +92,10 @@ The exporter shares this GET across all dependents. A new resource
 version or a deletion triggers a name-scoped LIST for each affected
 keystore Secret, using the original selectors. The exporter handles WATCH events
 between those requests. API rate limits and the number of dependents
-affect how long a rotation takes. The dependency index keeps names and
-versions only. It never caches Secret contents.
+affect how long a rotation takes. The dependency index keeps names,
+versions and fingerprints of the keystore bytes. It never caches Secret
+contents. A reference to the keystore Secret itself uses the same
+snapshot as the keystore.
 
 If the namespace, type or labels place the reference outside the
 WATCH, its changes are picked up when the keystore itself changes or
@@ -103,9 +105,15 @@ source to disable the timer. Reconnects and newly selected namespaces
 still trigger re-lists. With the timer off and the WATCH uninterrupted,
 a rotation outside that WATCH can remain invisible indefinitely.
 
-If a targeted refresh fails temporarily, the exporter keeps the previous
-results until the next relevant event or full LIST. A missing Secret
-or key follows the usual `tryEmptyPassphrase` and `bad_passphrase` rules.
+If a GET fails temporarily, the exporter keeps the last successful
+result for each unchanged keystore. New or changed keys without a
+successful fallback report `read_failed`. Removed keys disappear and
+other keys can still rotate. The exporter batches failed lookups for
+one delayed retry through the existing WATCH worker, even with
+`refreshInterval: 0s`. A failed name-scoped LIST also gets one retry.
+If the retry fails, recovery waits for the next relevant event or full
+LIST. A missing Secret or key follows the usual `tryEmptyPassphrase`
+and `bad_passphrase` rules.
 
 ## How do I select all Kubernetes names or keys?
 

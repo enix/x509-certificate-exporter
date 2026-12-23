@@ -16,6 +16,14 @@ import (
 	"github.com/enix/x509-certificate-exporter/v4/pkg/cert"
 )
 
+type successfulStoreParser struct{ recordingParser }
+
+func (p *successfulStoreParser) Parse(data []byte, ref cert.SourceRef, opts cert.ParseOptions) cert.Bundle {
+	b := p.recordingParser.Parse(data, ref, opts)
+	b.Items = []cert.Item{{}}
+	return b
+}
+
 func TestWatchRotationPreservesResultsWhenOtherReferenceFails(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		store := &corev1.Secret{
@@ -38,7 +46,8 @@ func TestWatchRotationPreservesResultsWhenOtherReferenceFails(t *testing.T) {
 			}
 			return false, nil, nil
 		})
-		p12, jks := &recordingParser{}, &recordingParser{format: cert.FormatJKS}
+		p12, jks := &successfulStoreParser{}, &successfulStoreParser{}
+		jks.format = cert.FormatJKS
 		src := New(Options{
 			Name: "retry", Client: client, ResyncEvery: time.Hour,
 			SecretRules: []SecretTypeRule{{
@@ -84,18 +93,19 @@ func TestWatchRotationPreservesResultsWhenOtherReferenceFails(t *testing.T) {
 		if failNextB {
 			t.Fatal("rotation did not attempt to read B")
 		}
+		// Publish A immediately, retaining only the previous result for B.
 		sink.mu.Lock()
-		updates, withdrawals := len(sink.upsert), len(sink.delete)
+		rotated := sink.upsert
+		sink.upsert = nil
+		withdrawals := len(sink.delete)
 		sink.mu.Unlock()
-		if updates != 0 || withdrawals != 0 {
-			t.Fatalf("transient GET failure replaced prior results with %d upserts and %d withdrawals", updates, withdrawals)
+		if len(rotated) != 1 || rotated[0].Source.Key != "a.p12" || len(rotated[0].Errors) != 0 ||
+			withdrawals != 0 || p12.lastOpts(t).Pkcs12Passphrase != "rotated" {
+			t.Fatal("failure to read B prevented rotation of A or withdrew B")
 		}
 
-		// Keep the old dependency version so even a replay of the same
-		// reference update can recover the keystore.
-		if _, err := client.CoreV1().Secrets("ns").Update(ctx, a, metav1.UpdateOptions{}); err != nil {
-			t.Fatal(err)
-		}
-		check("replayed event", "rotated")
+		// Retry B even though its resource version has not changed.
+		time.Sleep(InitialBackoff)
+		check("retried B", "rotated")
 	})
 }

@@ -174,7 +174,7 @@ func (r *Registry) initSelfMetrics() {
 		Name: "x509_kube_watch_resyncs_total", Help: "Forced relists after a failed WATCH start, error event or premature stream closure.",
 	}, []string{"source_name", "resource"})
 	r.transportErrors = prometheus.NewCounterVec(prometheus.CounterOpts{
-		Name: "x509_kube_transport_errors_total", Help: "Kubernetes LIST and WATCH failures by source, resource and reason, including namespace and CA bundle informers, flapping Secret and ConfigMap watches and incomplete namespace sync.",
+		Name: "x509_kube_transport_errors_total", Help: "Kubernetes GET, LIST and WATCH failures by source, resource and reason, including namespace and CA bundle informers, flapping Secret and ConfigMap watches and incomplete namespace sync.",
 	}, []string{"source_name", "resource", "reason"})
 	if r.cfg.ExposeDiagnostics {
 		r.parseDuration = prometheus.NewHistogramVec(prometheus.HistogramOpts{
@@ -519,6 +519,12 @@ func (r *Registry) PreInitKubeTransport(name string, resources []string, namespa
 		r.PreInitKubeInformer(name, "namespaces")
 		r.transportErrors.WithLabelValues(encodeLabelValues(name, "namespaces", cert.ReasonNamespaceSyncFail)...)
 	}
+}
+
+// PreInitPassphraseGET sets a baseline only for sources that can read
+// passphrase references. The other resources never issue these GETs.
+func (r *Registry) PreInitPassphraseGET(name string) {
+	r.transportErrors.WithLabelValues(encodeLabelValues(name, "secrets", cert.ReasonGetFailed)...)
 }
 
 // PreInitKubeInformer sets a baseline for one enabled informer. Only

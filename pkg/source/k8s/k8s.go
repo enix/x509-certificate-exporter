@@ -42,6 +42,7 @@ package k8s
 
 import (
 	"context"
+	"crypto/sha256"
 	"fmt"
 	"log/slog"
 	"math/rand/v2"
@@ -239,6 +240,10 @@ type Source struct {
 	tracked    map[objectID]trackedObject
 	dependents map[types.NamespacedName]map[objectID]referenceVersion // guarded by mu
 
+	// Only the Secret LIST/WATCH worker accesses this set. A full LIST
+	// supersedes pending retries and seeds the next WATCH with new ones.
+	retryRefs map[types.NamespacedName]struct{}
+
 	// Only the label selection result matters. Unknown namespaces stay
 	// excluded until the informer has evaluated their labels.
 	allowedNamespaces map[string]bool // guarded by mu, like tracked
@@ -280,6 +285,7 @@ func New(opts Options, logger *slog.Logger) *Source {
 		log:               logger.With("source_name", opts.Name),
 		tracked:           make(map[objectID]trackedObject),
 		dependents:        make(map[types.NamespacedName]map[objectID]referenceVersion),
+		retryRefs:         make(map[types.NamespacedName]struct{}),
 		allowedNamespaces: make(map[string]bool),
 		relistSecrets:     make(chan struct{}, 1),
 		relistConfigMaps:  make(chan struct{}, 1),
@@ -571,6 +577,7 @@ func (s *Source) runSecretsDirect(ctx context.Context, sink cert.Sink, firstSync
 // next. After the full list, refs for secrets that no longer exist are
 // removed from the registry.
 func (s *Source) listSecretPages(ctx context.Context, sink cert.Sink) (rv string, err error) {
+	clear(s.retryRefs)
 	var cont string
 	seen := map[string]struct{}{}
 	page := 0
@@ -667,6 +674,7 @@ func (s *Source) watchSecretLoop(ctx context.Context, sink cert.Sink, rv string)
 	resync, stopResync := s.resyncTimer()
 	defer stopResync()
 	queue := newReferenceQueue(s)
+	var retry <-chan time.Time
 	ready := make(chan struct{})
 	close(ready)
 	s.setWatching(cert.KindKubeSecret, true)
@@ -675,6 +683,9 @@ func (s *Source) watchSecretLoop(ctx context.Context, sink cert.Sink, rv string)
 	s.log.Debug("watching secrets", "resource_version", rv)
 
 	for {
+		if retry == nil && len(s.retryRefs) > 0 {
+			retry = time.After(InitialBackoff)
+		}
 		var work <-chan struct{}
 		if queue.hasWork() {
 			work = ready
@@ -690,6 +701,14 @@ func (s *Source) watchSecretLoop(ctx context.Context, sink cert.Sink, rv string)
 			return true, false
 		case <-work:
 			queue.step(ctx, sink)
+		case <-retry:
+			retry = nil
+			for name := range s.retryRefs {
+				if _, pending := queue.pending[name]; !pending {
+					queue.pending[name] = true
+				}
+			}
+			clear(s.retryRefs)
 		case event, ok := <-watcher.ResultChan():
 			if ctx.Err() != nil {
 				return false, false
@@ -978,8 +997,11 @@ func (s *Source) processSecret(ctx context.Context, sink cert.Sink, sec *corev1.
 	}
 	var bundles []cert.Bundle
 	var reads referenceReads
+	var stores storeDigests
 	for k, v := range sec.Data {
 		var result keyResult
+		var lookupErr error
+		var referenced bool
 		for i := range s.opts.SecretRules {
 			rule := &s.opts.SecretRules[i]
 			if (rule.Type != "" && string(sec.Type) != rule.Type) || !rule.matchesKey(k) {
@@ -991,7 +1013,12 @@ func (s *Source) processSecret(ctx context.Context, sink cert.Sink, sec *corev1.
 				if reads == nil {
 					reads = make(referenceReads)
 				}
-				pp, err := reads.resolve(ctx, s, secretRef, sec.Namespace, changed)
+				referenced = true
+				read := reads.resolve(ctx, s, secretRef, sec, changed)
+				pp, err := read.passphrase(secretRef.Key)
+				if read.failed() {
+					lookupErr = err
+				}
 				if err != nil {
 					s.log.Info("passphraseSecretRef lookup failed",
 						"namespace", sec.Namespace, "name", sec.Name, "format", ref.Format,
@@ -1066,21 +1093,37 @@ func (s *Source) processSecret(ctx context.Context, sink cert.Sink, sec *corev1.
 				break
 			}
 		}
+		if referenced {
+			// A successful fallback (inline key, empty password or another
+			// format) still wins. An unavailable GET cannot prove a bad password.
+			usable := len(result.bundle.Items) > 0 || len(result.bundle.RevocationItems) > 0
+			if lookupErr != nil && !usable {
+				result.bundle.Errors = []cert.ItemError{{Index: -1, Reason: cert.ReasonReadFailed, Err: lookupErr}}
+			}
+			if usable || retryable(lookupErr) {
+				if stores == nil {
+					stores = make(storeDigests)
+				}
+				stores[k] = sha256.Sum256(v)
+			}
+		}
 		if result.tried {
 			bundles = append(bundles, result.bundle)
 		}
 	}
-	if changed != nil {
-		// A second reference in this same keystore may be temporarily
-		// unavailable. Keep all existing keys until a complete refresh
-		// succeeds. A confirmed deletion still follows the rule's fallback.
-		for _, read := range reads {
-			if read.failed() {
-				return
+	if ctx.Err() != nil {
+		return
+	}
+	// A secondary lookup can also fail while processing a rotation.
+	// Never chain more work from a retry, even for cyclic references.
+	if changed == nil || !changed.retry {
+		for name, read := range reads {
+			if read.failed() && retryable(read.err) {
+				s.retryRefs[name] = struct{}{}
 			}
 		}
 	}
-	s.reconcileWithReferences(sink, id, bundles, reads)
+	s.reconcileWithReferences(sink, id, bundles, reads, stores)
 	if len(bundles) == 0 {
 		s.log.Debug("secret matched no rule",
 			"namespace", sec.Namespace, "name", sec.Name, "type", string(sec.Type))
@@ -1182,10 +1225,10 @@ func (s *Source) refConfigMap(cm *corev1.ConfigMap, key, format string) cert.Sou
 // the lock. Serialize publication with namespace eviction so the tracking
 // index and the sink always agree on which keys are live.
 func (s *Source) reconcile(sink cert.Sink, id objectID, bundles []cert.Bundle) {
-	s.reconcileWithReferences(sink, id, bundles, nil)
+	s.reconcileWithReferences(sink, id, bundles, nil, nil)
 }
 
-func (s *Source) reconcileWithReferences(sink cert.Sink, id objectID, bundles []cert.Bundle, reads referenceReads) {
+func (s *Source) reconcileWithReferences(sink cert.Sink, id objectID, bundles []cert.Bundle, reads referenceReads, stores storeDigests) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
@@ -1201,13 +1244,25 @@ func (s *Source) reconcileWithReferences(sink cert.Sink, id objectID, bundles []
 		return
 	}
 	next := make(map[string]string, len(bundles))
+	prev := s.tracked[id]
 	for _, b := range bundles {
+		key := b.Source.Key
+		if digest, ok := stores[key]; ok && len(b.Items) == 0 && len(b.RevocationItems) == 0 {
+			// The GET failed temporarily. A changed or new keystore has
+			// no valid cached result. Never retain a removed sibling key.
+			if old, found := prev.stores[key]; found && old == digest {
+				next[key] = prev.keys[key]
+				continue
+			}
+			delete(stores, key)
+		}
 		sink.Upsert(b)
-		next[b.Source.Key] = b.Source.Format
+		next[key] = b.Source.Format
 	}
 	s.replaceKeysLocked(sink, id, next)
 	if len(reads) != 0 {
 		tracked := s.tracked[id]
+		tracked.stores = stores
 		for name, read := range reads {
 			if name.String() == id.location {
 				continue // A self-reference already follows the keystore WATCH.

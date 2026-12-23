@@ -350,6 +350,16 @@ func preInitSourceMetrics(reg *registry.Registry, s config.Source) {
 		if s.WatchesSecrets() {
 			reg.PreInitBundleSource(cert.KindKubeSecret, s.Name)
 			resources = append(resources, "secrets")
+			for _, rule := range s.Secrets.Types {
+				if len(rule.KeyPatterns) == 0 {
+					continue
+				}
+				if (rule.Format == cert.FormatPKCS12 && rule.Pkcs12 != nil && rule.Pkcs12.PassphraseSecretRef != nil) ||
+					(rule.Format == cert.FormatJKS && rule.Jks != nil && rule.Jks.PassphraseSecretRef != nil) {
+					reg.PreInitPassphraseGET(s.Name)
+					break
+				}
+			}
 		}
 		if s.WatchesConfigMaps() {
 			reg.PreInitBundleSource(cert.KindKubeConfigMap, s.Name)

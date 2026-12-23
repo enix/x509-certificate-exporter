@@ -77,7 +77,7 @@ spec:
       {{- include "x509-certificate-exporter.alertMetadata" (dict
           "rules" $rules "severity" $rules.kubeTransportErrorsSeverity
           "summary" "x509-certificate-exporter is having trouble talking to the Kubernetes API"
-          "description" "Source `{{ $labels.source_name }}` recorded more than 5 Kubernetes API transport-level errors (LIST/WATCH/informer failures) over the last 15 minutes. While this lasts, certificate observations from affected resources may be stale or missing. Typical causes are auth failures (token rotation, RBAC drift), apiserver throttling, or persistent network issues to the control plane."
+          "description" "Source `{{ $labels.source_name }}` recorded more than 5 Kubernetes API transport-level errors (GET, LIST, WATCH or informer failures) over the last 15 minutes. While this lasts, certificate observations from affected resources may be stale or missing. Typical causes are auth failures (token rotation, RBAC drift), apiserver throttling, or persistent network issues to the control plane."
         ) | nindent 6 }}
     - alert: {{ printf "%s %s" $rules.rulePrefix "KubeTransportErrorsSustained" | trim | quote }}
       expr: {{ default "sum without (resource, reason) (increase(x509_kube_transport_errors_total[15m])) > 5" (get $exprOverrides "KubeTransportErrorsSustained") | quote }}

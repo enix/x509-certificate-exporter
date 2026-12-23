@@ -659,17 +659,19 @@ which sources it watches.
 
 ### `x509_scrape_duration_seconds`
 
-Total wall time spent serving one `/metrics` request.
+Time spent collecting exporter metrics. Each collection takes a snapshot
+of the cached bundles, resolves label collisions and emits samples.
+Larger inventories can take longer to collect even though the exporter
+parses bundles before the scrape.
 
 - **Type**: histogram
 - **Labels**: none
 - **Buckets**: `0.001, 0.005, 0.01, 0.05, 0.1, 0.5, 1, 5, 10, 30` seconds
 
-Use this to detect when scrape time is climbing against the Prometheus
-scrape timeout — the exporter never re-parses bundles during a scrape,
-so this should stay flat regardless of the certificate count. A growing
-p99 signals contention on the registry mutex (lots of bundles changing
-during the scrape).
+The histogram excludes encoding, compressing and sending the HTTP response.
+To check how close a target is to its scrape timeout, use
+[`scrape_duration_seconds`](https://prometheus.io/docs/concepts/jobs_instances/#automatically-generated-labels-and-time-series),
+which Prometheus records for each target.
 
 ### `x509_panic_total`
 

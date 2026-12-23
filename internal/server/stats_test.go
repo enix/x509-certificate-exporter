@@ -6,6 +6,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/prometheus/client_golang/prometheus"
 
@@ -36,6 +37,7 @@ func TestStatsPage(t *testing.T) {
 	r.MarkSourceUp("kubernetes", name, false)
 	r.MarkTransportError(name, "secrets", cert.ReasonListFailed)
 	r.MarkSourceError("kubernetes", name, cert.ReasonBadPEM)
+	r.TrackScrapeDuration(25 * time.Millisecond)
 	r.Upsert(cert.Bundle{
 		Source:          cert.SourceRef{Kind: cert.KindFile, Location: "/crl.pem", Format: cert.FormatPEM},
 		RevocationItems: []cert.RevocationItem{{CRL: &x509.RevocationList{}}},
@@ -45,6 +47,7 @@ func TestStatsPage(t *testing.T) {
 	for _, want := range []string{
 		"<li>Total Items (Certificates): 0</li>",
 		"<li>Total CRLs: 1</li>",
+		"<li>Last Metric Collection Duration: 25ms</li>",
 		"<li>unknown: 1</li>",
 		"<h3>Source Health</h3>\n<ul>\n<li>east&lt;&amp;&gt;: down</li>\n<li>west: up</li>",
 		"<h3>Source Errors</h3>\n<ul>\n<li>east&lt;&amp;&gt;:bad_pem: 1</li>",

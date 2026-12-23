@@ -394,7 +394,7 @@ These series are entirely new and worth wiring into your dashboards:
 | `x509_source_bundles{source_kind, source_name}` | gauge | on | Number of bundles (Secrets, files, etc.) currently held by each source |
 | `x509_source_errors_total{source_kind, source_name, reason}` | counter | on | Per-source, per-reason error count (replaces `x509_read_errors`) |
 | `x509_kube_watch_resyncs_total{source_name, resource}` | counter | on | API watch resyncs / 410 Gone events; sustained increase signals an unhealthy watch (network, apiserver) |
-| `x509_scrape_duration_seconds` | histogram | on | Total time to serve a `/metrics` request |
+| `x509_scrape_duration_seconds` | histogram | on | Time spent collecting exporter metrics, excluding HTTP response encoding and transfer |
 | `x509_panic_total{component}` | counter | on | Recovered goroutine panics; should always be `0` in steady state |
 | `x509_kube_request_duration_seconds{verb, resource}` | histogram | gated by `metrics.exposeDiagnostics` | client-go API call latency |
 | `x509_kube_informer_scope{source_name, scope}` | gauge | gated by `metrics.exposeDiagnostics` | Whether the source is namespace-scoped or cluster-scoped (legacy metric name kept for dashboard compatibility) |

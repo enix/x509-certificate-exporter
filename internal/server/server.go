@@ -103,7 +103,7 @@ func Build(opts Options) *http.Server {
 <li>Total Bundles: %d</li>
 <li>Total Items (Certificates): %d</li>
 <li>Total CRLs: %d</li>
-<li>Last Scrape Duration: %s</li>
+<li>Last Metric Collection Duration: %s</li>
 </ul>
 <h3>By Source Kind</h3>
 <ul>

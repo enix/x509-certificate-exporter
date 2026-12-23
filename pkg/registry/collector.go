@@ -125,13 +125,11 @@ func (r *Registry) Describe(ch chan<- *prometheus.Desc) {
 
 // Collect implements prometheus.Collector.
 func (r *Registry) Collect(ch chan<- prometheus.Metric) {
-	startTrack := time.Now()
-	defer func() {
-		r.TrackScrapeDuration(time.Since(startTrack))
-	}()
 	start := time.Now()
 	defer func() {
-		r.scrapeDuration.Observe(time.Since(start).Seconds())
+		elapsed := time.Since(start)
+		r.TrackScrapeDuration(elapsed)
+		r.scrapeDuration.Observe(elapsed.Seconds())
 		ch <- r.scrapeDuration
 	}()
 

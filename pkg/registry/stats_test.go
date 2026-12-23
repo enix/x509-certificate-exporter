@@ -5,10 +5,35 @@ import (
 	"maps"
 	"testing"
 
+	"github.com/prometheus/client_golang/prometheus"
 	"github.com/prometheus/client_golang/prometheus/testutil"
 
 	"github.com/enix/x509-certificate-exporter/v4/pkg/cert"
 )
+
+func TestStatsCollectionDurationMatchesHistogram(t *testing.T) {
+	r := New(Config{EnableStats: true}, nopLogger())
+	g := prometheus.NewRegistry()
+	g.MustRegister(r)
+	families, err := g.Gather()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, family := range families {
+		if family.GetName() != "x509_scrape_duration_seconds" {
+			continue
+		}
+		h := family.Metric[0].GetHistogram()
+		if got := h.GetSampleCount(); got != 1 {
+			t.Fatalf("got %d observations after one collection", got)
+		}
+		if got, want := r.Stats().LastScrapeDuration.Seconds(), h.GetSampleSum(); got != want {
+			t.Errorf("collection duration in stats = %v, histogram = %v", got, want)
+		}
+		return
+	}
+	t.Fatal("missing x509_scrape_duration_seconds")
+}
 
 func TestStatsSourceHealthAndTransportErrors(t *testing.T) {
 	r := New(Config{EnableStats: true}, nopLogger())

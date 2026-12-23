@@ -164,7 +164,7 @@ func (r *Registry) initSelfMetrics() {
 	}, []string{"source_kind"})
 	r.scrapeDuration = prometheus.NewHistogram(prometheus.HistogramOpts{
 		Name:    "x509_scrape_duration_seconds",
-		Help:    "Total time spent serving a /metrics scrape.",
+		Help:    "Time spent collecting exporter metrics, excluding HTTP response encoding and transfer.",
 		Buckets: []float64{0.001, 0.005, 0.01, 0.05, 0.1, 0.5, 1, 5, 10, 30},
 	})
 	r.panicTotal = prometheus.NewCounterVec(prometheus.CounterOpts{
@@ -223,7 +223,7 @@ type CacheStats struct {
 	TotalCRLs          int
 	ByKind             map[string]int
 	ByFormat           map[string]int
-	LastScrapeDuration time.Duration
+	LastScrapeDuration time.Duration // duration of the last metric collection
 
 	SourceUp        map[string]bool
 	Errors          map[string]int64
@@ -234,7 +234,7 @@ type CacheStats struct {
 	KubeRequests    int64
 }
 
-// TrackScrapeDuration saves the duration of the last metrics scrape.
+// TrackScrapeDuration records the collector's elapsed time for the stats page.
 func (r *Registry) TrackScrapeDuration(d time.Duration) {
 	if r.cfg.EnableStats {
 		r.lastScrapeDurationNs.Store(int64(d))

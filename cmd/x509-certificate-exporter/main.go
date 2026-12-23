@@ -478,7 +478,7 @@ func buildFileSource(s config.Source, cfg config.Config, ready, health func(bool
 	}
 	parsers := make([]cert.FormatParser, 0, len(s.Formats))
 	parseOpts := cert.ParseOptions{}
-	if p := s.Pkcs12; p != nil {
+	if p := s.Pkcs12; p != nil && slices.Contains(s.Formats, cert.FormatPKCS12) {
 		phrase, err := staticPassphrase(p.Passphrase, p.PassphraseFile)
 		if err != nil {
 			return nil, fmt.Errorf("read pkcs12 passphraseFile: %w", err)
@@ -486,7 +486,7 @@ func buildFileSource(s config.Source, cfg config.Config, ready, health func(bool
 		parseOpts.Pkcs12Passphrase = phrase
 		parseOpts.Pkcs12TryEmpty = p.TryEmptyPassphrase == nil || *p.TryEmptyPassphrase
 	}
-	if j := s.Jks; j != nil {
+	if j := s.Jks; j != nil && slices.Contains(s.Formats, cert.FormatJKS) {
 		phrase, err := staticPassphrase(j.Passphrase, j.PassphraseFile)
 		if err != nil {
 			return nil, fmt.Errorf("read jks passphraseFile: %w", err)

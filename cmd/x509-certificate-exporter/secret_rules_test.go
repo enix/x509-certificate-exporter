@@ -3,6 +3,7 @@ package main
 import (
 	"crypto/x509"
 	"errors"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -14,6 +15,26 @@ import (
 	"github.com/enix/x509-certificate-exporter/v4/pkg/cert"
 	k8ssource "github.com/enix/x509-certificate-exporter/v4/pkg/source/k8s"
 )
+
+func TestFileSourceReadsOnlyActivePassphraseFiles(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "missing")
+	source := config.Source{
+		Name: "test", Kind: config.KindFile, Paths: []string{"/test/certs"},
+		Pkcs12: &config.Pkcs12{PassphraseFile: path},
+		Jks:    &config.Jks{PassphraseFile: path},
+	}
+	for _, format := range []string{cert.FormatPEM, cert.FormatDER, cert.FormatJKS, cert.FormatPKCS12} {
+		source.Formats = []string{format}
+		_, err := buildFileSource(source, config.Default(), nil, nil, slog.New(slog.DiscardHandler))
+		if format == cert.FormatJKS || format == cert.FormatPKCS12 {
+			if !errors.Is(err, os.ErrNotExist) || !strings.Contains(err.Error(), format) {
+				t.Errorf("%s: expected its own passphraseFile error, got %v", format, err)
+			}
+		} else if err != nil {
+			t.Errorf("%s: unused passphrase file prevented startup: %v", format, err)
+		}
+	}
+}
 
 func TestSecretRulesStaticPassphrase(t *testing.T) {
 	ca, _, err := scenarios.Selfsigned(scenarios.CertSpec{CN: "test CA", Algo: scenarios.AlgoECDSAP256, IsCA: true})

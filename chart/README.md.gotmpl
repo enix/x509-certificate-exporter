@@ -552,6 +552,41 @@ prometheusPodMonitor:
 
 [web-config]: https://prometheus.io/docs/prometheus/latest/configuration/https/
 
+#### Renewing the RBAC proxy certificate
+
+The chart's self-signed certificate lasts 365 days. Helm reuses the
+existing Secret on upgrade, even after expiry. Offline renders such
+as `helm template` cannot look it up and generate a new pair each time.
+
+For automatic renewal, use a separate serving Secret signed by a stable
+CA. The [cert-manager example][proxy-example] requests the Service DNS
+name, mounts the resulting Secret and configures the ServiceMonitor to
+trust the CA. It requires a `ClusterIssuer` and a CA bundle in a ConfigMap
+in the monitor namespace. Give the Prometheus service account permission
+to `GET /metrics`.
+
+To migrate an existing installation before expiry, stage the changes in
+separate upgrades. Preserve the release's other values, including any
+existing `extraDeploy` entries.
+
+1. Add the example's `Certificate` under `extraDeploy` with a **new**
+   Secret name. Keep the current proxy settings. Wait for the Certificate
+   to become Ready and check that its SAN covers `<service>.<namespace>.svc`.
+2. Put the current self-signed `tls.crt` and the new CA in one PEM bundle
+   in the ConfigMap. Set `tlsConfig.ca.configMap` on each enabled monitor.
+   Wait for Prometheus to load the bundle and check that scrapes succeed.
+3. Set `rbacProxy.tls.existingSecretName` to the new Secret. Helm removes
+   its generated Secret. Check every target after the rollout, then
+   remove the old certificate from the trust bundle.
+
+[cert-manager renews the certificate][proxy-renewal] independently of
+Helm. Allow time for [Secret volume updates][proxy-volumes] and the proxy
+to reload the pair. Keep the CA bundle separate from the serving key.
+
+[proxy-example]: https://github.com/enix/x509-certificate-exporter/blob/main/docs/examples/rbac-proxy-cert-manager.values.yaml
+[proxy-renewal]: https://cert-manager.io/docs/usage/certificate/#reissuance-triggered-by-expiry-renewal
+[proxy-volumes]: https://kubernetes.io/docs/concepts/configuration/secret/#using-secrets-as-files-from-a-pod
+
 # 🎛️ Values reference
 
 {{ template "chart.valuesTable" . }}

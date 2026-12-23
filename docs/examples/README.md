@@ -73,6 +73,12 @@ each node. A pattern can match nothing while the source stays healthy.
 
 ## Other examples
 
+- [RBAC proxy with cert-manager](./rbac-proxy-cert-manager.values.yaml)
+  uses a `ClusterIssuer` that can issue certificates for Service DNS names.
+  Supply the trusted CA in `monitoring-ca/ca.crt` (a ConfigMap in the
+  monitor namespace). Choose a unique serving Secret name for each
+  release. For existing installations, follow the
+  [proxy migration steps](../../chart/README.md#renewing-the-rbac-proxy-certificate).
 - The [node pool example](./hostpath-rich.values.yaml) shows separate selectors and
   watches for kubeadm, Ceph and strongSwan. Use it in place of a distribution file.
 - [Secrets and ConfigMaps](./secrets-tuned.values.yaml) can be supplied as

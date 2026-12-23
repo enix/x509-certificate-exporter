@@ -1,0 +1,32 @@
+# Requires cert-manager and a ClusterIssuer that can issue Service DNS names.
+# Choose a unique Secret name for this release.
+---
+extraDeploy:
+  - apiVersion: cert-manager.io/v1
+    kind: Certificate
+    metadata:
+      name: &servingSecret x509-proxy-serving
+      namespace: '{{ include "x509-certificate-exporter.namespace" . }}'
+    spec:
+      secretName: *servingSecret
+      dnsNames:
+        - '{{ include "x509-certificate-exporter.fullname" . }}.{{ include "x509-certificate-exporter.namespace" . }}.svc'
+      issuerRef:
+        kind: ClusterIssuer
+        name: monitoring-ca
+      privateKey:
+        rotationPolicy: Always
+
+rbacProxy:
+  enabled: true
+  tls:
+    existingSecretName: *servingSecret
+
+# Publish the trusted CA bundle separately in the monitor namespace.
+prometheusServiceMonitor:
+  create: true
+  tlsConfig:
+    ca:
+      configMap:
+        name: monitoring-ca
+        key: ca.crt

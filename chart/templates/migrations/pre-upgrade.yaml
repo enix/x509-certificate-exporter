@@ -21,7 +21,7 @@ enabled tasks; the Role grants only the verbs needed for those tasks.
 To extend, add a rule branch in the `migration.tasks` helper.
 */}}
 {{- $tasks := fromYaml (include "migration.tasks" .) -}}
-{{- if include "migration.needsHook" . -}}
+{{- if or $tasks.deleteService $tasks.deleteDeployment $tasks.deleteDaemonsets -}}
 {{- $fullname := include "x509-certificate-exporter.fullname" . -}}
 {{- $name := printf "%s-pre-upgrade" $fullname -}}
 {{- /* Kubernetes copies the Job name into a label limited to 63 characters.
@@ -55,7 +55,7 @@ metadata:
     helm.sh/hook-weight: "-5"
     helm.sh/hook-delete-policy: before-hook-creation,hook-succeeded
 rules:
-  {{- include "migration.roleRules" . | nindent 2 }}
+  {{- include "migration.roleRules" $tasks | nindent 2 }}
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: RoleBinding

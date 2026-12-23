@@ -577,23 +577,9 @@ so the Role's verbs and the Job's args stay in sync automatically.
 {{- $tasks | toYaml -}}
 {{- end -}}
 
-{{/*
-Truthy ("true") iff at least one migration task is enabled. Used to
-gate the entire pre-upgrade hook bundle (SA + Role + RoleBinding +
-Job).
-*/}}
-{{- define "migration.needsHook" -}}
-{{- $tasks := fromYaml (include "migration.tasks" .) -}}
-{{- if or $tasks.deleteService $tasks.deleteDeployment $tasks.deleteDaemonsets -}}true{{- end -}}
-{{- end -}}
-
-{{/*
-Build the Role's `rules:` list as the union of the verbs needed by the
-enabled tasks. Returns a YAML list (no leading newline) suitable for
-`{{ include "migration.roleRules" . | nindent 2 }}` under `rules:`.
-*/}}
+{{/* Use the same tasks as the Job even if the cluster changes during rendering. */}}
 {{- define "migration.roleRules" -}}
-{{- $tasks := fromYaml (include "migration.tasks" .) -}}
+{{- $tasks := . -}}
 {{- $rules := list -}}
 {{- if $tasks.deleteService -}}
 {{- $rules = append $rules (dict "apiGroups" (list "") "resources" (list "services") "verbs" (list "get" "list" "delete")) -}}

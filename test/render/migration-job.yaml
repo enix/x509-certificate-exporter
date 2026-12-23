@@ -16,8 +16,13 @@ hostPathsExporter:
       watchFiles: [/etc/node.pem]
 extraDeploy:
   - |
-    {{- define "migration.prevVersion" -}}3.20.0{{- end -}}
+    {{- define "migration.prevVersion" -}}
+      {{- if .versionRead }}{{ fail "migration looked up the version twice" }}{{ end -}}
+      {{- $_ := set . "versionRead" true -}}
+      3.20.0
+    {{- end -}}
     {{- $hook := print .Template.BasePath "/migrations/pre-upgrade.yaml" -}}
+    {{- $short := deepCopy . -}}
     {{- $resources := dict -}}
     {{- range $manifest := splitList "\n---\n" (include $hook .) -}}
       {{- $resource := fromYaml $manifest -}}
@@ -35,7 +40,6 @@ extraDeploy:
       {{- fail "migration Job must use imagePullSecrets" -}}
     {{- end -}}
     {{- /* A 51-character base fits with its suffix without shortening. */ -}}
-    {{- $short := deepCopy . -}}
     {{- $_ := set $short.Values "fullnameOverride" "very-long-release-name-production-x509-certificates" -}}
     {{- $shortJob := splitList "\n---\n" (include $hook $short) | last | fromYaml -}}
     apiVersion: v1

@@ -2,6 +2,7 @@ rbacProxy:
   enabled: true
   tls:
     existingSecretName: serving-cert
+    rotationId: ignored
 prometheusServiceMonitor:
   tlsConfig:
     serverName: exporter.example.org

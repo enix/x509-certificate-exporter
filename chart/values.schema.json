@@ -1148,6 +1148,12 @@
             "existingSecretName": {
               "default": "",
               "type": "string"
+            },
+            "rotationId": {
+              "default": "",
+              "maxLength": 128,
+              "pattern": "^$|^[a-zA-Z0-9][a-zA-Z0-9._-]*$",
+              "type": "string"
             }
           },
           "required": [

@@ -554,9 +554,22 @@ prometheusPodMonitor:
 
 #### Renewing the RBAC proxy certificate
 
-The chart's self-signed certificate lasts 365 days. Helm reuses the
-existing Secret on upgrade, even after expiry. Offline renders such
-as `helm template` cannot look it up and generate a new pair each time.
+The chart's self-signed certificate lasts 365 days. By default Helm
+reuses the existing pair on upgrade, even after expiry.
+
+To renew it, add `--set-string rbacProxy.tls.rotationId=renew-1` to
+your usual `helm upgrade` before expiry. Helm records the ID on the
+Secret. Repeating or clearing it keeps the same pair. Choose a different
+ID for the next renewal. This requires a connected upgrade. Offline
+renders such as `helm template` generate a new pair every time.
+A rollback can restore an expired pair from an older revision.
+
+The proxy and Prometheus load the new certificate independently, so
+scrapes may fail briefly. Update any clients that pin the old certificate.
+With `existingSecretName`, Helm ignores `rotationId` and leaves renewal
+to the Secret owner.
+
+##### Automatic renewal with cert-manager
 
 For automatic renewal, use a separate serving Secret signed by a stable
 CA. The [cert-manager example][proxy-example] requests the Service DNS
@@ -785,6 +798,7 @@ to reload the pair. Keep the CA bundle separate from the serving key.
 | rbac.hostPathsExporter.clusterRoleBindingAnnotations | object | `{}` | Annotations added to the ClusterRoleBinding for the hostPath exporters |
 | rbacProxy.enabled | bool | `false` | Expose metrics through kube-rbac-proxy over HTTPS. The exporter keeps HTTP health probes on its separate listener. The proxy uses TCP probes on the metrics port with the same timing. |
 | rbacProxy.tls.existingSecretName | string | `""` | Pre-provisioned Secret carrying `tls.crt` + `tls.key` for the kube-rbac-proxy serving cert. When empty, the chart auto-generates a self-signed cert at install time and reuses it across upgrades via `lookup`. Set this to a cert-manager-managed Secret (or similar) for a cert with a real chain you can rotate independently. |
+| rbacProxy.tls.rotationId | string | `""` | Set a new ID (e.g. `renew-1`) to replace the self-signed certificate on a connected Helm upgrade. Start with a letter or digit and use up to 128 ASCII letters, digits, dots, underscores or hyphens. Keeping or clearing the ID reuses the pair. Ignored with `existingSecretName`. |
 | rbacProxy.image.registry | string | `"quay.io"` | kube-rbac-proxy image registry. Empty string opts out of the registry prefix and lets the CRI fall back to its configured default (typically docker.io). |
 | rbacProxy.image.repository | string | `"brancz/kube-rbac-proxy"` | kube-rbac-proxy image repository |
 | rbacProxy.image.tag | string | `"v0.23.1"` | kube-rbac-proxy image tag |

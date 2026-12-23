@@ -47,6 +47,7 @@ func checkProxyFixture(name, rendered string) error {
 	for {
 		var doc struct {
 			Kind string
+			Type string
 			Spec struct {
 				Endpoints    []endpoint
 				PodEndpoints []endpoint `yaml:"podMetricsEndpoints"`
@@ -65,6 +66,9 @@ func checkProxyFixture(name, rendered string) error {
 			break
 		} else if err != nil {
 			return err
+		}
+		if name == "rbacproxy-custom-tls" && doc.Kind == "Secret" && doc.Type == "kubernetes.io/tls" {
+			return errors.New("existingSecretName must suppress the generated TLS Secret")
 		}
 		if doc.Kind != kind {
 			continue

@@ -554,9 +554,22 @@ prometheusPodMonitor:
 
 #### Renewing the RBAC proxy certificate
 
-The chart's self-signed certificate lasts 365 days. Helm reuses the
-existing Secret on upgrade, even after expiry. Offline renders such
-as `helm template` cannot look it up and generate a new pair each time.
+The chart's self-signed certificate lasts 365 days. By default Helm
+reuses the existing pair on upgrade, even after expiry.
+
+To renew it, add `--set-string rbacProxy.tls.rotationId=renew-1` to
+your usual `helm upgrade` before expiry. Helm records the ID on the
+Secret. Repeating or clearing it keeps the same pair. Choose a different
+ID for the next renewal. This requires a connected upgrade. Offline
+renders such as `helm template` generate a new pair every time.
+A rollback can restore an expired pair from an older revision.
+
+The proxy and Prometheus load the new certificate independently, so
+scrapes may fail briefly. Update any clients that pin the old certificate.
+With `existingSecretName`, Helm ignores `rotationId` and leaves renewal
+to the Secret owner.
+
+##### Automatic renewal with cert-manager
 
 For automatic renewal, use a separate serving Secret signed by a stable
 CA. The [cert-manager example][proxy-example] requests the Service DNS

@@ -1232,6 +1232,16 @@ rbacProxy:
     # via `lookup`. Set this to a cert-manager-managed Secret (or
     # similar) for a cert with a real chain you can rotate independently.
     existingSecretName: ""
+    # @schema
+    # type: string
+    # maxLength: 128
+    # pattern: '^$|^[a-zA-Z0-9][a-zA-Z0-9._-]*$'
+    # @schema
+    # -- Set a new ID (e.g. `renew-1`) to replace the self-signed certificate
+    # on a connected Helm upgrade. Start with a letter or digit and use up to
+    # 128 ASCII letters, digits, dots, underscores or hyphens. Keeping or
+    # clearing the ID reuses the pair. Ignored with `existingSecretName`.
+    rotationId: ""
   image:
     # -- kube-rbac-proxy image registry. Empty string opts out of the registry prefix and lets the CRI fall back to its configured default (typically docker.io).
     registry: quay.io

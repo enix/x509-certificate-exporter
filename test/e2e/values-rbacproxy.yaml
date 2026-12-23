@@ -18,6 +18,8 @@ prometheusRules:
 
 rbacProxy:
   enabled: true
+  tls:
+    rotationId: fixture-1
 
 # The upstream still supports HTTP response headers behind the proxy.
 webConfiguration: |

@@ -18,6 +18,7 @@
 package e2e
 
 import (
+	"bytes"
 	"context"
 	"crypto/tls"
 	"crypto/x509"
@@ -34,6 +35,7 @@ import (
 	authv1 "k8s.io/api/authentication/v1"
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/util/yaml"
 	"k8s.io/client-go/kubernetes"
 	"k8s.io/client-go/tools/clientcmd"
 )
@@ -95,9 +97,7 @@ func requestToken(t *testing.T, cs *kubernetes.Clientset, ns, sa string) string 
 	return got.Status.Token
 }
 
-// Match the monitors' trust anchor and Service DNS name even though
-// the e2e client reaches the proxy through a localhost port-forward.
-func newRbacproxyClient(t *testing.T, cs *kubernetes.Clientset) *http.Client {
+func rbacproxySecret(t *testing.T, cs *kubernetes.Clientset) *corev1.Secret {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 	defer cancel()
@@ -106,9 +106,17 @@ func newRbacproxyClient(t *testing.T, cs *kubernetes.Clientset) *http.Client {
 	if err != nil {
 		t.Fatalf("get proxy TLS Secret %s: %v", secretName, err)
 	}
+	return secret
+}
+
+// Match the monitors' trust anchor and Service DNS name even though
+// the e2e client reaches the proxy through a localhost port-forward.
+func newRbacproxyClient(t *testing.T, cs *kubernetes.Clientset) *http.Client {
+	t.Helper()
+	secret := rbacproxySecret(t, cs)
 	roots := x509.NewCertPool()
 	if !roots.AppendCertsFromPEM(secret.Data[corev1.TLSCertKey]) {
-		t.Fatalf("no valid certificate in %s/%s", secretName, corev1.TLSCertKey)
+		t.Fatalf("no valid certificate in %s/%s", secret.Name, corev1.TLSCertKey)
 	}
 	return &http.Client{
 		Timeout: 10 * time.Second,
@@ -119,6 +127,52 @@ func newRbacproxyClient(t *testing.T, cs *kubernetes.Clientset) *http.Client {
 				MinVersion: tls.VersionTLS12,
 			},
 		},
+	}
+}
+
+// Exercise lookup against the installed Secret without disrupting live scrapes.
+func TestRbacproxyRotation(t *testing.T) {
+	const annotation = "x509-certificate-exporter.enix.io/rotation-id"
+	live := rbacproxySecret(t, k8sClient(t))
+	if live.Annotations[annotation] != "fixture-1" {
+		t.Fatal("expected the initial rotation ID on the installed Secret")
+	}
+	for _, tc := range []struct {
+		name, requested, want string
+		rotate                bool
+	}{
+		{"Repeat", "fixture-1", "fixture-1", false},
+		{"Clear", "", "fixture-1", false},
+		{"Change", "fixture-2", "fixture-2", true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
+			defer cancel()
+			cmd := exec.CommandContext(ctx, "helm", "template", rbacproxyNamespace, "../../chart",
+				"--namespace", rbacproxyNamespace, "--values", "values-rbacproxy.yaml",
+				"--is-upgrade", "--dry-run=server", "--show-only", "templates/rbacproxy-tls.secret.yaml",
+				"--set-string", "rbacProxy.tls.rotationId="+tc.requested)
+			cmd.Stderr = os.Stderr
+			out, err := cmd.Output()
+			if err != nil {
+				t.Fatalf("render proxy TLS Secret: %v", err)
+			}
+			var got corev1.Secret
+			if err := yaml.Unmarshal(out, &got); err != nil {
+				t.Fatalf("decode proxy TLS Secret: %v", err)
+			}
+			if id := got.Annotations[annotation]; id != tc.want {
+				t.Errorf("rotation ID = %q, want %q", id, tc.want)
+			}
+			for _, k := range []string{corev1.TLSCertKey, corev1.TLSPrivateKeyKey} {
+				if changed := !bytes.Equal(got.Data[k], live.Data[k]); changed != tc.rotate {
+					t.Errorf("%s changed = %t, want %t", k, changed, tc.rotate)
+				}
+			}
+			if _, err := tls.X509KeyPair(got.Data[corev1.TLSCertKey], got.Data[corev1.TLSPrivateKeyKey]); err != nil {
+				t.Errorf("invalid proxy TLS pair: %v", err)
+			}
+		})
 	}
 }
 

@@ -59,7 +59,7 @@ custom_build(
         [
             'export TILT_IMAGE_REPO="${EXPECTED_REF%:*}"',
             'export TILT_IMAGE_TAG="${EXPECTED_REF##*:}"',
-            "export GORELEASER_TILT=1",
+            "export GORELEASER_LOCAL_PLATFORM=0 GORELEASER_TILT=1",
             "export IMAGE_NAME=x509-certificate-exporter",
             "goreleaser release --snapshot --skip=publish,sign,sbom,archive,before --clean",
         ]

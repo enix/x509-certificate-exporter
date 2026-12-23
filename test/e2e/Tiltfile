@@ -68,7 +68,7 @@ custom_build(
         'cd "%s"' % ROOT,
         'export TILT_IMAGE_REPO="${EXPECTED_REF%:*}"',
         'export TILT_IMAGE_TAG="${EXPECTED_REF##*:}"',
-        'export GORELEASER_TILT=1',
+        'export GORELEASER_LOCAL_PLATFORM=0 GORELEASER_TILT=1',
         'export IMAGE_NAME=x509-certificate-exporter',
         'goreleaser release --config "$E2E_RUN_DIR/goreleaser.yaml" --snapshot --skip=publish,sign,sbom,archive,before --clean',
     ]),

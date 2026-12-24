@@ -1,4 +1,5 @@
 {{- if .Values.prometheusServiceMonitor.create }}
+{{- $endpoint := dict "root" . "name" "prometheusServiceMonitor" "monitor" .Values.prometheusServiceMonitor }}
 apiVersion: monitoring.coreos.com/v1
 kind: ServiceMonitor
 metadata:
@@ -16,19 +17,13 @@ spec:
       {{- include "x509-certificate-exporter.selectorLabels" . | nindent 6 }}
   endpoints:
   - port: metrics
-    {{- with include "x509-certificate-exporter.monitorDurations" (dict "name" "prometheusServiceMonitor" "monitor" .Values.prometheusServiceMonitor) }}
+    {{- with include "x509-certificate-exporter.monitorDurations" $endpoint }}
     {{- . | trim | nindent 4 }}
     {{- end }}
     {{- if .Values.rbacProxy.enabled }}
     bearerTokenFile: /var/run/secrets/kubernetes.io/serviceaccount/token
     {{- end }}
-    {{- include "x509-certificate-exporter.monitorTLS" (dict "root" . "monitor" .Values.prometheusServiceMonitor) | nindent 4 }}
-    {{- if and .Values.rbacProxy.enabled .Values.prometheusServiceMonitor.basicAuth }}
-    {{- fail "prometheusServiceMonitor.basicAuth cannot be combined with rbacProxy.enabled: kube-rbac-proxy authenticates scrapes with the Prometheus ServiceAccount bearer token, and a monitor endpoint must define a single authentication method" }}
-    {{- end }}
-    {{- if and .Values.prometheusServiceMonitor.basicAuth (ne .Values.prometheusServiceMonitor.scheme "https") }}
-    {{- fail "prometheusServiceMonitor.basicAuth requires scheme: https — scraping with credentials over plaintext HTTP would transmit them in cleartext" }}
-    {{- end }}
+    {{- include "x509-certificate-exporter.monitorTLS" $endpoint | nindent 4 }}
     {{- with .Values.prometheusServiceMonitor.basicAuth }}
     basicAuth:
     {{- . | toYaml | nindent 6 }}

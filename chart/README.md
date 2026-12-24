@@ -519,6 +519,13 @@ in `webConfiguration`. The chart mounts it from a Secret and sets
 `server.webConfigFile`. An existing Secret named by
 `webConfigurationExistingSecret` takes precedence.
 
+When `webConfiguration` enables TLS, both the ServiceMonitor and the
+PodMonitor use HTTPS automatically. With `webConfigurationExistingSecret`,
+set `scheme: https` on each enabled monitor if the external file enables
+TLS. Helm cannot read that file. For a private CA or a certificate issued
+to a DNS name, set `tlsConfig.ca` or `tlsConfig.serverName` as needed.
+The [mTLS example][mtls-example] also supplies a client certificate and key.
+
 For Kubernetes TokenReview, set `rbacProxy.enabled=true`. The proxy
 terminates TLS and forwards plain HTTP to the exporter on loopback.
 Helm rejects inline settings that enable TLS or require Basic
@@ -551,6 +558,7 @@ prometheusPodMonitor:
 ```
 
 [web-config]: https://prometheus.io/docs/prometheus/latest/configuration/https/
+[mtls-example]: https://github.com/enix/x509-certificate-exporter/blob/main/docs/examples/secrets-tuned.values.yaml
 
 #### Renewing the RBAC proxy certificate
 
@@ -734,8 +742,8 @@ to reload the pair. Keep the CA bundle separate from the serving key.
 | prometheusServiceMonitor.extraAnnotations | object | `{}` | Additional annotations to add to ServiceMonitor objects |
 | prometheusServiceMonitor.metricRelabelings | list | `[]` | Metric relabel config for the ServiceMonitor, see: https://github.com/prometheus-operator/prometheus-operator/blob/main/Documentation/api-reference/api.md#monitoring.coreos.com/v1.Endpoint |
 | prometheusServiceMonitor.relabelings | list | `[]` | Relabel config for the ServiceMonitor, see: https://github.com/prometheus-operator/prometheus-operator/blob/main/Documentation/api-reference/api.md#monitoring.coreos.com/v1.Endpoint |
-| prometheusServiceMonitor.scheme | string | `"http"` | Scrape scheme for the ServiceMonitor. The RBAC proxy always uses HTTPS. |
-| prometheusServiceMonitor.basicAuth | object | `{}` | BasicAuth credentials for the ServiceMonitor endpoint (Secret key selectors for `username` and `password`). Requires `scheme: https` (the chart refuses to render credentials over plaintext HTTP) and is mutually exclusive with `rbacProxy.enabled`, which authenticates scrapes with the Prometheus ServiceAccount bearer token — the chart refuses to render both. See: https://github.com/prometheus-operator/prometheus-operator/blob/main/Documentation/api-reference/api.md#monitoring.coreos.com/v1.BasicAuth |
+| prometheusServiceMonitor.scheme | string | `"http"` | Scrape scheme for the ServiceMonitor. The RBAC proxy or TLS enabled in the active inline `webConfiguration` forces HTTPS. Set `https` explicitly for TLS in `webConfigurationExistingSecret`. |
+| prometheusServiceMonitor.basicAuth | object | `{}` | [BasicAuth](https://github.com/prometheus-operator/prometheus-operator/blob/main/Documentation/api-reference/api.md#monitoring.coreos.com/v1.BasicAuth) credentials for the ServiceMonitor (Secret key selectors for `username` and `password`). Requires HTTPS and excludes `rbacProxy.enabled`. |
 | prometheusServiceMonitor.tlsConfig | object | `{}` | ServiceMonitor TLS settings. With the proxy the chart supplies the Service DNS name and trusts the generated certificate. Set `ca` for an external private CA. |
 | prometheusPodMonitor.create | bool | `false` | Should a PodMonitor object be installed to scrape this exporter. For prometheus-operator (kube-prometheus) users. |
 | prometheusPodMonitor.scrapeInterval | string | `"60s"` | PodMonitor scrape interval as a Prometheus duration (e.g. `1m30s`). Set to `""` to inherit the global interval. |
@@ -743,9 +751,9 @@ to reload the pair. Keep the CA bundle separate from the serving key.
 | prometheusPodMonitor.extraLabels | object | `{}` | Additional labels to add to PodMonitor objects |
 | prometheusPodMonitor.metricRelabelings | list | `[]` | Metric relabel config for the PodMonitor, see: https://github.com/prometheus-operator/prometheus-operator/blob/main/Documentation/api-reference/api.md#monitoring.coreos.com/v1.Endpoint |
 | prometheusPodMonitor.relabelings | list | `[]` | Relabel config for the PodMonitor, see: https://github.com/prometheus-operator/prometheus-operator/blob/main/Documentation/api-reference/api.md#monitoring.coreos.com/v1.Endpoint |
-| prometheusPodMonitor.scheme | string | `"http"` | Scrape scheme for the PodMonitor. The RBAC proxy always uses HTTPS. |
+| prometheusPodMonitor.scheme | string | `"http"` | Scrape scheme for the PodMonitor. The RBAC proxy or TLS enabled in the active inline `webConfiguration` forces HTTPS. Set `https` explicitly for TLS in `webConfigurationExistingSecret`. |
 | prometheusPodMonitor.authorization | object | `{}` | Set `credentials.name` and `credentials.key` to reference a bearer token in a Secret in the PodMonitor namespace. Required with the RBAC proxy. Requires HTTPS and excludes `basicAuth`. |
-| prometheusPodMonitor.basicAuth | object | `{}` | BasicAuth credentials for the PodMonitor endpoint (Secret key selectors for `username` and `password`). Requires `scheme: https` (the chart refuses to render credentials over plaintext HTTP) and is mutually exclusive with `rbacProxy.enabled`, which authenticates scrapes with the Prometheus ServiceAccount bearer token — the chart refuses to render both. See: https://github.com/prometheus-operator/prometheus-operator/blob/main/Documentation/api-reference/api.md#monitoring.coreos.com/v1.BasicAuth |
+| prometheusPodMonitor.basicAuth | object | `{}` | [BasicAuth](https://github.com/prometheus-operator/prometheus-operator/blob/main/Documentation/api-reference/api.md#monitoring.coreos.com/v1.BasicAuth) credentials for the PodMonitor (Secret key selectors for `username` and `password`). Requires HTTPS and excludes `rbacProxy.enabled`. |
 | prometheusPodMonitor.tlsConfig | object | `{}` | PodMonitor TLS settings. With the proxy the chart supplies the Service DNS name and trusts the generated certificate. Set `ca` for an external private CA. |
 | prometheusRules.create | bool | `true` | Should a PrometheusRule object be installed to alert on certificate expiration. For prometheus-operator (kube-prometheus) users. |
 | prometheusRules.rulePrefix | string | `""` | Prefix prepended to the alert rule names of PrometheusRule rules |

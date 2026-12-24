@@ -1,0 +1,9 @@
+kind: ServiceMonitor
+scheme: https
+basicAuth:
+name: scrape-creds
+serverName: exporter.example.org
+name: scrape-ca
+kind: PodMonitor
+authorization:
+name: metrics-reader

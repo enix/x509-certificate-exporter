@@ -69,14 +69,8 @@
       {{- fail (printf "webConfiguration.%s must be a mapping" $section) -}}
     {{- end -}}
   {{- end -}}
-  {{- /* Match exporter-toolkit TLSConfig.IsEnabled. Version or cipher
-        preferences alone do not enable the TLS listener. */ -}}
-  {{- $tls := $web.tls_server_config | default dict -}}
-  {{- range $field := list "cert" "cert_file" "key" "key_file" "client_ca" "client_ca_file" "client_auth_type" -}}
-    {{- $value := index $tls $field -}}
-    {{- if and (not (kindIs "invalid" $value)) (ne (toString $value) "") -}}
-      {{- fail "webConfiguration.tls_server_config cannot be combined with rbacProxy.enabled. Configure TLS on the proxy or disable the proxy" -}}
-    {{- end -}}
+  {{- if include "x509-certificate-exporter.webTLSEnabled" $web -}}
+    {{- fail "webConfiguration.tls_server_config cannot be combined with rbacProxy.enabled. Configure TLS on the proxy or disable the proxy" -}}
   {{- end -}}
   {{- if $web.basic_auth_users -}}
     {{- fail "webConfiguration.basic_auth_users cannot be combined with rbacProxy.enabled. Remove Basic authentication or disable the proxy" -}}

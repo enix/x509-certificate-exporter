@@ -1,0 +1,1 @@
+prometheusPodMonitor.basicAuth requires scheme: https

@@ -1,0 +1,9 @@
+# Only the Secret is mounted. The unused inline TLS must not enable credentials.
+webConfigurationExistingSecret: custom-web
+webConfiguration: |
+  tls_server_config: {cert_file: /unused.crt, key_file: /unused.key}
+prometheusPodMonitor:
+  create: true
+  basicAuth:
+    username: {name: scrape-creds, key: username}
+    password: {name: scrape-creds, key: password}

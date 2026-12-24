@@ -1,0 +1,16 @@
+webConfiguration: |
+  tls_server_config:
+    cert_file: /etc/tls/server.crt
+    key_file: /etc/tls/server.key
+prometheusServiceMonitor:
+  basicAuth:
+    username: {name: scrape-creds, key: username}
+    password: {name: scrape-creds, key: password}
+  tlsConfig:
+    serverName: exporter.example.org
+    ca:
+      secret: {name: scrape-ca, key: ca.crt}
+prometheusPodMonitor:
+  create: true
+  authorization:
+    credentials: {name: metrics-reader, key: token}

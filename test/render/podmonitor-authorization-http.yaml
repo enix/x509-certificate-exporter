@@ -1,3 +1,6 @@
+# Version preferences alone leave the exporter on HTTP.
+webConfiguration: |
+  tls_server_config: {min_version: TLS12}
 prometheusPodMonitor:
   create: true
   authorization:

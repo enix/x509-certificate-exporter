@@ -519,6 +519,13 @@ in `webConfiguration`. The chart mounts it from a Secret and sets
 `server.webConfigFile`. An existing Secret named by
 `webConfigurationExistingSecret` takes precedence.
 
+When `webConfiguration` enables TLS, both the ServiceMonitor and the
+PodMonitor use HTTPS automatically. With `webConfigurationExistingSecret`,
+set `scheme: https` on each enabled monitor if the external file enables
+TLS. Helm cannot read that file. For a private CA or a certificate issued
+to a DNS name, set `tlsConfig.ca` or `tlsConfig.serverName` as needed.
+The [mTLS example][mtls-example] also supplies a client certificate and key.
+
 For Kubernetes TokenReview, set `rbacProxy.enabled=true`. The proxy
 terminates TLS and forwards plain HTTP to the exporter on loopback.
 Helm rejects inline settings that enable TLS or require Basic
@@ -551,6 +558,7 @@ prometheusPodMonitor:
 ```
 
 [web-config]: https://prometheus.io/docs/prometheus/latest/configuration/https/
+[mtls-example]: https://github.com/enix/x509-certificate-exporter/blob/main/docs/examples/secrets-tuned.values.yaml
 
 #### Renewing the RBAC proxy certificate
 

@@ -1,4 +1,5 @@
 {{- if .Values.prometheusPodMonitor.create }}
+{{- $endpoint := dict "root" . "name" "prometheusPodMonitor" "monitor" .Values.prometheusPodMonitor }}
 apiVersion: monitoring.coreos.com/v1
 kind: PodMonitor
 metadata:
@@ -12,16 +13,10 @@ spec:
       {{- include "x509-certificate-exporter.selectorLabels" . | nindent 6 }}
   podMetricsEndpoints:
   - port: metrics
-    {{- with include "x509-certificate-exporter.monitorDurations" (dict "name" "prometheusPodMonitor" "monitor" .Values.prometheusPodMonitor) }}
+    {{- with include "x509-certificate-exporter.monitorDurations" $endpoint }}
     {{- . | trim | nindent 4 }}
     {{- end }}
-    {{- include "x509-certificate-exporter.monitorTLS" (dict "root" . "monitor" .Values.prometheusPodMonitor) | nindent 4 }}
-    {{- if and .Values.rbacProxy.enabled .Values.prometheusPodMonitor.basicAuth }}
-    {{- fail "prometheusPodMonitor.basicAuth cannot be combined with rbacProxy.enabled: kube-rbac-proxy authenticates scrapes with the Prometheus ServiceAccount bearer token, and a monitor endpoint must define a single authentication method" }}
-    {{- end }}
-    {{- if and .Values.prometheusPodMonitor.basicAuth (ne .Values.prometheusPodMonitor.scheme "https") }}
-    {{- fail "prometheusPodMonitor.basicAuth requires scheme: https — scraping with credentials over plaintext HTTP would transmit them in cleartext" }}
-    {{- end }}
+    {{- include "x509-certificate-exporter.monitorTLS" $endpoint | nindent 4 }}
     {{- $credentials := (default dict .Values.prometheusPodMonitor.authorization).credentials }}
     {{- if and .Values.rbacProxy.enabled (not $credentials) }}
     {{- fail "prometheusPodMonitor.authorization.credentials must reference a Secret by name and key when rbacProxy.enabled is true" }}
@@ -29,9 +24,6 @@ spec:
     {{- with $credentials }}
     {{- if $.Values.prometheusPodMonitor.basicAuth }}
     {{- fail "prometheusPodMonitor.authorization cannot be combined with prometheusPodMonitor.basicAuth" }}
-    {{- end }}
-    {{- if not (or $.Values.rbacProxy.enabled (eq $.Values.prometheusPodMonitor.scheme "https")) }}
-    {{- fail "prometheusPodMonitor.authorization requires scheme: https" }}
     {{- end }}
     authorization:
       type: Bearer

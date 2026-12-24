@@ -1,85 +1,78 @@
 name: Release
 
-# Triggered by pushing a vX.Y.Z tag, optionally with a prerelease suffix.
-# After the pre-release checks, two jobs publish the release artifacts.
-#
-#   0. check       — `task check` (lint + tests + security) on the tagged
-#                    commit, by re-using the same three workflows that
-#                    gate every PR (lint.yaml / security.yaml / test.yaml).
-#                    Each gate runs on isolated runners with NO access to
-#                    the `release` Environment, so a misbehaving check
-#                    never sees the push secrets. The release jobs (1-2
-#                    below) `needs:` every gate; a single failure
-#                    short-circuits the whole workflow before any
-#                    artifact moves.
-#   1. goreleaser  — builds binaries × OS/arch, archives, checksums,
-#                    container images (busybox + scratch, multi-arch,
-#                    pushed to ghcr/quay/docker.io), cosign-signs
-#                    everything, creates a draft GitHub Release.
-#                    Also produces a SLSA Build Level 3 provenance
-#                    attestation over all binaries via GitHub's native
-#                    `actions/attest-build-provenance`. Driven by
-#                    .goreleaser.yaml + the attest step at the tail.
-#   2. chart       — packages and signs the OCI chart, then triggers the
-#                    classic index update on charts.enix.io so the
-#                    `helm repo add` install path keeps working.
-#
-# GoReleaser signs each multi-platform index. Syft and Cosign generate
-# and attest a separate CycloneDX SBOM for each platform manifest.
-#
-# Verification by consumers (commands shown for the upstream repo;
-# substitute the source-uri / certificate-identity / owner for forks):
-#   - Binary:   gh attestation verify <archive> --owner enix
-#   - Image:    cosign verify <ref> --certificate-identity-regexp '...' --certificate-oidc-issuer https://token.actions.githubusercontent.com
-#   - SBOM:     cosign verify-attestation <repo>@<platform-digest> --type cyclonedx --certificate-identity-regexp ...
-#   - Chart:    cosign verify <chart-oci-ref> --certificate-identity-regexp '...' --certificate-oidc-issuer https://token.actions.githubusercontent.com
-#
-# Manual setup required:
-#   - Repo environment "release" with required reviewers (Settings → Environments)
-#   - Environment variables on the `release` env (no fallbacks — workflow fails fast):
-#       - IMAGE_NAME      — container image name (e.g. x509-certificate-exporter)
-#       - CHART_NAME      — Helm chart name (often == IMAGE_NAME)
-#       - CHART_REGISTRY  — OCI host/namespace where the chart is pushed,
-#                           WITHOUT the `oci://` scheme (e.g. quay.io/enix/charts)
-#   - Repo secrets:
-#       - quay.io      → QUAY_USERNAME, QUAY_TOKEN
-#       - docker.io    → DOCKERHUB_USERNAME, DOCKERHUB_TOKEN
-#       - ghcr.io      → no secret needed (uses workflow GITHUB_TOKEN)
-#   - Chart OCI registry credentials:
-#       - CHART_REGISTRY_USERNAME
-#       - CHART_REGISTRY_TOKEN
-#   - Classic Helm index update (chart job):
-#       - GH_TOKEN_PUBLISH_HELM_CHART — PAT with workflow:write on
-#                                       enix/helm-charts, to trigger
-#                                       the helmchart-publish.yml there
-#       - QUAY_USERNAME / QUAY_TOKEN  — reused from image registry creds
-#   - Branch protection on main configured separately
-
+# tag.yaml dispatches this workflow on the signed tag. A manual push
+# passes the same checks. The draft stays unpublished for review.
 on:
+  workflow_dispatch:
   push:
     tags:
       - "v[0-9]+.[0-9]+.[0-9]+"
-      - "v[0-9]+.[0-9]+.[0-9]+-*"
+      - "v[0-9]+.[0-9]+.[0-9]+-rc.[0-9]+"
 
 permissions: {}
 
 concurrency:
-  group: release-${{ github.ref }}
+  # All releases share the floating image tags and the chart repository.
+  group: release-publication
   cancel-in-progress: false
 
 jobs:
-  # ─── 0. Pre-release gates (`task check`) ─────────────────────────────────
-  # Three reusable workflows — same ones that gate every PR — re-run
-  # on the tagged commit. Each runs on its own runner (strict isolation
-  # from the build environment) and intentionally has NO access to the
-  # `release` Environment, so a misbehaving gate never sees the push
-  # secrets. The release jobs below `needs:` all three; a single failure
-  # aborts before anything moves to a registry.
-  #
-  # Ordering: `security` runs first; `lint` and `test` `needs:` it so a
-  # secret leak / vuln finding short-circuits the rest of the gate
-  # before consuming CI minutes on lint and tests.
+  tag:
+    name: Verify the release tag
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    outputs:
+      object: ${{ steps.verify.outputs.object }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Check signature, branch and version
+        id: verify
+        env:
+          RELEASE_GPG_PUBLIC_KEY: ${{ vars.RELEASE_GPG_PUBLIC_KEY }}
+          RELEASE_GPG_FINGERPRINT: ${{ vars.RELEASE_GPG_FINGERPRINT }}
+        run: |
+          set -euo pipefail
+          if [[ ! "$GITHUB_REF" =~ ^refs/tags/v([1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-rc\.[1-9][0-9]*)?$ ]]; then
+            echo "::error::Expected a version tag (vX.Y.Z or vX.Y.Z-rc.N)"
+            exit 1
+          fi
+          major=${BASH_REMATCH[1]}
+          export GNUPGHOME="$RUNNER_TEMP/gnupg"
+          mkdir -m 700 "$GNUPGHOME"
+          gpg --batch --import <<< "$RELEASE_GPG_PUBLIC_KEY"
+          bash .github/release/verify-signature.sh tag "$GITHUB_REF"
+          head=$(git rev-parse HEAD)
+          if [[ $(git rev-parse "$GITHUB_REF^{commit}") != "$head" || $(git rev-parse "$GITHUB_SHA^{commit}") != "$head" ]] ||
+             ! git merge-base --is-ancestor HEAD origin/main; then
+            echo "::error::The signed tag must point to the checked-out commit on main"
+            exit 1
+          fi
+          if [[ $(awk '$1 == "module" {print $2}' go.mod) != "github.com/enix/x509-certificate-exporter/v$major" ]]; then
+            echo "::error::Go module major version differs from $GITHUB_REF_NAME"
+            exit 1
+          fi
+          if [[ "$GITHUB_REF_NAME" != *-rc.* ]]; then
+            git merge-base --is-ancestor HEAD origin/release || {
+              echo "::error::The stable commit must be on release"
+              exit 1
+            }
+            rc=$(git tag --list "$GITHUB_REF_NAME-rc.*" --sort=-version:refname | sed -n '1p')
+            if [[ -n "$rc" && $(git rev-parse "refs/tags/$rc^{commit}") != "$head" ]]; then
+              echo "::error::Stable release must promote the exact commit of $rc"
+              exit 1
+            fi
+          fi
+          echo "object=$(git rev-parse "$GITHUB_REF")" >> "$GITHUB_OUTPUT"
+
+  # Run all gates, including E2E, on the tagged commit before accessing
+  # release credentials.
   security:
+    needs: tag
     uses: ./.github/workflows/security.yaml
     # security.yaml is fully read-only: every scan runs through the
     # Dagger module (gitleaks is the open-source CLI — no license
@@ -99,22 +92,16 @@ jobs:
     uses: ./.github/workflows/test.yaml
     permissions:
       contents: read
-    # Every test job runs here except E2E. Its substitute: E2E gates each
-    # PR that touches the deployed flow (test.yaml path filters), and the
-    # commit about to be tagged gets a `task test:e2e` run before the tag
-    # is pushed.
-    with:
-      skip-e2e: true
 
   # ─── 1. Build, push, sign everything (binaries + images) ─────────────────
   goreleaser:
     name: Build, push & sign
-    needs: [lint, security, test]
+    needs: [tag, lint, security, test]
     runs-on: ubuntu-latest
     timeout-minutes: 60
     environment: release
     permissions:
-      contents: write # create/append the GitHub Release
+      contents: write # read the draft and upload release assets
       packages: write # push to ghcr.io
       id-token: write # OIDC for cosign keyless + SLSA provenance signing
       attestations: write # upload SLSA build provenance to the GitHub Attestations API
@@ -129,16 +116,43 @@ jobs:
           set -euo pipefail
           [ -n "${IMAGE_NAME:-}" ] || {
             echo "::error::Missing required Environment variable: IMAGE_NAME"
-            echo "::error::Set it at Settings → Environments → release → Variables"
             exit 1
           }
           echo "image_name=$IMAGE_NAME" >> "$GITHUB_OUTPUT"
 
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
-          # GoReleaser inspects git history for the changelog. Full clone
-          # avoids "shallow clone" warnings on large repos.
           fetch-depth: 0
+          persist-credentials: false
+
+      # GoReleaser selects a draft by title. Check for ambiguity and for
+      # changes to the tag while tests or approvals were pending.
+      - name: Check the signed tag and release draft
+        env:
+          TAG_OBJECT: ${{ needs.tag.outputs.object }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          if [[ $(git rev-parse "$GITHUB_REF") != "$TAG_OBJECT" ]]; then
+            echo "::error::The tag changed after verification"
+            exit 1
+          fi
+          # A retry of an older stable build would roll back :latest and :busybox.
+          if [[ "$GITHUB_REF_NAME" != *-rc.* ]]; then
+            latest=$(git tag --list 'v*' --sort=-version:refname |
+              grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | sed -n '1p')
+            if [[ "$latest" != "$GITHUB_REF_NAME" ]]; then
+              echo "::error::Cannot publish $GITHUB_REF_NAME after $latest"
+              exit 1
+            fi
+          fi
+          gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" |
+            jq -se --arg tag "$GITHUB_REF_NAME" '
+              [.[][] | select(.tag_name == $tag or (.draft and .name == $tag))] |
+              if length == 1 and (.[0] | .draft and .tag_name == $tag and .name == $tag
+                  and .prerelease == ($tag | contains("-rc.")) and (.body | test("\\S")))
+              then .[0] else error("Expected one matching draft with notes for " + $tag) end
+            ' > "$RUNNER_TEMP/draft.json"
 
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
         with:
@@ -184,9 +198,6 @@ jobs:
         with:
           version: "v2.20.6"
           args: release --clean
-        # GoReleaser uses the job's GITHUB_TOKEN and contents write
-        # permission to create the draft release and attach archives,
-        # checksums and signatures. A maintainer publishes it after review.
         # GODEBUG=http2client=0 forces HTTP/1.1 for all outbound requests
         # in the GoReleaser process. Mitigates GitHub's flaky HTTP/2
         # REFUSED_STREAM resets on uploads.github.com that cause asset
@@ -195,6 +206,27 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GODEBUG: http2client=0
+          # A stable release shares its commit with the last RC.
+          GORELEASER_CURRENT_TAG: ${{ github.ref_name }}
+
+      - name: Verify the draft notes and uploaded files
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          draft="$RUNNER_TEMP/draft.json"
+          id=$(jq -er '.id' "$draft")
+          gh api "repos/$GITHUB_REPOSITORY/releases/$id" |
+            jq -e --slurpfile before "$draft" --rawfile sums dist/checksums.txt '
+              if .draft and .body == $before[0].body and .tag_name == $before[0].tag_name
+              then . else error("The draft or its notes changed during the build") end |
+              [.assets[] | select(.state == "uploaded" and .size > 0) | .name] as $uploaded |
+              [$sums | split("\n")[] | select(length > 0) | split("  ")[1]] as $archives |
+              ($archives + ["checksums.txt", "checksums.txt.sigstore.json"] - $uploaded) as $missing |
+              if ($archives | length) == 0 then error("Empty checksums.txt")
+              elif $missing == [] then true
+              else error("Missing assets: " + ($missing | join(", "))) end
+            '
 
       # SLSA Build Level 3 provenance for every binary listed in
       # GoReleaser's dist/checksums.txt (sha256sum -c format). Signed
@@ -220,7 +252,7 @@ jobs:
   # the .tgz produced by `helm package` instead of re-building the chart.
   chart:
     name: Chart publish, sign, and index
-    needs: goreleaser # the chart references the just-pushed images
+    needs: [tag, goreleaser] # the chart references the just-pushed images
     runs-on: ubuntu-latest
     timeout-minutes: 20
     environment: release
@@ -242,10 +274,20 @@ jobs:
           [ -n "${CHART_REGISTRY:-}" ] || missing+=("CHART_REGISTRY")
           if [ ${#missing[@]} -gt 0 ]; then
             echo "::error::Missing required Environment variable(s): ${missing[*]}"
-            echo "::error::Set them at Settings → Environments → release → Variables"
             exit 1
           fi
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - name: Check that the signed tag still matches the images
+        env:
+          TAG_OBJECT: ${{ needs.tag.outputs.object }}
+        run: |
+          set -euo pipefail
+          if [[ $(git rev-parse "$GITHUB_REF") != "$TAG_OBJECT" ]]; then
+            echo "::error::The tag changed after verification"
+            exit 1
+          fi
       - uses: azure/setup-helm@2f5e7bc67f1f9972ab16657bb795f36d8f04de0e # v5
         with:
           version: "4.3.3"
@@ -328,7 +370,10 @@ jobs:
           # directory prefix in the layer path, so cd into dist/ first
           # so the file is pushed as "index-latest.yaml" at the root,
           # not "dist/index-latest.yaml".
-          (cd dist && oras push "${CHART_REGISTRY}/${CHART_NAME}:index-latest.yaml" \
+          # The downstream workflow can start after a subsequent release.
+          # Preserve the rolling tag but dispatch with a version-specific one.
+          index_tag="index-${version}.yaml"
+          (cd dist && oras push "${CHART_REGISTRY}/${CHART_NAME}:index-latest.yaml,${index_tag}" \
             --artifact-type application/yaml \
             index-latest.yaml:application/yaml)
 
@@ -337,5 +382,5 @@ jobs:
           # strip that prefix from CHART_REGISTRY if present.
           index_registry="${CHART_REGISTRY#quay.io/}"
           gh workflow run helmchart-publish.yml \
-            -f "index_path=${index_registry}/${CHART_NAME}:index-latest.yaml" \
+            -f "index_path=${index_registry}/${CHART_NAME}:${index_tag}" \
             --repo enix/helm-charts

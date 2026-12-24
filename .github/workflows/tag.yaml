@@ -1,0 +1,163 @@
+name: Tag a release
+
+on:
+  workflow_dispatch:
+    inputs:
+      dry-run:
+        description: Preview the version and release notes without publishing
+        type: boolean
+        default: true
+      allow-major:
+        description: Allow a breaking change to start a new major version
+        type: boolean
+        default: false
+
+permissions: {}
+
+concurrency:
+  group: tag-release
+  cancel-in-progress: false
+
+jobs:
+  plan:
+    name: Compute the version and release notes
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    outputs:
+      tag: ${{ steps.plan.outputs.tag }}
+      candidate: ${{ steps.plan.outputs.candidate }}
+      notes: ${{ steps.notes.outputs.artifact-id }}
+    steps:
+      - name: Check the release branch
+        run: |
+          case "$GITHUB_REF" in
+            refs/heads/main|refs/heads/release) ;;
+            *) echo "::error::Select main or release"; exit 1 ;;
+          esac
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .github/release/.node-version
+          package-manager-cache: false
+      - name: Run semantic-release in a local clone
+        id: plan
+        working-directory: .github/release
+        env:
+          ALLOW_MAJOR: ${{ inputs.allow-major }}
+          DRY_RUN: ${{ inputs.dry-run }}
+        run: |
+          set -euo pipefail
+          git fetch --no-tags origin 'refs/notes/semantic-release-*:refs/notes/semantic-release-*'
+          npm ci --ignore-scripts --no-audit --no-fund
+          cd "$GITHUB_WORKSPACE"
+          node .github/release/plan.mjs
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        id: notes
+        if: ${{ !inputs.dry-run }}
+        with:
+          name: release-notes-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/notes.md
+          if-no-files-found: error
+
+  sign:
+    name: Sign ${{ needs.plan.outputs.tag }}
+    needs: plan
+    if: ${{ !inputs.dry-run }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    environment: release-signing
+    permissions:
+      contents: write
+      actions: read
+    outputs:
+      object: ${{ steps.sign.outputs.object }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 0
+      - name: Verify the candidate that fixed the release target
+        if: needs.plan.outputs.candidate != ''
+        env:
+          CANDIDATE: ${{ needs.plan.outputs.candidate }}
+          RELEASE_GPG_PUBLIC_KEY: ${{ vars.RELEASE_GPG_PUBLIC_KEY }}
+          RELEASE_GPG_FINGERPRINT: ${{ vars.RELEASE_GPG_FINGERPRINT }}
+        run: |
+          set -euo pipefail
+          export GNUPGHOME="$RUNNER_TEMP/public"
+          mkdir -m 700 "$GNUPGHOME"
+          gpg --batch --import <<< "$RELEASE_GPG_PUBLIC_KEY"
+          .github/release/verify-signature.sh tag "refs/tags/$CANDIDATE"
+          if [[ $GITHUB_REF == refs/heads/release ]]; then
+            test "$(git rev-parse "refs/tags/$CANDIDATE^{commit}")" = "$GITHUB_SHA"
+          fi
+      - name: Require a successful release build of the candidate
+        if: github.ref == 'refs/heads/release' && needs.plan.outputs.candidate != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CANDIDATE: ${{ needs.plan.outputs.candidate }}
+        run: |
+          set -euo pipefail
+          gh api "repos/$GITHUB_REPOSITORY/actions/workflows/release.yaml/runs?head_sha=$GITHUB_SHA&status=success&per_page=100" |
+            jq -e --arg tag "$CANDIDATE" --arg sha "$GITHUB_SHA" '
+              any(.workflow_runs[]; .head_branch == $tag and .head_sha == $sha)
+              or error("No successful release build of " + $tag)
+            '
+      - name: Sign and push the tag and channel note
+        id: sign
+        env:
+          TAG: ${{ needs.plan.outputs.tag }}
+          RELEASE_GPG_FINGERPRINT: ${{ vars.RELEASE_GPG_FINGERPRINT }}
+          RELEASE_GPG_PRIVATE_KEY: ${{ secrets.RELEASE_GPG_PRIVATE_KEY }}
+          RELEASE_GPG_PASSPHRASE: ${{ secrets.RELEASE_GPG_PASSPHRASE }}
+          GIT_COMMITTER_NAME: ${{ vars.RELEASE_GIT_NAME }}
+          GIT_COMMITTER_EMAIL: ${{ vars.RELEASE_GIT_EMAIL }}
+        run: |
+          set -euo pipefail
+          export GIT_AUTHOR_NAME="$GIT_COMMITTER_NAME" GIT_AUTHOR_EMAIL="$GIT_COMMITTER_EMAIL"
+          .github/release/sign-release.sh "$TAG" "$GITHUB_SHA"
+          unset RELEASE_GPG_PRIVATE_KEY RELEASE_GPG_PASSPHRASE
+          echo "object=$(git rev-parse "refs/tags/$TAG")" >> "$GITHUB_OUTPUT"
+
+  draft:
+    name: Prepare the draft and start the release
+    needs: [plan, sign]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+      actions: write
+    steps:
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          artifact-ids: ${{ needs.plan.outputs.notes }}
+          merge-multiple: true
+      - name: Create or resume the draft on the signed tag
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.plan.outputs.tag }}
+          TAG_OBJECT: ${{ needs.sign.outputs.object }}
+        run: |
+          set -euo pipefail
+          repo="repos/$GITHUB_REPOSITORY"
+          gh api "$repo/git/ref/tags/$TAG" |
+            jq -e --arg sha "$TAG_OBJECT" '.object.type == "tag" and .object.sha == $sha'
+          # A failed dispatch can be retried without signing again or overwriting edits.
+          existing=$(gh api --paginate "$repo/releases?per_page=100" |
+            jq -se --arg tag "$TAG" '
+              [.[][] | select(.tag_name == $tag or (.draft and .name == $tag))] |
+              if length == 0 then "absent"
+              elif length == 1 and (.[0] | .draft and .tag_name == $tag and .name == $tag) then "draft"
+              else error("Conflicting release for " + $tag) end')
+          if [[ $existing == absent ]]; then
+            args=()
+            if [[ "$TAG" == *-rc.* ]]; then args+=(--prerelease); fi
+            gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --verify-tag --draft \
+              --title "$TAG" --notes-file notes.md "${args[@]}"
+          fi
+          # A tag pushed with GITHUB_TOKEN does not fire the push workflow.
+          gh workflow run release.yaml --repo "$GITHUB_REPOSITORY" --ref "$TAG"

@@ -70,9 +70,9 @@ builds:
       - -trimpath
     ldflags: &build-ldflags
       - -s -w
-      - -X github.com/enix/x509-certificate-exporter/v4/internal/product.version={{.Version}}
-      - -X github.com/enix/x509-certificate-exporter/v4/internal/product.buildTime={{.Date}}
-      - -X github.com/enix/x509-certificate-exporter/v4/internal/product.gitCommit={{.FullCommit}}
+      - -X {{ .ModulePath }}/internal/product.version={{.Version}}
+      - -X {{ .ModulePath }}/internal/product.buildTime={{.Date}}
+      - -X {{ .ModulePath }}/internal/product.gitCommit={{.FullCommit}}
 
   - id: x509ce-local
     skip: '{{ if or (eq (envOrDefault "GORELEASER_LOCAL_PLATFORM" "") "1") (eq (envOrDefault "GORELEASER_TILT" "") "1") }}{{ else }}true{{ end }}'
@@ -304,47 +304,21 @@ docker_signs:
       - "${artifact}@${digest}"
     output: true
 
-# ─── GitHub Release ──────────────────────────────────────────────────────────
+# A stable version sorts above its RC when both tag the same commit.
+git:
+  prerelease_suffix: "-"
+
+# Reuse the draft and its reviewed notes. A retry replaces the files
+# uploaded by the previous attempt. Publication remains manual.
 release:
   github:
     owner: enix
     name: x509-certificate-exporter
-  # Auto-detect prerelease from semver suffix (-alpha, -beta, -rc).
   prerelease: auto
-  # Create and leave the release as a draft — the maintainer publishes
-  # it manually once the assets and changelog have been reviewed.
   draft: true
+  use_existing_draft: true
+  mode: keep-existing
+  replace_existing_artifacts: true
 
-# ─── Changelog ───────────────────────────────────────────────────────────────
 changelog:
-  use: github
-  sort: desc
-  filters:
-    exclude:
-      - "^ci[(:!]"
-      - "^chores?[(:!]"
-      - "^refactor[(:!]"
-      - "^tests?[(:!]"
-      - "^build[(:!]"
-      - "^Merge "
-  groups:
-    - title: "Security Updates"
-      regexp: "^security[(:!]"
-      order: 0
-    - title: "Features"
-      regexp: "^feat[(:!]"
-      order: 1
-    - title: "Bug Fixes"
-      regexp: "^fix[(:!]"
-      order: 2
-    - title: "Performance"
-      regexp: "^perf[(:!]"
-      order: 3
-    - title: "Dependencies"
-      regexp: "^deps[(:!]"
-      order: 4
-    - title: "Documentation"
-      regexp: "^docs?[(:!]"
-      order: 5
-    - title: "Other"
-      order: 99
+  disable: true

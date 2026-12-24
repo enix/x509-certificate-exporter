@@ -25,6 +25,7 @@ extraDeploy:
     {{- $upgrade := deepCopy . -}}
     {{- $_ := set $upgrade.Release "IsUpgrade" true -}}
     {{- $short := deepCopy $upgrade -}}
+    {{- $hosts := deepCopy $upgrade -}}
     {{- $resources := dict -}}
     {{- range $manifest := splitList "\n---\n" (include $hook $upgrade) -}}
       {{- $resource := fromYaml $manifest -}}
@@ -44,6 +45,14 @@ extraDeploy:
     {{- /* A 51-character base fits with its suffix without shortening. */ -}}
     {{- $_ := set $short.Values "fullnameOverride" "very-long-release-name-production-x509-certificates" -}}
     {{- $shortJob := splitList "\n---\n" (include $hook $short) | last | fromYaml -}}
+    {{- /* A v3 DaemonSet must not trigger deletion of an unrelated Deployment. */ -}}
+    {{- $_ := set $hosts.Values "fullnameOverride" "hosts" -}}
+    {{- $_ := set $hosts.Values.service "create" false -}}
+    {{- $_ := set $hosts.Values.secretsExporter "enabled" false -}}
+    {{- $hostHook := splitList "\n---\n" (include $hook $hosts) -}}
+    {{- $hostJob := last $hostHook | fromYaml -}}
+    {{- $hostRole := index $hostHook 1 | fromYaml -}}
+    {{- if ne (len $hostRole.rules) 1 }}{{ fail "unnecessary host-only permissions" }}{{ end -}}
     apiVersion: v1
     kind: ConfigMap
     metadata:
@@ -53,3 +62,5 @@ extraDeploy:
       unchangedName: {{ $shortJob.metadata.name | quote }}
       kubectlImage: {{ $kubectl.image | quote }}
       command: {{ $kubectl.command | join " " | quote }}
+      hostsCommand: {{ (first $hostJob.spec.template.spec.containers).command | join " " | quote }}
+      hostsResources: {{ (first $hostRole.rules).resources | join " " | quote }}

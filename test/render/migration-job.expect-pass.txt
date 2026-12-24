@@ -5,3 +5,5 @@ kubectl delete --ignore-not-found=true -n migration-system
 service/very-long-release-name-production-x509-certificate-exporter
 deployment/very-long-release-name-production-x509-certificate-exporter
 daemonset/very-long-release-name-production-x509-certificate-exporter-nodes
+hostsCommand: "kubectl delete --ignore-not-found=true -n migration-system daemonset/hosts-nodes"
+hostsResources: "daemonsets"

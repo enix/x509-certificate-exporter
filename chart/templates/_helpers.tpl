@@ -555,7 +555,8 @@ inspect each target independently and skip unrelated or unversioned objects.
   {{- if .Values.service.create -}}
     {{- $targets = append $targets (dict "apiVersion" "v1" "kind" "Service" "name" $fullname) -}}
   {{- end -}}
-  {{- if or .Values.secretsExporter.enabled .Values.cabundlesExporter.enabled -}}
+  {{- $deployment := or .Values.secretsExporter.enabled .Values.cabundlesExporter.enabled -}}
+  {{- if $deployment -}}
     {{- $name := include "x509-certificate-exporter.secretsExporterName" . -}}
     {{- $targets = append $targets (dict "apiVersion" "apps/v1" "kind" "Deployment" "name" $name "component" "secrets") -}}
   {{- end -}}
@@ -575,7 +576,7 @@ inspect each target independently and skip unrelated or unversioned objects.
       {{- if $sourceCheckout -}}{{- continue -}}{{- end -}}
       {{- if and $prev (semverCompare "<4.0.0" $prev) -}}
         {{- $_ := set $tasks "deleteService" $.Values.service.create -}}
-        {{- $_ := set $tasks "deleteDeployment" true -}}
+        {{- $_ := set $tasks "deleteDeployment" $deployment -}}
       {{- end -}}
       {{- if and $prev (semverCompare "<4.1.0" $prev) -}}
         {{- $_ := set $tasks "deleteDaemonsets" $daemonsets -}}

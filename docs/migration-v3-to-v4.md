@@ -247,8 +247,8 @@ connected upgrade, Helm reads the installed `helm.sh/chart` label to
 decide whether to run a cleanup Job before applying the new manifests.
 Recreating a controller replaces its Pods and can interrupt scrapes.
 
-- For a packaged stable v3 release, the Job deletes the Deployment, the
-  Service if enabled, and the DaemonSets named in the new values.
+- For a packaged stable v3 release, the Job deletes the Service and
+  Deployment if enabled, and the DaemonSets named in the new values.
 - A Git checkout can report `0.0.0` in both v3 and v4. In that case the
   hook checks each enabled resource owned by this Helm release. It only
   deletes the Service if its headless mode changes and only deletes a

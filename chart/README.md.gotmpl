@@ -522,7 +522,10 @@ in `webConfiguration`. The chart mounts it from a Secret and sets
 When `webConfiguration` enables TLS, both the ServiceMonitor and the
 PodMonitor use HTTPS automatically. With `webConfigurationExistingSecret`,
 set `scheme: https` on each enabled monitor if the external file enables
-TLS. Helm cannot read that file. For a private CA or a certificate issued
+TLS. The same applies when `secretsExporter.extraArgs` selects another
+file with `--web.config.file` or `--config`. Each monitor uses one scheme
+for all its targets, so keep the Deployment and DaemonSets on the same
+protocol. For a private CA or a certificate issued
 to a DNS name, set `tlsConfig.ca` or `tlsConfig.serverName` as needed.
 The [mTLS example][mtls-example] also supplies a client certificate and key.
 

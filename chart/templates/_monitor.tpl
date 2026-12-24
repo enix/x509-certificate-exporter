@@ -16,6 +16,38 @@ and monitor endpoints. Version and cipher preferences alone leave HTTP on.
 {{- end -}}
 
 {{/*
+Deployment flags can select a file Helm cannot read. Kong keeps the last
+value of each flag, then ApplyCLI applies a non-empty WebConfigFile over
+the selected YAML. DaemonSets do not receive these arguments.
+*/}}
+{{- define "x509-certificate-exporter.usesChartWebFile" -}}
+{{- $chartConfig := "/etc/x509-certificate-exporter/config.yaml" -}}
+{{- $config := $chartConfig -}}
+{{- $web := "" -}}
+{{- if or .secretsExporter.enabled .cabundlesExporter.enabled -}}
+  {{- $args := .secretsExporter.extraArgs -}}
+  {{- range $i, $arg := $args -}}
+    {{- if eq $arg "--" -}}
+      {{- break -}}
+    {{- else if hasPrefix "--web.config.file=" $arg -}}
+      {{- $web = trimPrefix "--web.config.file=" $arg -}}
+    {{- else if hasPrefix "--config=" $arg -}}
+      {{- $config = trimPrefix "--config=" $arg -}}
+    {{- else if and (hasPrefix "-C" $arg) (ne $arg "-C") -}}
+      {{- $config = trimPrefix "-C" $arg -}}
+    {{- else if lt (add1 $i) (len $args) -}}
+      {{- if eq $arg "--web.config.file" -}}
+        {{- $web = index $args (add1 $i) -}}
+      {{- else if or (eq $arg "--config") (eq $arg "-C") -}}
+        {{- $config = index $args (add1 $i) -}}
+      {{- end -}}
+    {{- end -}}
+  {{- end -}}
+{{- end -}}
+{{- if or (eq $web "/mnt/webconfig.yaml") (and (not $web) (eq $config $chartConfig)) -}}true{{- end -}}
+{{- end -}}
+
+{{/*
 Both monitors discover targets by IP. Use the Service DNS name from the
 proxy certificate and trust the chart's self-signed certificate by default.
 An external certificate uses system roots or the configured CA.
@@ -40,6 +72,7 @@ An external certificate uses system roots or the configured CA.
     {{- $_ := set $tls "ca" (dict "secret" (dict "name" $secret "key" "tls.crt")) -}}
   {{- end -}}
 {{- else if and $values.webConfiguration (not $values.webConfigurationExistingSecret)
+                (include "x509-certificate-exporter.usesChartWebFile" $values)
                 (include "x509-certificate-exporter.webTLSEnabled" (fromYaml $values.webConfiguration)) -}}
   {{- $scheme = "https" -}}
 {{- end -}}

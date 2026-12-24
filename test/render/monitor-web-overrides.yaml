@@ -1,0 +1,33 @@
+# Assert exact schemes on both endpoints. A substring check for "http"
+# also matches "https".
+webConfiguration: |
+  tls_server_config: {cert_file: /tls/server.crt, key_file: /tls/server.key}
+prometheusPodMonitor:
+  create: true
+secretsExporter:
+  extraArgs: ["--web.config.file=/other/web.yaml"]
+extraDeploy:
+  - |
+    {{- $root := deepCopy . -}}
+    {{- $cases := list
+          (dict "args" .Values.secretsExporter.extraArgs "want" "http")
+          (dict "args" (list "--web.config.file" "/other/web.yaml") "want" "http")
+          (dict "args" (list "-C/custom.yaml") "want" "http")
+          (dict "args" (list "--config" "/custom.yaml") "want" "http")
+          (dict "args" (list "--config=/custom.yaml" "--web.config.file=/mnt/webconfig.yaml") "want" "https")
+          (dict "args" (list "--web.config.file=/other/web.yaml" "--web.config.file=") "want" "https")
+          (dict "args" (list "--debug") "want" "https") -}}
+    {{- range $case := $cases -}}
+      {{- $_ := set $root.Values.secretsExporter "extraArgs" $case.args -}}
+      {{- range $file, $field := dict "servicemonitor" "endpoints" "podmonitor" "podMetricsEndpoints" -}}
+        {{- $monitor := include (printf "%s/%s.yaml" $.Template.BasePath $file) $root | fromYaml -}}
+        {{- $scheme := (first (index $monitor.spec $field)).scheme -}}
+        {{- if ne $scheme $case.want -}}
+          {{- fail (printf "%s with %v got %s, expected %s" $file $case.args $scheme $case.want) -}}
+        {{- end -}}
+      {{- end -}}
+    {{- end -}}
+    apiVersion: v1
+    kind: ConfigMap
+    metadata:
+      name: monitor-web-overrides-test

@@ -255,6 +255,11 @@ Recreating a controller replaces its Pods and can interrupt scrapes.
   Deployment or DaemonSet if its selector changes. For example, upgrading
   from the v3.21 source defaults recreates just the Service.
 
+If the first existing resource has a source version or no recognizable
+chart label, Helm checks the remaining labeled resources individually.
+This also covers controllers left at an older version by a partial upgrade.
+The cleanup Job skips resources without a matching chart label in this mode.
+
 Use `helm upgrade --dry-run=server` with your intended values to inspect
 the Job's `kubectl delete` arguments. Offline rendering cannot look up
 installed resources. If you apply rendered manifests directly, check

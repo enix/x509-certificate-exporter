@@ -51,6 +51,14 @@ extraDeploy:
     {{- $role := index $mixed 1 | fromYaml -}}
     {{- if ne (len $role.rules) 1 }}{{ fail "unnecessary migration permissions" }}{{ end -}}
     {{- $job := last $mixed | fromYaml -}}
+    {{- /* An interrupted upgrade can leave different chart labels on siblings. */ -}}
+    {{- $_ := set $two.metadata.labels "helm.sh/chart" (print .Chart.Name "-3.19.1") -}}
+    {{- $expected := join "\n---\n" $mixed | trim -}}
+    {{- if ne $expected (include $hook $upgrade | trim) }}{{ fail "missed a versioned DaemonSet after a source Service" }}{{ end -}}
+    {{- $_ := unset $service.metadata.labels "helm.sh/chart" -}}
+    {{- $_ := set $deployment.metadata.labels "helm.sh/chart" (print .Chart.Name "-3.19.1") -}}
+    {{- $_ := set $two.metadata.labels "helm.sh/chart" (print .Chart.Name "-0.0.0") -}}
+    {{- if ne $expected (include $hook $upgrade | trim) }}{{ fail "missing Service label masked a source DaemonSet" }}{{ end -}}
     apiVersion: v1
     kind: ConfigMap
     metadata:

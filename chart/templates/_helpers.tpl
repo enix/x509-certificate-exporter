@@ -524,7 +524,7 @@ Both v3 and v4 source checkouts use 0.0.0. Only recreate a resource
 owned by this Helm release when its immutable fields need to change.
 The release namespace can differ from the resource namespace.
 */}}
-{{- define "migration.sourceNeedsRecreation" -}}
+{{- define "migration.needsRecreation" -}}
 {{- $root := .root -}}
 {{- $meta := .object.metadata -}}
 {{- $annotations := $meta.annotations | default dict -}}
@@ -543,9 +543,9 @@ The release namespace can differ from the resource namespace.
 {{- end -}}
 
 {{/*
-Read each target at most once. A published version on the first existing
-resource determines the release-wide migration. For a source checkout,
-inspect each target independently and skip unrelated or unversioned objects.
+Only a published version on the first existing resource can trigger
+release-wide cleanup. An interrupted upgrade can leave mixed labels.
+After a source or unknown version, check each labeled resource separately.
 */}}
 {{- define "migration.tasks" -}}
 {{- $tasks := dict "deleteService" false "deleteDeployment" false "deleteDaemonsets" (list) -}}
@@ -567,24 +567,23 @@ inspect each target independently and skip unrelated or unversioned objects.
     {{- $targets = append $targets (dict "apiVersion" "apps/v1" "kind" "DaemonSet" "name" $name "component" (printf "host-%s" $key)) -}}
   {{- end -}}
 
-  {{- $sourceCheckout := false -}}
+  {{- $inspectIndividually := false -}}
   {{- range $target := $targets -}}
     {{- $object := include "migration.lookup" (dict "root" $ "target" $target) | fromJson -}}
     {{- if not $object -}}{{- continue -}}{{- end -}}
     {{- $prev := include "migration.versionFromLabels" (dict "chartName" $.Chart.Name "labels" $object.metadata.labels) -}}
-    {{- if not (regexMatch "^v?0[.]0[.]0([+].+)?$" $prev) -}}
-      {{- if $sourceCheckout -}}{{- continue -}}{{- end -}}
-      {{- if and $prev (semverCompare "<4.0.0" $prev) -}}
+    {{- if and (not $inspectIndividually) $prev (not (regexMatch "^v?0[.]0[.]0([+].+)?$" $prev)) -}}
+      {{- if semverCompare "<4.0.0" $prev -}}
         {{- $_ := set $tasks "deleteService" $.Values.service.create -}}
         {{- $_ := set $tasks "deleteDeployment" $deployment -}}
       {{- end -}}
-      {{- if and $prev (semverCompare "<4.1.0" $prev) -}}
+      {{- if semverCompare "<4.1.0" $prev -}}
         {{- $_ := set $tasks "deleteDaemonsets" $daemonsets -}}
       {{- end -}}
       {{- break -}}
     {{- end -}}
-    {{- $sourceCheckout = true -}}
-    {{- if include "migration.sourceNeedsRecreation" (dict "root" $ "target" $target "object" $object) -}}
+    {{- $inspectIndividually = true -}}
+    {{- if and $prev (include "migration.needsRecreation" (dict "root" $ "target" $target "object" $object)) -}}
       {{- if eq $target.kind "Service" -}}
         {{- $_ := set $tasks "deleteService" true -}}
       {{- else if eq $target.kind "Deployment" -}}

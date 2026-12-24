@@ -1,0 +1,62 @@
+# Use the chart's own manifests as the live objects. Only lookup is mocked.
+fullnameOverride: sample
+namespaceOverride: targets
+hostPathsExporter:
+  daemonSets:
+    one:
+      watchFiles: [/etc/one.pem]
+    two:
+      watchFiles: [/etc/two.pem]
+extraDeploy:
+  - |
+    {{- define "migration.lookup" -}}
+      {{- $key := printf "%s/%s" .target.kind .target.name -}}
+      {{- get .root.live $key | default dict | toJson -}}
+    {{- end -}}
+    {{- $upgrade := deepCopy . -}}
+    {{- $_ := set $upgrade.Release "IsUpgrade" true -}}
+    {{- $hook := print .Template.BasePath "/migrations/pre-upgrade.yaml" -}}
+    {{- $live := dict -}}
+    {{- $_ := set $upgrade "live" $live -}}
+    {{- range $file := list "service" "deployment" "daemonset" -}}
+      {{- range $manifest := splitList "\n---\n" (include (printf "%s/%s.yaml" $.Template.BasePath $file) $) -}}
+        {{- $obj := fromYaml $manifest -}}
+        {{- if not $obj.kind }}{{ continue }}{{ end -}}
+        {{- $_ := set $obj.metadata "annotations" (dict
+              "meta.helm.sh/release-name" $.Release.Name "meta.helm.sh/release-namespace" $.Release.Namespace) -}}
+        {{- $_ := set $live (printf "%s/%s" $obj.kind $obj.metadata.name) $obj -}}
+      {{- end -}}
+    {{- end -}}
+    {{- if ne (len $live) 4 }}{{ fail "expected four migration candidates" }}{{ end -}}
+    {{- if (include $hook $upgrade | trim) }}{{ fail "unchanged source checkout triggered cleanup" }}{{ end -}}
+    {{- $service := index $live "Service/sample" -}}
+    {{- $deployment := index $live "Deployment/sample" -}}
+    {{- $one := index $live "DaemonSet/sample-one" -}}
+    {{- $two := index $live "DaemonSet/sample-two" -}}
+    {{- /* A v3.21 checkout already has component selectors. */ -}}
+    {{- $_ := set $service.spec "clusterIP" "10.0.0.1" -}}
+    {{- $v321 := splitList "\n---\n" (include $hook $upgrade) | last | fromYaml -}}
+    {{- $_ := set $upgrade.Values.service "headless" false -}}
+    {{- if (include $hook $upgrade | trim) }}{{ fail "unchanged ClusterIP triggered cleanup" }}{{ end -}}
+    {{- /* v3.19 controllers lack the component selector. */ -}}
+    {{- range $obj := list $deployment $one $two -}}
+      {{- $_ := unset $obj.spec.selector.matchLabels "app.kubernetes.io/component" -}}
+    {{- end -}}
+    {{- $v319 := splitList "\n---\n" (include $hook $upgrade) | last | fromYaml -}}
+    {{- /* A compatible sibling and an unrelated deployment must survive. */ -}}
+    {{- $_ := set $one.spec.selector.matchLabels "app.kubernetes.io/component" "host-one" -}}
+    {{- $_ := set $deployment.metadata.annotations "meta.helm.sh/release-namespace" "other" -}}
+    {{- $_ := set $two.metadata.labels "helm.sh/chart" (print .Chart.Name "-v0.0.0_build.1") -}}
+    {{- $mixed := splitList "\n---\n" (include $hook $upgrade) -}}
+    {{- $role := index $mixed 1 | fromYaml -}}
+    {{- if ne (len $role.rules) 1 }}{{ fail "unnecessary migration permissions" }}{{ end -}}
+    {{- $job := last $mixed | fromYaml -}}
+    apiVersion: v1
+    kind: ConfigMap
+    metadata:
+      name: migration-source-test
+    data:
+      v321: {{ (first $v321.spec.template.spec.containers).command | join " " | quote }}
+      v319: {{ (first $v319.spec.template.spec.containers).command | join " " | quote }}
+      mixed: {{ (first $job.spec.template.spec.containers).command | join " " | quote }}
+      permissions: {{ (first $role.rules).resources | join " " | quote }}

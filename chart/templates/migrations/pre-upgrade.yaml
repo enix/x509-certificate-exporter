@@ -1,24 +1,6 @@
 {{/*
-Pre-upgrade hook: task-oriented cleanup driven by a version-jump rule
-table.
-
-Some chart releases force a delete-and-recreate cycle on a subset of
-in-cluster resources because Kubernetes refuses certain in-place
-mutations:
-
-  - Service.spec.clusterIP — flipped to None by the v4 default
-    `service.headless: true`.
-  - Deployment.spec.selector / DaemonSet.spec.selector — reworked
-    label sets in v3.20 and again in v4 propagate to the immutable
-    selector.
-
-The previous chart version is detected from the `helm.sh/chart` label
-of any in-cluster resource the chart owns. The `migration.tasks`
-helper walks a list of version-jump rules and OR-merges the enabled
-cleanup tasks. The Job's kubectl invocation receives the union of
-enabled tasks; the Role grants only the verbs needed for those tasks.
-
-To extend, add a rule branch in the `migration.tasks` helper.
+Run a single pre-upgrade Job for the resources selected by migration.tasks.
+An empty task list also omits its ServiceAccount, Role and RoleBinding.
 */}}
 {{- $tasks := fromYaml (include "migration.tasks" .) -}}
 {{- if or $tasks.deleteService $tasks.deleteDeployment $tasks.deleteDaemonsets -}}
@@ -134,9 +116,7 @@ spec:
         {{- if $tasks.deleteDeployment }}
         - deployment/{{ include "x509-certificate-exporter.secretsExporterName" . }}
         {{- end }}
-        {{- if $tasks.deleteDaemonsets }}
-        {{- range $n, $_ := .Values.hostPathsExporter.daemonSets }}
-        - daemonset/{{ printf "%s-%s" (include "x509-certificate-exporter.fullname" $) $n }}
-        {{- end }}
+        {{- range $name := $tasks.deleteDaemonsets }}
+        - daemonset/{{ $name }}
         {{- end }}
 {{- end }}

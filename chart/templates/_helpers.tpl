@@ -492,7 +492,7 @@ When digest is set the tag is omitted (digest is immutable).
 {{- end -}}
 
 {{/*
-Only use versions published under this chart name. A different chart
+Only use versions labeled with this chart name. A different chart
 can share a name prefix, so require a complete version after stripping it.
 Restore SemVer build metadata after removing the chart name.
 */}}
@@ -507,71 +507,91 @@ Restore SemVer build metadata after removing the chart name.
 {{- end -}}
 {{- end -}}
 
+{{/* Expose only the live fields needed for migrations. */}}
+{{- define "migration.lookup" -}}
+{{- $ns := include "x509-certificate-exporter.namespace" .root -}}
+{{- $object := lookup .target.apiVersion .target.kind $ns .target.name -}}
+{{- if $object -}}
+  {{- dict "metadata" (pick $object.metadata "labels" "annotations")
+           "spec" (pick ($object.spec | default dict) "clusterIP" "selector") | toJson -}}
+{{- else -}}
+  {{- dict | toJson -}}
+{{- end -}}
+{{- end -}}
+
 {{/*
-Detect the previous chart version from any chart-managed resource that
-is still in the cluster. Probes Service → Deployment → DaemonSets and
-returns the version stripped from the `helm.sh/chart` label of the
-first hit. Skip cleanup if that resource lacks a matching chart label.
+Both v3 and v4 source checkouts use 0.0.0. Only recreate a resource
+owned by this Helm release when its immutable fields need to change.
+The release namespace can differ from the resource namespace.
 */}}
-{{- define "migration.prevVersion" -}}
-{{- $result := "" -}}
-{{- if .Release.IsUpgrade -}}
-  {{- $ns := include "x509-certificate-exporter.namespace" . -}}
-  {{- $existingResource := dict -}}
-  {{- if .Values.service.create -}}
-    {{- $svc := lookup "v1" "Service" $ns (include "x509-certificate-exporter.fullname" .) -}}
-    {{- if $svc }}{{ $existingResource = $svc }}{{ end -}}
-  {{- end -}}
-  {{- if not $existingResource -}}
-    {{- $dep := lookup "apps/v1" "Deployment" $ns (include "x509-certificate-exporter.secretsExporterName" .) -}}
-    {{- if $dep }}{{ $existingResource = $dep }}{{ end -}}
-  {{- end -}}
-  {{- if not $existingResource -}}
-    {{- range $name, $_ := .Values.hostPathsExporter.daemonSets -}}
-      {{- if not $existingResource -}}
-        {{- $dsName := printf "%s-%s" (include "x509-certificate-exporter.fullname" $) $name -}}
-        {{- $ds := lookup "apps/v1" "DaemonSet" $ns $dsName -}}
-        {{- if $ds }}{{ $existingResource = $ds }}{{ end -}}
-      {{- end -}}
-    {{- end -}}
-  {{- end -}}
-  {{- if $existingResource -}}
-    {{- $result = include "migration.versionFromLabels" (dict "chartName" .Chart.Name "labels" $existingResource.metadata.labels) -}}
+{{- define "migration.sourceNeedsRecreation" -}}
+{{- $root := .root -}}
+{{- $meta := .object.metadata -}}
+{{- $annotations := $meta.annotations | default dict -}}
+{{- if and (eq (index $meta.labels "app.kubernetes.io/managed-by") "Helm")
+           (eq (index $annotations "meta.helm.sh/release-name") $root.Release.Name)
+           (eq (index $annotations "meta.helm.sh/release-namespace") $root.Release.Namespace) -}}
+  {{- $spec := .object.spec -}}
+  {{- if eq .target.kind "Service" -}}
+    {{- if ne (eq $spec.clusterIP "None") $root.Values.service.headless -}}true{{- end -}}
+  {{- else -}}
+    {{- $labels := include "x509-certificate-exporter.selectorLabels" $root | fromYaml -}}
+    {{- $_ := set $labels "app.kubernetes.io/component" .target.component -}}
+    {{- if not (deepEqual $spec.selector (dict "matchLabels" $labels)) -}}true{{- end -}}
   {{- end -}}
 {{- end -}}
-{{- $result -}}
 {{- end -}}
 
 {{/*
-Compute the set of pre-upgrade cleanup tasks to run, based on the
-detected previous chart version. Returns a YAML-encoded dict with
-boolean keys. Callers parse it via `fromYaml`.
-
-Rule table (all guards OR-merged into the same dict):
-
-  prev<4.0.0 → deleteService (if service.create),
-               deleteDeployment, deleteDaemonsets
-  prev<4.1.0 → deleteDaemonsets
-
-To extend, add a rule branch below. Each task is further gated on
-its own preconditions (deleteService requires service.create;
-deleteDaemonsets requires hostPathsExporter.daemonSets non-empty),
-so the Role's verbs and the Job's args stay in sync automatically.
+Read each target at most once. A published version on the first existing
+resource determines the release-wide migration. For a source checkout,
+inspect each target independently and skip unrelated or unversioned objects.
 */}}
 {{- define "migration.tasks" -}}
-{{- $tasks := dict "deleteService" false "deleteDeployment" false "deleteDaemonsets" false -}}
-{{- $prev := include "migration.prevVersion" . -}}
-{{- if $prev -}}
-  {{- if semverCompare "<4.0.0" $prev -}}
-    {{- if .Values.service.create -}}{{- $_ := set $tasks "deleteService" true -}}{{- end -}}
-    {{- $_ := set $tasks "deleteDeployment" true -}}
-    {{- $_ := set $tasks "deleteDaemonsets" true -}}
+{{- $tasks := dict "deleteService" false "deleteDeployment" false "deleteDaemonsets" (list) -}}
+{{- if .Release.IsUpgrade -}}
+  {{- $fullname := include "x509-certificate-exporter.fullname" . -}}
+  {{- $targets := list -}}
+  {{- if .Values.service.create -}}
+    {{- $targets = append $targets (dict "apiVersion" "v1" "kind" "Service" "name" $fullname) -}}
   {{- end -}}
-  {{- if semverCompare "<4.1.0" $prev -}}
-    {{- $_ := set $tasks "deleteDaemonsets" true -}}
+  {{- if or .Values.secretsExporter.enabled .Values.cabundlesExporter.enabled -}}
+    {{- $name := include "x509-certificate-exporter.secretsExporterName" . -}}
+    {{- $targets = append $targets (dict "apiVersion" "apps/v1" "kind" "Deployment" "name" $name "component" "secrets") -}}
   {{- end -}}
-  {{- if not .Values.hostPathsExporter.daemonSets -}}
-    {{- $_ := set $tasks "deleteDaemonsets" false -}}
+  {{- $daemonsets := list -}}
+  {{- range $key, $_ := .Values.hostPathsExporter.daemonSets -}}
+    {{- $name := printf "%s-%s" $fullname $key -}}
+    {{- $daemonsets = append $daemonsets $name -}}
+    {{- $targets = append $targets (dict "apiVersion" "apps/v1" "kind" "DaemonSet" "name" $name "component" (printf "host-%s" $key)) -}}
+  {{- end -}}
+
+  {{- $sourceCheckout := false -}}
+  {{- range $target := $targets -}}
+    {{- $object := include "migration.lookup" (dict "root" $ "target" $target) | fromJson -}}
+    {{- if not $object -}}{{- continue -}}{{- end -}}
+    {{- $prev := include "migration.versionFromLabels" (dict "chartName" $.Chart.Name "labels" $object.metadata.labels) -}}
+    {{- if not (regexMatch "^v?0[.]0[.]0([+].+)?$" $prev) -}}
+      {{- if $sourceCheckout -}}{{- continue -}}{{- end -}}
+      {{- if and $prev (semverCompare "<4.0.0" $prev) -}}
+        {{- $_ := set $tasks "deleteService" $.Values.service.create -}}
+        {{- $_ := set $tasks "deleteDeployment" true -}}
+      {{- end -}}
+      {{- if and $prev (semverCompare "<4.1.0" $prev) -}}
+        {{- $_ := set $tasks "deleteDaemonsets" $daemonsets -}}
+      {{- end -}}
+      {{- break -}}
+    {{- end -}}
+    {{- $sourceCheckout = true -}}
+    {{- if include "migration.sourceNeedsRecreation" (dict "root" $ "target" $target "object" $object) -}}
+      {{- if eq $target.kind "Service" -}}
+        {{- $_ := set $tasks "deleteService" true -}}
+      {{- else if eq $target.kind "Deployment" -}}
+        {{- $_ := set $tasks "deleteDeployment" true -}}
+      {{- else -}}
+        {{- $_ := set $tasks "deleteDaemonsets" (append $tasks.deleteDaemonsets $target.name) -}}
+      {{- end -}}
+    {{- end -}}
   {{- end -}}
 {{- end -}}
 {{- $tasks | toYaml -}}

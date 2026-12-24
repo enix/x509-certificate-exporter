@@ -16,15 +16,17 @@ hostPathsExporter:
       watchFiles: [/etc/node.pem]
 extraDeploy:
   - |
-    {{- define "migration.prevVersion" -}}
-      {{- if .versionRead }}{{ fail "migration looked up the version twice" }}{{ end -}}
-      {{- $_ := set . "versionRead" true -}}
-      3.20.0
+    {{- define "migration.lookup" -}}
+      {{- if .root.versionRead }}{{ fail "migration looked up the version twice" }}{{ end -}}
+      {{- $_ := set .root "versionRead" true -}}
+      {"metadata":{"labels":{"helm.sh/chart":"x509-certificate-exporter-3.20.0"}}}
     {{- end -}}
     {{- $hook := print .Template.BasePath "/migrations/pre-upgrade.yaml" -}}
-    {{- $short := deepCopy . -}}
+    {{- $upgrade := deepCopy . -}}
+    {{- $_ := set $upgrade.Release "IsUpgrade" true -}}
+    {{- $short := deepCopy $upgrade -}}
     {{- $resources := dict -}}
-    {{- range $manifest := splitList "\n---\n" (include $hook .) -}}
+    {{- range $manifest := splitList "\n---\n" (include $hook $upgrade) -}}
       {{- $resource := fromYaml $manifest -}}
       {{- $_ := set $resources $resource.kind $resource -}}
     {{- end -}}

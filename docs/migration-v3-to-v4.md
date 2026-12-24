@@ -239,17 +239,26 @@ service:
   headless: false
 ```
 
-> [!NOTE]
-> Kubernetes refuses to mutate a Service's `clusterIP` in place. A naive
-> `helm upgrade` from v3 (with an assigned ClusterIP) to v4 (headless,
-> `clusterIP: None`) would fail with `spec.clusterIPs[0]: may not change
-> once set`. The chart ships a pre-upgrade hook that detects a v3 release
-> via the existing Service's `helm.sh/chart` label and deletes the old
-> Service, Deployment, and DaemonSets before the upgrade reconciles, so
-> helm can recreate them cleanly from the new templates (the v4 label
-> rework also rotates the immutable Deployment/DaemonSet selectors). A
-> few seconds of scrape disruption during the upgrade window; Pods
-> themselves stay up.
+### Which resources does Helm recreate?
+
+Kubernetes cannot switch an existing Service between a regular ClusterIP
+and headless mode or change a controller's selector in place. On a
+connected upgrade, Helm reads the installed `helm.sh/chart` label to
+decide whether to run a cleanup Job before applying the new manifests.
+Recreating a controller replaces its Pods and can interrupt scrapes.
+
+- For a packaged stable v3 release, the Job deletes the Deployment, the
+  Service if enabled, and the DaemonSets named in the new values.
+- A Git checkout can report `0.0.0` in both v3 and v4. In that case the
+  hook checks each enabled resource owned by this Helm release. It only
+  deletes the Service if its headless mode changes and only deletes a
+  Deployment or DaemonSet if its selector changes. For example, upgrading
+  from the v3.21 source defaults recreates just the Service.
+
+Use `helm upgrade --dry-run=server` with your intended values to inspect
+the Job's `kubectl delete` arguments. Offline rendering cannot look up
+installed resources. If you apply rendered manifests directly, check
+these immutable fields before upgrading.
 
 ### Image schema — `digest` and split `migration.image`
 

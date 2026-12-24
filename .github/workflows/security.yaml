@@ -48,6 +48,7 @@ jobs:
               - '.github/actions/dagger/**'
               - '.github/workflows/security.yaml'
             deps:
+              - '.github/release/**'
               - 'go.mod'
               - 'go.sum'
               - 'build/Dockerfile.*'

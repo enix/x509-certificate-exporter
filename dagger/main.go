@@ -35,7 +35,7 @@ type X509Ce struct {
 // isn't busted by a stray `dist/` change.
 func New(
 	// +defaultPath="/"
-	// +ignore=["dist/", ".git/", "kubeconfig.yaml", "renovate-debug.log", "node_modules/", "dagger/"]
+	// +ignore=["dist/", ".git/", "kubeconfig.yaml", "renovate-debug.log", "node_modules/", ".github/release/node_modules/", "dagger/"]
 	source *dagger.Directory,
 ) *X509Ce {
 	return &X509Ce{Source: source}

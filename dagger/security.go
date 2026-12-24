@@ -18,7 +18,7 @@ func (m *X509Ce) Gitleaks(
 	// that would only add scan noise, but — unlike the module-wide
 	// source filter — KEEPS dagger/ so hand-written code stays in scope.
 	// +defaultPath="/"
-	// +ignore=[".git/", "dist/", "node_modules/", "kubeconfig.yaml", "renovate-debug.log"]
+	// +ignore=[".git/", "dist/", "node_modules/", ".github/release/node_modules/", "kubeconfig.yaml", "renovate-debug.log"]
 	source *dagger.Directory,
 ) (string, error) {
 	return dag.Container().

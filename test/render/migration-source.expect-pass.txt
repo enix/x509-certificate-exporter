@@ -1,4 +1,5 @@
 v321: "kubectl delete --ignore-not-found=true -n targets service/sample"
 v319: "kubectl delete --ignore-not-found=true -n targets deployment/sample daemonset/sample-one daemonset/sample-two"
 mixed: "kubectl delete --ignore-not-found=true -n targets daemonset/sample-two"
+owned: "kubectl delete --ignore-not-found=true -n targets deployment/sample daemonset/sample-two"
 permissions: "daemonsets"

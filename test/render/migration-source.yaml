@@ -59,6 +59,9 @@ extraDeploy:
     {{- $_ := set $deployment.metadata.labels "helm.sh/chart" (print .Chart.Name "-3.19.1") -}}
     {{- $_ := set $two.metadata.labels "helm.sh/chart" (print .Chart.Name "-0.0.0") -}}
     {{- if ne $expected (include $hook $upgrade | trim) }}{{ fail "missing Service label masked a source DaemonSet" }}{{ end -}}
+    {{- /* The same versioned Deployment needs cleanup only when owned by this release. */ -}}
+    {{- $_ := set $deployment.metadata.annotations "meta.helm.sh/release-namespace" .Release.Namespace -}}
+    {{- $owned := splitList "\n---\n" (include $hook $upgrade) | last | fromYaml -}}
     apiVersion: v1
     kind: ConfigMap
     metadata:
@@ -67,4 +70,5 @@ extraDeploy:
       v321: {{ (first $v321.spec.template.spec.containers).command | join " " | quote }}
       v319: {{ (first $v319.spec.template.spec.containers).command | join " " | quote }}
       mixed: {{ (first $job.spec.template.spec.containers).command | join " " | quote }}
+      owned: {{ (first $owned.spec.template.spec.containers).command | join " " | quote }}
       permissions: {{ (first $role.rules).resources | join " " | quote }}

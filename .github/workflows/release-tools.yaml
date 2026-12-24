@@ -1,0 +1,46 @@
+name: Release tooling
+
+on:
+  # A maintainer publishes the draft after reviewing the release.
+  release:
+    types: [published]
+  pull_request:
+    paths:
+      - ".github/release/**"
+      - ".github/workflows/release-tools.yaml"
+      - ".github/workflows/tag.yaml"
+      - ".github/workflows/release.yaml"
+      - ".goreleaser.yaml"
+
+permissions:
+  contents: read
+
+jobs:
+  scripts:
+    name: ${{ github.event_name == 'release' && 'Notify maintainers' || 'Test release scripts' }}
+    if: github.event_name == 'pull_request' || github.repository == 'enix/x509-certificate-exporter'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    defaults:
+      run:
+        working-directory: .github/release
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .github/release/.node-version
+          package-manager-cache: false
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+      - name: Test versioning, signatures and publication hooks
+        if: github.event_name == 'pull_request'
+        run: |
+          set -euo pipefail
+          node --test ./*.test.mjs
+          ./sign-release.test.sh
+      - name: Announce the published release
+        if: github.event_name == 'release'
+        env:
+          SLACK_WEBHOOK: ${{ secrets.SLACK_WEBHOOK }}
+        run: node announce.mjs < "$GITHUB_EVENT_PATH"

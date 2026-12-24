@@ -343,27 +343,20 @@ nothing to do by hand. If you edit `dagger.json` yourself, run
 
 ## Release pipeline
 
-Releases are tag-driven. A maintainer pushes a `vX.Y.Z` tag manually
-(or via automation) and the [`release.yaml`](.github/workflows/release.yaml)
-workflow fires. GoReleaser drives all the heavy lifting: changelog generation,
-binary cross-compilation, container images, chart packaging, signing, and
-creating a draft GitHub Release. The maintainer reviews the draft and
-publishes it manually.
+[Tag a release](.github/workflows/tag.yaml) runs semantic-release on
+demand. It calculates RCs on `main` and stable versions on `release`.
+See [release flow](CONTRIBUTING.md#release-flow) for the promotion
+rules and [commit conventions](CONTRIBUTING.md#commit-messages) for
+version bumps and notes. A breaking change defaults to a minor bump.
 
-Changelog sections in GoReleaser's `changelog.groups` (`.goreleaser.yaml`)
-mirror the Conventional Commit type mapping:
-Security Updates (`security:`), Features (`feat:`), Bug Fixes (`fix:`),
-Performance (`perf:`), Dependencies (`deps:`), Documentation (`docs:`).
-Types `ci:`, `chore:`, `refactor:`, `test:`, `build:` are excluded from the
-public changelog.
+The workflow signs the annotated tag and the channel note commit,
+creates a draft and dispatches [Release](.github/workflows/release.yaml)
+on the tag. A maintainer reviews and publishes the draft manually.
 
 ### Build & publish — release.yaml
 
-Triggered by a `v*` tag push. The tagged commit first re-runs the PR
-gates (`security.yaml`, `lint.yaml`, `test.yaml`) — every test job
-except E2E, so run `task test:e2e` on the commit before pushing its
-tag. Then two jobs, all driven by
-[`.goreleaser.yaml`](./.goreleaser.yaml) for the heavy lifting:
+The tagged commit runs the security, lint and test workflows, including
+E2E. Two jobs then publish the artifacts.
 
 1. **`goreleaser`** (env `release`, gated by required reviewers) —
    builds binaries × 6 OS / 4 archs (with exclusions for non-existent

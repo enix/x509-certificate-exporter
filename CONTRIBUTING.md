@@ -623,24 +623,33 @@ helm_resource(
 
 ## Release flow
 
-Releases are tag-driven. A maintainer pushes a `vX.Y.Z` tag on the
-commit to be released (pre-releases use a `-alpha`/`-beta`/`-rc` suffix
-and are auto-detected by GoReleaser).
+The [Tag a release workflow](./.github/workflows/tag.yaml) uses
+semantic-release to calculate the next version and write the release
+notes from Conventional Commits. Maintainers can preview both without
+creating a tag. `main` produces release candidates (RCs) and `release`
+produces stable versions.
 
-Pushing a `v*` tag triggers the
-[Release workflow](./.github/workflows/release.yaml), which:
+Maintainers choose the [version bump](#breaking-changes) for the first
+RC, or for the stable release if there is no RC. The first RC fixes the
+target version for the series. For example, `v4.3.0-rc.1` can lead to
+`v4.3.0-rc.2` or `v4.3.0`. Promotion requires the exact commit of the
+latest successful candidate build. The stable notes cover all changes
+since the previous stable tag. The major version must match the Go
+module path.
 
-1. Builds binaries (matrix of OS × arch) and packages them as archives
-2. Pushes container images to all configured registries
-3. Packages and pushes the Helm chart to its OCI registry
-4. Signs everything with cosign keyless and generates SLSA Level 3
-   provenance for the binaries
-5. Creates a **draft** GitHub Release with a changelog generated from
-   Conventional Commits since the previous tag
+The workflow signs and verifies both the annotated tag and the Git note
+commit that records its release channel. It pushes them together, creates
+a draft GitHub Release and starts the [Release workflow](./.github/workflows/release.yaml)
+on that tag. The release workflow checks the signature and runs the
+security, lint and test suites, including E2E. GoReleaser attaches the
+archives, checksums and signature to the draft and publishes the signed
+container images. The [chart packaging script](./scripts/package-chart.py)
+derives Helm `version` and `appVersion` from the tag. Both stay at
+`0.0.0` in `chart/Chart.yaml`.
 
-The maintainer reviews the draft release and publishes it manually once
-everything looks correct. Before tagging, update `chart/Chart.yaml`'s
-`version` and `appVersion` to the new version.
+A maintainer reviews the draft and publishes it manually. Images and
+charts can already be in use at that point. Corrections to published
+artifacts require a new version.
 
 Verification commands for downstream consumers are documented in the
 [hardening guide](./docs/hardening.md).
@@ -802,21 +811,21 @@ repo UI.
 
 ### Commit messages
 
-We use [Conventional Commits](https://www.conventionalcommits.org/) where
-practical. GoReleaser consumes these to generate the public changelog
-sections, so getting the type right matters:
+semantic-release reads [Conventional Commits](https://www.conventionalcommits.org/)
+to calculate the next version and group changes in the public release
+notes. Use the appropriate type on each commit.
 
 - `feat:` — new user-visible behavior. Triggers a minor bump.
 - `fix:` — bug fix. Triggers a patch bump.
-- `perf:` — performance improvement (visible in the changelog).
+- `perf:` — performance improvement. Triggers a patch bump.
 - `security:` — fix or hardening that addresses a CVE / vulnerability.
-  Appears in the **Security Updates** changelog section. Use this for
-  changes a security scanner or downstream operator would care about;
-  reserve plain `fix:` for functional bugs without security impact.
-- `deps:` — dependency bump (own section in the changelog).
+  Triggers a patch bump and appears under **Security Updates**. Use this for
+  changes a security scanner or downstream operator would care about.
+  Reserve plain `fix:` for functional bugs without security impact.
+- `deps:` — dependency bump. Triggers a patch bump.
 - `docs:` — documentation only.
-- `chore:` — maintenance, infra, internal cleanup. Hidden from changelog
-  but still informs the SemVer bump.
+- `chore:` — maintenance, infrastructure or internal cleanup. Hidden
+  from the changelog and does not trigger a release on its own.
 - `ci:` — CI / workflow changes. Hidden.
 - `refactor:` — neither feature nor fix, internal restructure. Hidden.
 - `test:` / `build:` — likewise hidden.
@@ -824,14 +833,30 @@ sections, so getting the type right matters:
 Optional scope after the type: `feat(chart): ...`,
 `security(deps): bump golang.org/x/crypto`, `fix(k8s-source): ...`.
 
-A breaking change uses `!` after the type and a `BREAKING CHANGE:`
-footer, triggering a major bump:
+### Breaking changes
+
+Mark every incompatible change with `!` after the type or scope and a
+`BREAKING CHANGE:` footer. Explain what users need to do when upgrading,
+even if only a few installations are affected.
 
 ```text
-feat(api)!: rename `--config-path` flag to `--config`
+fix(helm)!: remove unused Kubernetes scrape cache settings
 
-BREAKING CHANGE: existing deployments must update their CLI args.
+BREAKING CHANGE: remove secretsExporter.cache from Helm values before
+upgrading. Reapply cleaned overrides if the release reuses old values.
 ```
+
+Always include the warning in the release notes, even for commit types
+normally hidden from the changelog. Breaking changes default to a
+**minor** bump. A maintainer can select `allow-major` to authorize a
+**major** bump if the release contains a breaking change. This decision
+carries through subsequent RCs and promotion.
+
+Maintainers generally reserve major releases for substantial changes to
+the exporter's architecture or features, or for changes that break the
+configuration APIs used in common deployments. An incompatible change to
+a rarely used Helm value alone does not warrant a major release. Check
+the release notes for migration steps before upgrading across minor versions.
 
 ### Pull requests
 

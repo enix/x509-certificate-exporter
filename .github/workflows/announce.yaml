@@ -1,0 +1,39 @@
+name: Release announcement
+
+on:
+  # GoReleaser creates a draft. The maintainer publishes it after review.
+  release:
+    types: [published]
+  pull_request:
+    paths:
+      - ".github/release/**"
+      - ".github/workflows/announce.yaml"
+
+permissions:
+  contents: read
+
+jobs:
+  slack:
+    name: Slack announcement
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    defaults:
+      run:
+        working-directory: .github/release
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .github/release/.node-version
+          package-manager-cache: false
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+      - name: Test the announcement against a local webhook
+        if: github.event_name == 'pull_request'
+        run: node --test announce.test.mjs
+      - name: Announce the published release on Slack
+        if: github.event_name == 'release'
+        env:
+          SLACK_WEBHOOK: ${{ secrets.SLACK_WEBHOOK }}
+        run: node announce.mjs < "$GITHUB_EVENT_PATH"

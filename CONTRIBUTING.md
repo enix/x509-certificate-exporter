@@ -642,6 +642,23 @@ The maintainer reviews the draft release and publishes it manually once
 everything looks correct. Before tagging, update `chart/Chart.yaml`'s
 `version` and `appVersion` to the new version.
 
+Publishing a stable release or prerelease starts the
+[Slack announcement](./.github/workflows/announce.yaml). Set the repository
+Actions secret `SLACK_WEBHOOK` to an incoming webhook for the destination
+channel. The bot posts the published notes and a link to the tag. A failed
+notification leaves the release published. After fixing the webhook, rerun
+the failed announcement job.
+
+To check the message format locally, use the Node version from
+`.github/release/.node-version`. The tests send sample announcements to
+a temporary loopback server and require no Slack credentials.
+
+```sh
+cd .github/release
+npm ci --ignore-scripts --no-audit --no-fund
+node --test announce.test.mjs
+```
+
 Verification commands for downstream consumers are documented in the
 [hardening guide](./docs/hardening.md).
 

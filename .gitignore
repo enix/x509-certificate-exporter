@@ -28,3 +28,6 @@ Thumbs.db
 # Kubernetes
 *.kubeconfig.yaml
 kubeconfig.yaml
+
+# Slack release notifications
+.github/release/node_modules/

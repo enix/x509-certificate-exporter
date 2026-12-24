@@ -1,0 +1,11 @@
+{
+  "name": "x509-certificate-exporter-release",
+  "private": true,
+  "description": "Slack notifications for published GitHub releases",
+  "dependencies": {
+    "semantic-release-slack-bot": "4.0.2"
+  },
+  "overrides": {
+    "micromatch": "4.0.8"
+  }
+}

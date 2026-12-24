@@ -35,6 +35,19 @@ test("renders release notes and links to the original tag", () => {
   assert.ok(message.attachments[0].blocks[0].elements[0].text.includes(`<${repo}/releases/tag/v4.2.7|v4.2.7>`));
 });
 
+test("marks a shortened preview and keeps the link to the full release", () => {
+  const body = "First change\n" + "Another change\n".repeat(300) + "Final change";
+  const release = { ...event.release, body };
+  const result = run({ ...event, release }, "--dry-run");
+  assert.equal(result.status, 0, result.stderr);
+  const message = JSON.parse(result.stdout);
+  const preview = message.blocks[1].text.text;
+  assert.ok(preview.includes("First change"));
+  assert.ok(preview.endsWith("*[...]*"));
+  assert.ok(!preview.includes("Final change"));
+  assert.ok(message.attachments[0].blocks[0].elements[0].text.includes(`<${repo}/releases/tag/v4.2.7|v4.2.7>`));
+});
+
 test("keeps the prerelease suffix when notes are empty", () => {
   const release = { ...event.release, tag_name: "v5.0.0-rc.1", prerelease: true, body: null };
   const result = run({ ...event, release }, "--dry-run");

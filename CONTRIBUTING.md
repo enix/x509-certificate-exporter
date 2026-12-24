@@ -645,9 +645,10 @@ everything looks correct. Before tagging, update `chart/Chart.yaml`'s
 Publishing a stable release or prerelease starts the
 [Slack announcement](./.github/workflows/announce.yaml). Set the repository
 Actions secret `SLACK_WEBHOOK` to an incoming webhook for the destination
-channel. The bot posts the published notes and a link to the tag. A failed
-notification leaves the release published. After fixing the webhook, rerun
-the failed announcement job.
+channel. The bot posts the version, a preview of the notes and a link to
+the full GitHub release. When the formatted notes exceed 2,900 characters,
+the preview ends with `[...]`. A failed notification leaves the release
+published. After fixing the webhook, rerun the failed announcement job.
 
 To check the message format locally, use the Node version from
 `.github/release/.node-version`. The tests send sample announcements to

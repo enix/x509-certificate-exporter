@@ -25,12 +25,12 @@
         #   3. for each (arch, hex) pair: hash = "sha256-$(echo <hex> | xxd -r -p | base64)"
         goSizeAnalyzer = let
           # gsa version
-          version = "1.15.0";
+          version = "1.16.0";
           assets = {
-            "x86_64-linux"   = { suffix = "linux_amd64";  hash = "sha256-lR2/HLIauwIplp0+hVsHy6BdUwnYCxO6u1cSD8XPfx8="; };
-            "aarch64-linux"  = { suffix = "linux_arm64";  hash = "sha256-K185y3q+49WCTrPkeev5lMZ7jfobfER5/MLLRzcMF7Q="; };
-            "x86_64-darwin"  = { suffix = "darwin_amd64"; hash = "sha256-4Cah0Ze13WYpPCJZxfgbBRtk5kDsCYSza3pIoHPXRg4="; };
-            "aarch64-darwin" = { suffix = "darwin_arm64"; hash = "sha256-nc3TIoqKc6BdjnY5luvLMh8HcBaoO8Uy8vi0wyWnyuU="; };
+            "x86_64-linux"   = { suffix = "linux_amd64";  hash = "sha256-yPK6KKJMEhqiJoBNtEV8ouwix2lKREUDQAHPi9yKPX8="; };
+            "aarch64-linux"  = { suffix = "linux_arm64";  hash = "sha256-FPSqilKKHTQAULsDd/iKnXmN2h4LUyDHl9ZqLQT33IQ="; };
+            "x86_64-darwin"  = { suffix = "darwin_amd64"; hash = "sha256-kdXBjgK2phAPX4eE004FFNoy3Ihxosa9gMAQ313PB0c="; };
+            "aarch64-darwin" = { suffix = "darwin_arm64"; hash = "sha256-ovAYkK1djMcHa2VpTvG0S9e1zNTn3F1PTv//Ia1WsqU="; };
           };
           asset = assets.${system} or (throw "go-size-analyzer: unsupported system ${system}");
         in pkgs.stdenvNoCC.mkDerivation {

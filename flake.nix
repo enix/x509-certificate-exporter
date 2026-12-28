@@ -25,7 +25,7 @@
         #   3. for each (arch, hex) pair: hash = "sha256-$(echo <hex> | xxd -r -p | base64)"
         goSizeAnalyzer = let
           # gsa version
-          version = "1.15.0";
+          version = "1.16.0";
           assets = {
             "x86_64-linux"   = { suffix = "linux_amd64";  hash = "sha256-lR2/HLIauwIplp0+hVsHy6BdUwnYCxO6u1cSD8XPfx8="; };
             "aarch64-linux"  = { suffix = "linux_arm64";  hash = "sha256-K185y3q+49WCTrPkeev5lMZ7jfobfER5/MLLRzcMF7Q="; };

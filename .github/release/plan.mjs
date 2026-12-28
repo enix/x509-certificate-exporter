@@ -6,6 +6,7 @@ import { Writable } from "node:stream";
 import semanticRelease, { getLogger, resolveConfig } from "@semantic-release/core";
 import { analyzeCommits } from "@semantic-release/commit-analyzer";
 import { generateNotes } from "@semantic-release/release-notes-generator";
+import conventional from "conventional-changelog-conventionalcommits";
 import semver from "semver";
 import { git, history, moduleWarning } from "./history.mjs";
 
@@ -41,6 +42,46 @@ export function rules(major) {
   };
 }
 
+// GitHub expands mentions even after a Markdown backslash escape. Keep
+// free-form mentions, URLs and cross-repository references in code spans.
+// Match a complete word (including inline code) so adjacent delimiters
+// cannot reopen a span around the generated links and credits.
+const wordsWithCode = /(?:[^\s`]+|`[^`\n]*`|`)+/g;
+const codeOrMarkup = /`[^`]+`|[\\`<>\[\]*&~|]|(?<!\w)_|_(?!\w)|#(?!\d)|!(?=#\d)/g;
+
+function commitText(text) {
+  return text?.replace(wordsWithCode, (word) => {
+    if (/^`[^`]+`$/.test(word)) return word;
+    if (/@|:\/\/|www\.|\/[\w.-]+#\d/i.test(word)) {
+      return "`" + word.replaceAll("`", "") + "`";
+    }
+    // Escape ! before a local issue so the generated link is never an image.
+    return word.replace(codeOrMarkup, (part) => part.length === 1 ? "\\" + part : part);
+  });
+}
+
+const presetConfig = {
+  types,
+  // Only link local numeric issues. In particular PKCS#12 is not issue 12.
+  issuePattern: /(?<![\w./-]#)\d+\b/,
+  formatUserUrl: () => null,
+};
+const { writer } = conventional(presetConfig);
+
+function renderCommit(commit, context) {
+  const result = writer.transform({
+    ...commit,
+    subject: commitText(commit.subject),
+    scope: commit.scope === "*" ? "*" : commitText(commit.scope),
+    notes: commit.notes.map((note) => ({ ...note, text: commitText(note.text) })),
+    references: commit.references.filter(({ owner, repository, issue }) =>
+      !owner && !repository && /^\d+$/.test(issue)),
+  }, context);
+  if (!result) return;
+  // The preset falls back to the raw header and type on unusual commits.
+  return { ...result, header: commitText(commit.header), type: commitText(result.type) };
+}
+
 // GitHub builds the avatar list from mentions in the release body. Keep
 // contributors whose only commits were filtered out of the visible sections.
 function creditAuthors(commits, authors) {
@@ -67,15 +108,10 @@ function creditAuthors(commits, authors) {
 }
 
 async function releaseNotes(context, repositoryUrl, authors) {
-  // The preset treats PKCS#12 as a reference to issue 12, even in prose.
-  const commits = context.commits.map((commit) => ({
-    ...commit,
-    message: commit.message.replaceAll(/\bPKCS#(?=\d)/gi, (s) => s.slice(0, -1) + "&num;"),
-  }));
-  const notes = await generateNotes({ ...parser, presetConfig: { types }, writerOpts: creditAuthors(commits, authors) }, {
-    ...context, commits, options: { ...context.options, repositoryUrl },
+  const writerOpts = { transform: renderCommit, ...creditAuthors(context.commits, authors) };
+  return generateNotes({ ...parser, presetConfig, writerOpts }, {
+    ...context, options: { ...context.options, repositoryUrl },
   });
-  return notes.replaceAll(/\b(PKCS)&num;(?=\d)/gi, "$1#");
 }
 
 // Even in dry-run mode the engine probes push access and fetches branches.

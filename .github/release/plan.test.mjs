@@ -87,6 +87,38 @@ test("field-like paragraphs preserve Git attribution and breaking footers", asyn
   assert.match(notes, /BREAKING CHANGES[\s\S]*migrate settings/);
 });
 
+test("render Git text literally while retaining code, local issues and verified credits", async (t) => {
+  const { git, commit, next } = fixture(t);
+  commit("fix(@team)!: ask @someone about [docs](https://example.org) (#321) !#322\n\n" +
+    "BREAKING CHANGE: use `--new option` with <https://example.org>\n" +
+    "See other/project#123 and www.example.org or @someone\n\nCloses #456");
+  const sha = git("rev-parse", "HEAD");
+  const { notes } = await next("main", false, new Map([[sha, "contributor"]]));
+  assert.ok(notes.includes("**`@team`:** ask `@someone`"));
+  assert.ok(notes.includes("use `--new option` with `<https://example.org>`"));
+  assert.ok(notes.includes("See `other/project#123` and `www.example.org` or `@someone`"));
+  assert.ok(notes.includes(`/commit/${sha})`));
+  assert.match(notes, /\(@contributor\)/);
+  assert.ok(notes.includes(`[#321](${repositoryUrl}/issues/321)`));
+  assert.ok(notes.includes(`\\![#322](${repositoryUrl}/issues/322)`));
+  assert.ok(notes.includes(`[#456](${repositoryUrl}/issues/456)`));
+  assert.ok(notes.includes("`[docs](https://example.org)`"));
+  assert.doesNotMatch(notes, /github\.com\/(?:someone|other)|\/issues\/123/);
+});
+
+test("escape fallback headings, headers and multiline migration text", async (t) => {
+  const { commit, next } = fixture(t);
+  commit("@other!: change a setting");
+  commit("@fallback\n\nBREAKING CHANGE: read <b>this</b>\n### @team\n![image](https://example.org)");
+  const { notes } = await next();
+  assert.ok(notes.includes("### `@other`"));
+  assert.ok(notes.includes("`@fallback`"));
+  assert.ok(notes.includes("\\<b\\>this\\</b\\>"));
+  assert.ok(notes.includes("\\#\\#\\# `@team`"));
+  assert.ok(notes.includes("`![image](https://example.org)`"));
+  assert.doesNotMatch(notes, /<b>|### @/);
+});
+
 test("credit authors by full SHA, including contributors with only hidden commits", async (t) => {
   const { git, commit, tag, promote, next } = fixture(t);
   const authors = new Map();

@@ -1,120 +1,148 @@
 name: Dagger module
 
-# Keeps dagger/go.mod + go.sum consistent with the module's bindings.
-#
-# Why this exists: Renovate bumps the Dagger version strings (dagger.json
-# engineVersion + the dagger.io/dagger SDK, grouped into one PR) but
-# cannot regenerate the module's bindings. The generated code drives
-# dagger/go.mod's transitive deps — a newer SDK relocates packages like
-# `querybuilder` — so after a bump the committed go.mod is stale. Nothing
-# in CI notices, because `dagger call` regenerates inside its own sandbox;
-# only host `go` tooling (`task go:tidy`, `go build ./dagger`) breaks, on
-# maintainers' machines, days later.
-#
-# So this job runs `dagger develop` for them: on a same-repo PR (which
-# includes every renovate/** branch) it commits the result, so the PR
-# lands complete with no human step. On a fork PR it can't push, so it
-# reports the drift and fails.
-#
-# The push uses the repo's GitHub App token (same App as renovate.yaml),
-# NOT the workflow's GITHUB_TOKEN — for the same reason renovate.yaml
-# does: events caused by GITHUB_TOKEN don't trigger workflows, so a
-# GITHUB_TOKEN push would leave the PR's new head SHA with no
-# `pull_request` runs at all, and branch protection would hold the PR on
-# "expected — waiting for status" until someone re-runs checks by hand.
-# The App push retriggers CI like any human push. The companion setting
-# is `gitIgnoredAuthors` in renovate.json5: without it, Renovate treats
-# a branch carrying our bot commit as "modified by another author" and
-# stops rebasing/updating it.
+# Renovate updates the SDK, but only dagger develop regenerates the
+# bindings that determine the module's transitive dependencies.
+# Keep the App token away from Dagger, Go and the PR's local actions.
+# An App push retriggers CI. The author matches gitIgnoredAuthors in
+# renovate.json5 so Renovate can keep rebasing the branch.
 
 on:
   pull_request:
     paths:
       - "dagger.json"
       - "dagger/**"
+      - ".github/actions/dagger/**"
+      - ".github/workflows/dagger-module.yaml"
   push:
     branches: [main]
     paths:
       - "dagger.json"
       - "dagger/**"
-  # Lets a maintainer exercise this job on any branch without waiting for
-  # a Dagger bump to touch the trigger paths.
   workflow_dispatch:
 
 permissions:
   contents: read
 
-env:
-  DAGGER_NO_NAG: "1"
-  DAGGER_CLOUD_TOKEN: ""
-  DO_NOT_TRACK: "1"
-
 jobs:
   sync:
     name: Sync generated deps
     runs-on: ubuntu-latest
-    # No write permission on GITHUB_TOKEN: the push (when it happens)
-    # rides on the App token minted below, precisely so it does NOT come
-    # from GITHUB_TOKEN (see header). Inherits contents: read.
+    timeout-minutes: 20
+    env:
+      DAGGER_NO_NAG: "1"
+      DAGGER_CLOUD_TOKEN: ""
+      DO_NOT_TRACK: "1"
+    outputs:
+      artifact: ${{ steps.deps.outputs.artifact-id }}
     steps:
-      # Mint an App token for the push. Skipped on fork PRs twice over:
-      # GitHub withholds the App secrets from fork-triggered runs anyway,
-      # and the fork path below never pushes — it only reports drift.
-      - uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3
-        id: app-token
-        if: ${{ !github.event.pull_request.head.repo.fork }}
-        with:
-          client-id: ${{ secrets.RENOVATE_APP_CLIENT_ID }}
-          private-key: ${{ secrets.RENOVATE_APP_PRIVATE_KEY }}
-
-      # Checkout the PR's head branch (not the merge commit) so a commit
-      # can be pushed back onto it. Credentials are deliberately
-      # persisted here — unlike every other job in this repo, this one
-      # needs git write access. On forks the app-token step is skipped
-      # and this falls back to the (read-only) GITHUB_TOKEN.
-      #
-      # `repository` must follow `ref`: on a fork PR, head.ref names a
-      # branch that only exists in the fork, so checking it out against
-      # the base repo would fail (or resolve a same-named base branch).
-      # Safe under `pull_request` — the token is read-only and no secrets
-      # are exposed, and the default checkout already contains the fork's
-      # code via the merge commit. The fork path only ever reads: pushing
-      # is gated on IS_FORK below.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
-          token: ${{ steps.app-token.outputs.token || github.token }}
           repository: ${{ github.event.pull_request.head.repo.full_name || github.repository }}
-          ref: ${{ github.event.pull_request.head.ref || github.ref }}
-          fetch-depth: 1
-
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
         with:
           go-version-file: go.mod
-
-      # Regenerates dagger.gen.go + internal/ (both gitignored) and
-      # realigns dagger/go.mod with what they import.
       - uses: ./.github/actions/dagger
         with:
           verb: develop
-
       - run: go -C dagger mod tidy
-
-      - name: Commit regenerated module deps if changed
+      - name: Check generated dependencies
+        id: check
         env:
-          IS_FORK: ${{ github.event.pull_request.head.repo.fork || false }}
+          CAN_PUSH: >-
+            ${{ github.event_name == 'pull_request' &&
+                github.event.pull_request.head.repo.full_name == github.repository &&
+                github.head_ref != 'main' && github.head_ref != 'release' }}
         run: |
-          if git diff --quiet -- dagger/go.mod dagger/go.sum; then
-            echo "dagger/go.mod already in sync."
+          if git diff --quiet HEAD -- dagger/go.mod dagger/go.sum; then
+            echo "dagger/go.mod and go.sum already in sync."
             exit 0
           fi
-          git --no-pager diff --stat -- dagger/go.mod dagger/go.sum
-          if [ "$IS_FORK" = "true" ]; then
-            echo "::error::dagger/go.mod is out of sync with the module bindings." \
-                 "Run 'task dagger:develop' and commit the result." >&2
+          git diff --stat HEAD -- dagger/go.mod dagger/go.sum
+          if [[ "$CAN_PUSH" != true ]]; then
+            echo "::error::Run 'task dagger:develop' and commit the regenerated dependencies."
             exit 1
           fi
+          echo "changed=true" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        id: deps
+        if: steps.check.outputs.changed == 'true'
+        with:
+          name: dagger-deps-${{ github.run_attempt }}
+          path: |
+            dagger/go.mod
+            dagger/go.sum
+          if-no-files-found: error
+
+  commit:
+    name: Commit regenerated deps
+    needs: sync
+    if: >-
+      github.event_name == 'pull_request' &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      github.head_ref != 'main' && github.head_ref != 'release' &&
+      needs.sync.outputs.artifact != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: read
+    env:
+      HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+    steps:
+      - name: Require a single artifact ID
+        env:
+          ARTIFACT_ID: ${{ needs.sync.outputs.artifact }}
+        run: '[[ "$ARTIFACT_ID" =~ ^[1-9][0-9]*$ ]]'
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          artifact-ids: ${{ needs.sync.outputs.artifact }}
+          merge-multiple: true
+          path: ${{ runner.temp }}/deps
+      - name: Prepare a direct child of the PR head without checking out its tree
+        id: prepare
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.number }}
+        run: |
+          set -euo pipefail
+          shopt -s dotglob nullglob
+          files=("$RUNNER_TEMP"/deps/*)
+          [[ ${#files[@]} -eq 2 ]]
+          git init --bare .
+          git remote add origin "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY.git"
+          git -c credential.helper='!gh auth git-credential' fetch --no-tags --depth=1 origin "$HEAD_SHA"
+          git read-tree "$HEAD_SHA"
+          for file in go.mod go.sum; do
+            path="$RUNNER_TEMP/deps/$file"
+            [[ -f "$path" && ! -L "$path" && -s "$path" ]]
+            [[ $(stat -c %s "$path") -le 1048576 ]]
+            [[ $(git ls-files --stage -- "dagger/$file") == '100644 '* ]]
+            blob=$(git hash-object -w --no-filters "$path")
+            git update-index --cacheinfo "100644,$blob,dagger/$file"
+          done
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add dagger/go.mod dagger/go.sum
-          git commit -m "build(dagger): regenerate module deps"
-          git push
+          tree=$(git write-tree)
+          [[ "$tree" != "$(git rev-parse "$HEAD_SHA^{tree}")" ]]
+          commit=$(git commit-tree "$tree" -p "$HEAD_SHA" -m "build(dagger): regenerate module deps")
+          gh api "repos/$GITHUB_REPOSITORY/pulls/$PR" |
+            jq -e --arg repo "$GITHUB_REPOSITORY" --arg branch "$GITHUB_HEAD_REF" --arg sha "$HEAD_SHA" '
+              .state == "open" and .head.repo.full_name == $repo and
+              .head.ref == $branch and .head.sha == $sha'
+          echo "commit=$commit" >> "$GITHUB_OUTPUT"
+      - uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3
+        id: app-token
+        with:
+          client-id: ${{ secrets.RENOVATE_APP_CLIENT_ID }}
+          private-key: ${{ secrets.RENOVATE_APP_PRIVATE_KEY }}
+          permission-contents: write
+      - name: Push only if the branch still points to the exact parent
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+          COMMIT: ${{ steps.prepare.outputs.commit }}
+        run: |
+          ref="refs/heads/$GITHUB_HEAD_REF"
+          git -c credential.helper='!gh auth git-credential' push \
+            --force-with-lease="$ref:$HEAD_SHA" origin "$COMMIT:$ref"

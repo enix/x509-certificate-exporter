@@ -28,6 +28,7 @@ jobs:
     outputs:
       tag: ${{ steps.plan.outputs.tag }}
       candidate: ${{ steps.plan.outputs.candidate }}
+      refs: ${{ steps.plan.outputs.refs }}
       notes: ${{ steps.notes.outputs.artifact-id }}
     steps:
       - name: Check the release branch
@@ -56,6 +57,8 @@ jobs:
           npm ci --ignore-scripts --no-audit --no-fund
           cd "$GITHUB_WORKSPACE"
           node .github/release/plan.mjs
+          refs=$(.github/release/release-refs.sh .)
+          echo "refs=$refs" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         id: notes
         if: ${{ !inputs.dry-run }}
@@ -92,6 +95,9 @@ jobs:
           mkdir -m 700 "$GNUPGHOME"
           gpg --batch --import <<< "$RELEASE_GPG_PUBLIC_KEY"
           .github/release/verify-signature.sh tag "refs/tags/$CANDIDATE"
+          note="refs/notes/semantic-release-$CANDIDATE"
+          git fetch --no-tags origin "$note:$note"
+          .github/release/verify-signature.sh commit "$note"
           if [[ $GITHUB_REF == refs/heads/release ]]; then
             test "$(git rev-parse "refs/tags/$CANDIDATE^{commit}")" = "$GITHUB_SHA"
           fi
@@ -111,7 +117,9 @@ jobs:
         id: sign
         env:
           TAG: ${{ needs.plan.outputs.tag }}
+          RELEASE_REFS: ${{ needs.plan.outputs.refs }}
           RELEASE_GPG_FINGERPRINT: ${{ vars.RELEASE_GPG_FINGERPRINT }}
+          RELEASE_GPG_PUBLIC_KEY: ${{ vars.RELEASE_GPG_PUBLIC_KEY }}
           RELEASE_GPG_PRIVATE_KEY: ${{ secrets.RELEASE_GPG_PRIVATE_KEY }}
           RELEASE_GPG_PASSPHRASE: ${{ secrets.RELEASE_GPG_PASSPHRASE }}
           GIT_COMMITTER_NAME: ${{ vars.RELEASE_GIT_NAME }}

@@ -60,8 +60,10 @@ async function calculate(source, branch, major, repositoryUrl) {
   const cwd = join(temp, "work");
   try {
     git(source, "clone", "-q", "--bare", "--shared", ".", origin);
+    // A simulated promotion advances release only in this disposable clone.
     for (const name of ["main", "release"]) {
-      git(origin, "update-ref", `refs/heads/${name}`, git(source, "rev-parse", `refs/remotes/origin/${name}`));
+      const ref = name === branch ? "HEAD" : `refs/remotes/origin/${name}`;
+      git(origin, "update-ref", `refs/heads/${name}`, git(source, "rev-parse", ref));
     }
     git(origin, "fetch", "-q", "--no-tags", source, "refs/notes/semantic-release-*:refs/notes/semantic-release-*");
     git(source, "clone", "-q", "--shared", "--no-checkout", "--branch", branch, origin, cwd);
@@ -82,6 +84,16 @@ async function calculate(source, branch, major, repositoryUrl) {
         { generateNotes: (_, ctx) => releaseNotes(ctx, repositoryUrl) },
       ],
     }, { buildPlugins: true });
+    // Core strips skipped commits before analysis but includes them in notes.
+    // Check the full range for breaking changes before applying its filter.
+    const analyze = plugins.analyzeCommits;
+    plugins.analyzeCommits = async (ctx) => {
+      if (ctx.commits.some(({ message }) => /\[skip\s+release\]|\[release\s+skip\]/i.test(message))
+          && await analyzeCommits(rules(true), ctx) === "major") {
+        return major ? "major" : "minor";
+      }
+      return analyze(ctx);
+    };
     return await semanticRelease({ context: { ...context, options }, plugins });
   } finally {
     rmSync(temp, { recursive: true, force: true });
@@ -104,8 +116,19 @@ export async function plan({ source, branch, sha, allowMajor, repositoryUrl }) {
   git(source, "merge-base", "--is-ancestor", stable, "origin/release");
   const rc = versions[0] !== stable ? versions[0] : undefined;
   const target = rc?.split("-")[0];
-  if (rc && branch === "release" && ref(`refs/tags/${rc}`) !== sha) {
-    throw new Error(`Promote the exact commit of ${rc}`);
+  if (rc) {
+    const commit = ref(`refs/tags/${rc}`);
+    let channels;
+    try {
+      const note = git(source, "notes", `--ref=semantic-release-${rc}`, "show", commit);
+      channels = JSON.parse(note).channels;
+    } catch (cause) {
+      throw new Error(`Cannot read the channel for ${rc}`, { cause });
+    }
+    if (!Array.isArray(channels) || !channels.includes("main")) {
+      throw new Error(`Expected the main channel for ${rc}`);
+    }
+    if (branch === "release" && commit !== sha) throw new Error(`Promote the exact commit of ${rc}`);
   }
   // Approval belongs to the series. A promotion must reproduce the decision
   // made on the first candidate, even with the checkbox left unchecked.
@@ -121,6 +144,13 @@ export async function plan({ source, branch, sha, allowMajor, repositoryUrl }) {
   if (rc) {
     const expected = branch === "main" ? "v" + semver.inc(rc, "prerelease") : target;
     if (next.gitTag !== expected) throw new Error(`Calculated ${next.gitTag}, expected ${expected}`);
+    if (branch === "main") {
+      // Reverting a feature can lower the stable bump even when the delta
+      // since the last candidate is enough to increment the RC number.
+      const promotion = await calculate(source, "release", major, repositoryUrl);
+      const tag = promotion?.nextRelease?.gitTag;
+      if (tag !== target) throw new Error(`Promotion would yield ${tag || "no release"}, expected ${target}`);
+    }
   }
   if (!next.notes?.trim()) throw new Error("Missing release notes");
   const module = readFileSync(join(source, "go.mod"), "utf8").match(/^module\s+(\S+)/m)?.[1];

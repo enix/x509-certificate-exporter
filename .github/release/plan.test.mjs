@@ -113,16 +113,49 @@ test("major approval is carried by the first candidate and requires the new modu
   assert.equal((await next("release")).tag, "v5.0.0");
 });
 
-test("refuse a different SHA, a changed target or a missing candidate channel", async (t) => {
-  const { git, commit, tag, promote, next } = fixture(t);
+test("refuse a different SHA or a changed target", async (t) => {
+  const { commit, tag, promote, next } = fixture(t);
   commit("fix: patch");
   tag("v4.2.8-rc.1");
   commit("feat: invalidates the patch target");
   promote();
   await assert.rejects(next("release"), /exact commit/);
   await assert.rejects(next(), /expected v4.2.8-rc.2/);
+});
+
+test("a revert cannot create a candidate whose stable version would be lower", async (t) => {
+  const { git, commit, tag, next } = fixture(t);
+  commit("fix: retain this patch");
+  commit("feat: add a source");
+  tag("v4.3.0-rc.1");
+  const feature = git("rev-parse", "HEAD");
+  commit(`Revert "feat: add a source"\n\nThis reverts commit ${feature}.`);
+  await assert.rejects(next(), /v4.2.8.*expected v4.3.0/);
+});
+
+test("skip markers cannot reduce a breaking change to a patch", async (t) => {
+  const { commit, next } = fixture(t);
+  commit("feat: skip this feature [release skip]");
+  commit("fix: ordinary patch");
+  assert.equal((await next()).tag, "v4.2.8-rc.1");
+  commit("ci!: replace checks [skip release]\n\nBREAKING CHANGE: update checks");
+  const result = await next();
+  assert.match(result.notes, /BREAKING CHANGES[\s\S]*update checks/);
+  assert.equal(result.tag, "v4.3.0-rc.1");
+  assert.equal((await next("main", true)).tag, "v5.0.0-rc.1");
+});
+
+test("a missing channel blocks both the next candidate and promotion", async (t) => {
+  const { git, commit, tag, promote, next } = fixture(t);
+  commit("fix: patch");
+  tag("v4.2.8-rc.1");
   git("update-ref", "-d", "refs/notes/semantic-release-v4.2.8-rc.1");
-  await assert.rejects(next(), /Expected the release history/);
+  promote();
+  await assert.rejects(next("release"), /channel.*v4.2.8-rc.1/);
+  git("notes", "--ref=semantic-release-v4.2.8-rc.1", "add", "-m", '{"channels":[null]}');
+  await assert.rejects(next("release"), /main channel.*v4.2.8-rc.1/);
+  commit("fix: follow up");
+  await assert.rejects(next(), /channel.*v4.2.8-rc.1/);
 });
 
 test("stable releases without a candidate still honor the major policy", async (t) => {

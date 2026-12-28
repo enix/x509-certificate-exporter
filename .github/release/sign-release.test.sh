@@ -23,8 +23,11 @@ export RELEASE_GPG_PASSPHRASE='test passphrase'
 keygen --quick-generate-key 'Release Test <ci@example.invalid>' ed25519 cert 1d
 primary=$(gpg --list-keys --with-colons | awk -F: '$1=="fpr" {print $10}')
 export RELEASE_GPG_FINGERPRINT=$primary
+old_public=$(gpg --armor --export "$primary")
 keygen --quick-add-key "$primary" ed25519 sign 1d
 private_key=$(keygen --armor --export-secret-subkeys "$primary")
+RELEASE_GPG_PUBLIC_KEY=$(gpg --armor --export "$primary")
+export RELEASE_GPG_PUBLIC_KEY RELEASE_REFS
 
 sign() {
   RELEASE_GPG_PRIVATE_KEY=$private_key "$scripts/sign-release.sh" "$@"
@@ -48,12 +51,23 @@ git tag -a -m 'Local only' local-only
 git config push.followTags true
 
 export GITHUB_REF=refs/heads/main
+RELEASE_REFS=$("$scripts/release-refs.sh" .)
 reject sign v4.3.0 "$head"
 reject sign v4.3.0-rc.1 0000000000000000000000000000000000000000
+RELEASE_GPG_PUBLIC_KEY='' reject sign v4.3.0-rc.1 "$head"
 RELEASE_GPG_PASSPHRASE=wrong reject sign v4.3.0-rc.1 "$head"
+RELEASE_GPG_PUBLIC_KEY=$old_public reject sign v4.3.0-rc.1 "$head"
+[[ -z $(git ls-remote --refs origin 'refs/tags/*' 'refs/notes/*') ]]
+# A failed signing attempt leaves only local refs on the disposable runner.
+git update-ref -d refs/tags/v4.3.0-rc.1
+git update-ref -d refs/notes/semantic-release-v4.3.0-rc.1
 sign v4.3.0-rc.1 "$head"
 export GITHUB_REF=refs/heads/release
 reject sign v4.3.0-rc.2 "$head"
+# A job retry must not use a plan made before a new candidate appeared.
+reject sign v4.3.0 "$head"
+grep -q 'Release refs changed' "$root/err"
+RELEASE_REFS=$("$scripts/release-refs.sh" .)
 sign v4.3.0 "$head"
 
 git clone -q "file://$root/origin.git" "$root/reader"
@@ -76,6 +90,7 @@ reject "$scripts/verify-signature.sh" tag refs/tags/v4.3.1
 
 # A remote channel collision or a server rejecting the note must leave no tag.
 git push -q origin HEAD:refs/notes/semantic-release-v4.3.2
+RELEASE_REFS=$("$scripts/release-refs.sh" origin)
 reject sign v4.3.2 "$head"
 cat >"$root/origin.git/hooks/update" <<'HOOK'
 #!/usr/bin/env bash

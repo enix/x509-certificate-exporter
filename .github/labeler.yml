@@ -30,8 +30,8 @@ sensitive:
           - "go.*"
           - "AGENTS.md"
           - "CLAUDE.md"
-          - ".agents/skills/**"
-          - ".claude/skills/**"
+          - ".agents/**"
+          - ".claude/**"
           - ".coderabbit.yaml"
           - ".zed/**"
 

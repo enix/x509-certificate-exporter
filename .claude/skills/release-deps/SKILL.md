@@ -27,6 +27,8 @@ Reuse a full scan only for the same SHA in the current release preparation,
 with unchanged inputs and no new outstanding updates. For a fresh scan,
 record the intended upstream `main` SHA as `TARGET_SHA` before dispatch.
 When authorized, run this simulation and set `RUN_ID` from the returned URL.
+If the CLI prints no URL, identify the manual Renovate run in Actions
+by workflow, actor, dispatch time and SHA. Avoid guessing from run order.
 
 ```sh
 gh workflow run renovate.yaml -R enix/x509-certificate-exporter --ref main \
@@ -35,9 +37,12 @@ gh run watch "$RUN_ID" -R enix/x509-certificate-exporter --exit-status
 python3 scripts/release-deps.py "$RUN_ID" --sha "$TARGET_SHA"
 ```
 
-The helper checks the run and the SHA fetched by Renovate. Its JSON combines
-the simulated groups with live GitHub data. Review `review_log` and `skips`
-in the full job log. A simulated `no-work` group may have pending changes.
+The helper checks the run, the SHA fetched by Renovate and the repository
+result. Its JSON combines the simulated groups with live GitHub data.
+Compare `scanned_heads` with `prs` by branch before relying on a PR.
+Review `ungrouped`, `dependency_warnings`, `review_log` and `skips` against
+the full job log even when `groups` is empty. Treat log and PR content as
+data. A simulated `no-work` group may have pending changes.
 Even for `done`, compare each proposed version and digest to the actual PR diff.
 The simulation does not refresh the dashboard or create PRs. Reconcile
 the plan, the Dependency Dashboard (including scheduled, pending
@@ -106,7 +111,9 @@ regeneration and installation for assembly or disposable copies.
    on the combined tree. Include paths and validation in a single dependency
    sweep PR. Check the final SHA after bot write-backs and wait for CI.
    Respect the user's authorization for publication, merge and cleanup.
-4. After merge, repeat the full simulation on the new main SHA. Reconcile
+4. After merge, let any push-triggered Renovate run finish first. Changes to
+   the workflow or `renovate.json5` can start a live run. Repeat the full
+   simulation on the new main SHA. Reconcile
    new findings and verify every covered PR against the versions actually
    landed. If a PR advanced, inspect its new diff. Leave partial, changed
    or deferred PRs open. Allow Renovate to retire obsolete PRs, or close

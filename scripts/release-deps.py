@@ -34,46 +34,85 @@ def check_run(run, sha):
             raise ValueError(f"expected workflow run {key}={value}")
 
 
-def simulation(log, sha):
-    # Renovate fetches main independently of Actions' checkout.
-    log = re.sub(r"\x1b\[[\d;]*m", "", log)
-    lines = [line.partition(" ")[2].strip() for line in log.splitlines()]
+def log_event(lines, name, scope=""):
+    """Read one pretty-printed Renovate event, bounded by its indentation."""
+    marker = f"{name} (repository={REPO}{scope})"
+    if lines.count(marker) != 1:
+        raise ValueError(f"missing or ambiguous log evidence for {marker}")
+    fields = []
+    for line in lines[lines.index(marker) + 1 :]:
+        if not line.startswith(" "):
+            break
+        # The logger prints undefined for optional branch cache metadata.
+        fields.append(re.sub(r'^(\s*"[^"]+": )undefined(,?)$', r"\1null\2", line))
+    return json.loads("{" + "\n".join(fields) + "}")
 
-    def evidence(prefix, value):
-        if [line for line in lines if line.startswith(prefix)] != [prefix + value]:
-            raise ValueError(f"missing or ambiguous log evidence for {prefix}{value}")
-        return lines.index(prefix + value)
 
-    evidence("LOG_LEVEL:", " debug")
-    evidence("RENOVATE_DRY_RUN:", " full")
-    evidence("RENOVATE_FORCE:", ' {"schedule":null}')
-    evidence("DEBUG: Current branch SHA:", f" {sha} (repository={REPO})")
-    evidence("INFO: Dependency extraction complete", f" (repository={REPO}, baseBranch=main)")
-    evidence("INFO: Repository finished", f" (repository={REPO})")
+def branch_plan(lines, sha):
+    summary = log_event(lines, "DEBUG: Branch summary")
+    if summary["baseBranches"] != [{"branchName": "main", "sha": sha}]:
+        raise ValueError("Renovate branch summary does not match the target commit")
+    branches = summary["branches"]
+    active = {b["branchName"]: b["branchSha"] for b in branches}
+    names = [*active, *summary["inactiveBranches"]]
+    if len(active) != len(branches) or len(set(names)) != len(names):
+        raise ValueError("ambiguous Renovate branch summary")
 
-    # Keep every proposal, including blocked PRs and lock maintenance. In a
-    # full simulation 'no-work' can mean Renovate would create a new branch.
-    def summary(event, field, scope=""):
-        index = evidence(f"DEBUG: {event}", f" (repository={REPO}{scope})")
-        block = "\n".join(lines[index + 1 :])
-        if not block.startswith(f'"{field}": '):
-            raise ValueError(f"missing {field} in Renovate log")
-        return json.JSONDecoder().raw_decode(block.partition(": ")[2])[0]
+    # Renovate omits both detailed events when its branch cache is empty.
+    # In a full simulation even 'no-work' can represent a proposed new PR.
+    if not names:
+        if any(
+            s.startswith(("DEBUG: branches info extended", "DEBUG: Updates summary")) for s in lines
+        ):
+            raise ValueError("unexpected updates in an empty branch summary")
+        return [], active
 
-    packages = summary("packageFiles with updates", "config", ", baseBranch=main")
-    groups = summary("branches info extended", "branchesInformation")
-    totals = summary("Updates summary", "updateSummary")
-    if not isinstance(packages, dict) or not any(packages.values()):
-        raise ValueError("no package files extracted")
-    if any(item["baseBranch"] != "main" for item in groups + totals):
-        raise ValueError("unexpected Renovate base branch")
-    for group in groups:
-        if not group["branchName"] or not group["upgrades"]:
-            raise ValueError("incomplete Renovate group")
-        if any(not u["packageFile"] or not u["updateType"] for u in group["upgrades"]):
-            raise ValueError("incomplete Renovate update")
-    if sum(len(item["upgrades"]) for item in groups) != sum(t["total"] for t in totals):
+    groups = log_event(lines, "DEBUG: branches info extended")["branchesInformation"]
+    totals = log_event(lines, "DEBUG: Updates summary")["updateSummary"]
+    if sorted(g["branchName"] for g in groups) != sorted(names):
         raise ValueError("incomplete Renovate branch summary")
+    if any(g["baseBranch"] != "main" or not g["upgrades"] for g in groups):
+        raise ValueError("unexpected or incomplete Renovate group")
+    upgrades = [u for g in groups for u in g["upgrades"]]
+    if any(not u["packageFile"] or not u["updateType"] for u in upgrades):
+        raise ValueError("incomplete Renovate update")
+    if len(totals) != 1 or totals[0]["baseBranch"] != "main" or totals[0]["total"] != len(upgrades):
+        raise ValueError("inconsistent Renovate update count")
+    return groups, active
+
+
+def simulation(log, sha):
+    # Drop the Actions timestamps and ANSI colors, retaining JSON indentation.
+    log = re.sub(r"\x1b\[[\d;]*m", "", log)
+    lines = [line.partition(" ")[2].removeprefix(" ") for line in log.split("\n")]
+
+    # Renovate fetches main independently of Actions' checkout.
+    for prefix, value in (
+        ("LOG_LEVEL:", "debug"),
+        ("RENOVATE_DRY_RUN:", "full"),
+        ("RENOVATE_FORCE:", '{"schedule":null}'),
+        ("DEBUG: Current branch SHA:", f"{sha} (repository={REPO})"),
+    ):
+        if [s.strip() for s in lines if s.lstrip().startswith(prefix)] != [f"{prefix} {value}"]:
+            raise ValueError(f"missing or ambiguous log evidence for {prefix} {value}")
+
+    result = log_event(lines, "INFO: Repository finished")
+    if result["result"] != "done" or result["exitCode"] != 0 or result["enabled"] is not True:
+        raise ValueError("Renovate did not complete successfully for this repository")
+
+    scope = ", baseBranch=main"
+    stats = log_event(lines, "INFO: Dependency extraction complete", scope)["stats"]
+    packages = log_event(lines, "DEBUG: packageFiles with updates", scope)["config"]
+    if not isinstance(packages, dict):
+        raise TypeError("expected package files by manager")
+    counts = {
+        manager: {"fileCount": len(files), "depCount": sum(len(f["deps"]) for f in files)}
+        for manager, files in packages.items()
+    }
+    if not any(item["depCount"] for item in counts.values()) or counts != stats["managers"]:
+        raise ValueError("incomplete Renovate package extraction")
+    groups, heads = branch_plan(lines, sha)
+    planned = {g["branchName"] for g in groups}
 
     # Never echo the debug log. It contains raw file contents and HTTP details.
     signals = (
@@ -85,17 +124,36 @@ def simulation(log, sha):
         "DEBUG: Failed to",
     )
     skipped = {}
+    warnings = []
+    ungrouped = []
     for files in packages.values():
         for file in files:
             for dep in file["deps"]:
+                if dep.get("warnings"):
+                    warnings.append({"file": file["packageFile"], "dependency": dep.get("depName")})
+                for update in dep.get("updates", []):
+                    if update.get("branchName") not in planned:
+                        ungrouped.append(
+                            {
+                                "file": file["packageFile"],
+                                "dependency": dep.get("depName"),
+                                "target": update.get("newValue"),
+                                "digest": update.get("newDigest"),
+                            }
+                        )
                 if reason := dep.get("skipReason"):
                     names = skipped.setdefault(reason, {}).setdefault(file["packageFile"], [])
                     if dep["depName"] not in names:
                         names.append(dep["depName"])
     return {
         "groups": groups,
+        "scanned_heads": heads,
+        "ungrouped": ungrouped,
+        "dependency_warnings": warnings,
         "review_log": {
-            s: count for s in signals if (count := sum(line.startswith(s) for line in lines))
+            s: count
+            for s in signals
+            if (count := sum(line.lstrip().startswith(s) for line in lines))
         },
         "skips": skipped,
     }

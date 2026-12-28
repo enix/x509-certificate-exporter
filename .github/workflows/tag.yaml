@@ -168,7 +168,7 @@ jobs:
             jq -e --arg sha "$TAG_OBJECT" '.object.type == "tag" and .object.sha == $sha'
           # A failed dispatch can be retried without signing again or overwriting edits.
           existing=$(gh api --paginate "$repo/releases?per_page=100" |
-            jq -se --arg tag "$TAG" '
+            jq -rse --arg tag "$TAG" '
               [.[][] | select(.tag_name == $tag or (.draft and .name == $tag))] |
               if length == 0 then "absent"
               elif length == 1 and (.[0] | .draft and .tag_name == $tag and .name == $tag) then "draft"

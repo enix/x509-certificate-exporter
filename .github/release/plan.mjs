@@ -1,5 +1,4 @@
-import { execFileSync } from "node:child_process";
-import { appendFileSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { appendFileSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -8,6 +7,7 @@ import semanticRelease, { getLogger, resolveConfig } from "@semantic-release/cor
 import { analyzeCommits } from "@semantic-release/commit-analyzer";
 import { generateNotes } from "@semantic-release/release-notes-generator";
 import semver from "semver";
+import { git, history, moduleWarning } from "./history.mjs";
 
 const types = [
   { type: "security", section: "Security Updates" },
@@ -46,10 +46,6 @@ async function releaseNotes(context, repositoryUrl) {
     ...context, commits, options: { ...context.options, repositoryUrl },
   });
   return notes.replaceAll(/\b(PKCS)&num;(?=\d)/gi, "$1#");
-}
-
-function git(cwd, ...args) {
-  return execFileSync("git", args, { cwd, encoding: "utf8" }).trim();
 }
 
 // Even in dry-run mode the engine probes push access and fetches branches.
@@ -101,39 +97,7 @@ async function calculate(source, branch, major, repositoryUrl) {
 }
 
 export async function plan({ source, branch, sha, allowMajor, repositoryUrl }) {
-  if (!["main", "release"].includes(branch)) throw new Error("Expected main or release");
-  const ref = (name) => git(source, "rev-parse", "--verify", name + "^{commit}");
-  if (ref("HEAD") !== sha || ref(`refs/remotes/origin/${branch}`) !== sha) {
-    throw new Error("The requested branch has moved");
-  }
-  git(source, "merge-base", "--is-ancestor", "origin/release", "origin/main");
-
-  const versions = git(source, "tag", "--merged", "origin/main", "--list", "v*")
-    .split("\n").filter((tag) => /^v\d+\.\d+\.\d+(-rc\.[1-9]\d*)?$/.test(tag) && semver.valid(tag))
-    .sort(semver.rcompare);
-  const stable = versions.find((tag) => !semver.prerelease(tag));
-  if (!stable) throw new Error("No stable version in the history of main");
-  git(source, "merge-base", "--is-ancestor", stable, "origin/release");
-  const rc = versions[0] !== stable ? versions[0] : undefined;
-  const target = rc?.split("-")[0];
-  if (rc) {
-    const commit = ref(`refs/tags/${rc}`);
-    let channels;
-    try {
-      const note = git(source, "notes", `--ref=semantic-release-${rc}`, "show", commit);
-      channels = JSON.parse(note).channels;
-    } catch (cause) {
-      throw new Error(`Cannot read the channel for ${rc}`, { cause });
-    }
-    if (!Array.isArray(channels) || !channels.includes("main")) {
-      throw new Error(`Expected the main channel for ${rc}`);
-    }
-    if (branch === "release" && commit !== sha) throw new Error(`Promote the exact commit of ${rc}`);
-  }
-  // Approval belongs to the series. A promotion must reproduce the decision
-  // made on the first candidate, even with the checkbox left unchecked.
-  const major = rc ? semver.major(rc) > semver.major(stable) : allowMajor;
-  if (rc && allowMajor && !major) throw new Error(`${rc} already fixed the release target`);
+  const { stable, rc, target, major } = history({ source, branch, sha, allowMajor });
   const result = await calculate(source, branch, major, repositoryUrl);
   const next = result?.nextRelease;
   if (!next) throw new Error("No releasable commits since the last version");
@@ -153,12 +117,7 @@ export async function plan({ source, branch, sha, allowMajor, repositoryUrl }) {
     }
   }
   if (!next.notes?.trim()) throw new Error("Missing release notes");
-  const module = readFileSync(join(source, "go.mod"), "utf8").match(/^module\s+(\S+)/m)?.[1];
-  const expectedModule = `github.com/enix/x509-certificate-exporter/v${semver.major(next.version)}`;
-  return {
-    tag: next.gitTag, notes: next.notes, candidate: rc,
-    warning: module === expectedModule ? "" : `Go module must be ${expectedModule} before tagging ${next.gitTag}`,
-  };
+  return { tag: next.gitTag, notes: next.notes, warning: moduleWarning(source, sha, next.gitTag) };
 }
 
 if (import.meta.main) {
@@ -167,10 +126,10 @@ if (import.meta.main) {
     source: process.cwd(), branch: env.GITHUB_REF_NAME, sha: env.GITHUB_SHA,
     allowMajor: env.ALLOW_MAJOR === "true", repositoryUrl: `${env.GITHUB_SERVER_URL}/${env.GITHUB_REPOSITORY}`,
   });
-  const { tag, notes, warning, candidate } = result;
+  const { tag, notes, warning } = result;
   console.log(`Proposed tag: ${tag}`);
   appendFileSync(env.GITHUB_STEP_SUMMARY, `# ${tag} at ${env.GITHUB_SHA}\n\n${warning}\n\n${notes}\n`);
   if (warning && env.DRY_RUN !== "true") throw new Error(warning);
   writeFileSync(join(env.RUNNER_TEMP, "notes.md"), notes);
-  appendFileSync(env.GITHUB_OUTPUT, `tag=${tag}\ncandidate=${candidate || ""}\n`);
+  appendFileSync(env.GITHUB_OUTPUT, `tag=${tag}\n`);
 }

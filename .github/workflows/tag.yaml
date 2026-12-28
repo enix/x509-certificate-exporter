@@ -27,7 +27,6 @@ jobs:
       contents: read
     outputs:
       tag: ${{ steps.plan.outputs.tag }}
-      candidate: ${{ steps.plan.outputs.candidate }}
       refs: ${{ steps.plan.outputs.refs }}
       notes: ${{ steps.notes.outputs.artifact-id }}
     steps:
@@ -78,15 +77,32 @@ jobs:
       contents: write
       actions: read
     outputs:
+      tag: ${{ steps.policy.outputs.tag }}
       object: ${{ steps.sign.outputs.object }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           fetch-depth: 0
-      - name: Verify the candidate that fixed the release target
-        if: needs.plan.outputs.candidate != ''
+      - name: Check the proposed version against the signing checkout
+        id: policy
         env:
-          CANDIDATE: ${{ needs.plan.outputs.candidate }}
+          TAG: ${{ needs.plan.outputs.tag }}
+          ALLOW_MAJOR: ${{ inputs.allow-major }}
+          PLAN_REFS: ${{ needs.plan.outputs.refs }}
+        run: |
+          set -euo pipefail
+          git fetch --no-tags origin 'refs/notes/semantic-release-*:refs/notes/semantic-release-*'
+          refs=$(.github/release/release-refs.sh .)
+          if [[ "$refs" != "$PLAN_REFS" ]]; then
+            echo "::error::Release refs changed since planning. Recompute the version."
+            exit 1
+          fi
+          echo "refs=$refs" >> "$GITHUB_OUTPUT"
+          node .github/release/verify-plan.mjs >> "$GITHUB_OUTPUT"
+      - name: Verify the candidate that fixed the release target
+        if: steps.policy.outputs.candidate != ''
+        env:
+          CANDIDATE: ${{ steps.policy.outputs.candidate }}
           RELEASE_GPG_PUBLIC_KEY: ${{ vars.RELEASE_GPG_PUBLIC_KEY }}
           RELEASE_GPG_FINGERPRINT: ${{ vars.RELEASE_GPG_FINGERPRINT }}
         run: |
@@ -96,16 +112,12 @@ jobs:
           gpg --batch --import <<< "$RELEASE_GPG_PUBLIC_KEY"
           .github/release/verify-signature.sh tag "refs/tags/$CANDIDATE"
           note="refs/notes/semantic-release-$CANDIDATE"
-          git fetch --no-tags origin "$note:$note"
           .github/release/verify-signature.sh commit "$note"
-          if [[ $GITHUB_REF == refs/heads/release ]]; then
-            test "$(git rev-parse "refs/tags/$CANDIDATE^{commit}")" = "$GITHUB_SHA"
-          fi
       - name: Require a successful release build of the candidate
-        if: github.ref == 'refs/heads/release' && needs.plan.outputs.candidate != ''
+        if: github.ref == 'refs/heads/release' && steps.policy.outputs.candidate != ''
         env:
           GH_TOKEN: ${{ github.token }}
-          CANDIDATE: ${{ needs.plan.outputs.candidate }}
+          CANDIDATE: ${{ steps.policy.outputs.candidate }}
         run: |
           set -euo pipefail
           gh api "repos/$GITHUB_REPOSITORY/actions/workflows/release.yaml/runs?head_sha=$GITHUB_SHA&status=success&per_page=100" |
@@ -116,8 +128,8 @@ jobs:
       - name: Sign and push the tag and channel note
         id: sign
         env:
-          TAG: ${{ needs.plan.outputs.tag }}
-          RELEASE_REFS: ${{ needs.plan.outputs.refs }}
+          TAG: ${{ steps.policy.outputs.tag }}
+          RELEASE_REFS: ${{ steps.policy.outputs.refs }}
           RELEASE_GPG_FINGERPRINT: ${{ vars.RELEASE_GPG_FINGERPRINT }}
           RELEASE_GPG_PUBLIC_KEY: ${{ vars.RELEASE_GPG_PUBLIC_KEY }}
           RELEASE_GPG_PRIVATE_KEY: ${{ secrets.RELEASE_GPG_PRIVATE_KEY }}
@@ -147,7 +159,7 @@ jobs:
       - name: Create or resume the draft on the signed tag
         env:
           GH_TOKEN: ${{ github.token }}
-          TAG: ${{ needs.plan.outputs.tag }}
+          TAG: ${{ needs.sign.outputs.tag }}
           TAG_OBJECT: ${{ needs.sign.outputs.object }}
         run: |
           set -euo pipefail

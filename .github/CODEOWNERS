@@ -15,5 +15,6 @@
 /go.*               @npdgm
 /renovate.*         @npdgm
 /scripts/package-chart.py @npdgm
+/AGENTS.md          @npdgm
 /CLAUDE.md          @npdgm
 /.zed/              @npdgm

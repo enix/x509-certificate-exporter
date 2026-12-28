@@ -28,7 +28,10 @@ sensitive:
           - "scripts/package-chart.py"
           - "flake.*"
           - "go.*"
+          - "AGENTS.md"
           - "CLAUDE.md"
+          - ".agents/skills/**"
+          - ".claude/skills/**"
           - ".coderabbit.yaml"
           - ".zed/**"
 

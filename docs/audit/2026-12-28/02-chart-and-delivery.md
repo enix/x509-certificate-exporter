@@ -13,10 +13,12 @@ compare the rendered resources with their consumers.
 
 ### H01 · P2 · A packaged version can hide immutable field changes
 
-The first recognized packaged version decides cleanup for every enabled
-resource. The loop exits even when both comparisons reject a prerelease.
-Only the alternative branch checks each object's ownership and actual fields.
-See [chart/templates/_helpers.tpl:575](../../../chart/templates/_helpers.tpl#L575)
+Only a packaged version on the first existing resource can decide cleanup
+for every enabled resource. In that case the loop exits even when both
+comparisons reject a prerelease. If the first existing resource has version
+`0.0.0` or no recognized version, the loop instead checks ownership and
+immutable fields individually for resources with recognized versions.
+See [chart/templates/_helpers.tpl:570](../../../chart/templates/_helpers.tpl#L570)
 and [chart/templates/_helpers.tpl:527](../../../chart/templates/_helpers.tpl#L527).
 The resulting list controls the
 [hook command](../../../chart/templates/migrations/pre-upgrade.yaml#L107).

@@ -60,6 +60,15 @@ test("only shorten Markdown links outside inline code", () => {
   assert.deepEqual(JSON.parse(result.stdout).blocks[1].text, { type: "plain_text", text: "docs and " + code });
 });
 
+test("escaped backticks leave subsequent code and fenced examples intact", () => {
+  const code = "`[docs](https://example.org)`";
+  const block = "```text\n### literal\n* literal\n```";
+  const release = { ...event.release, body: "show \\` before " + code + " and \\\\" + code + "\n\n" + block };
+  const result = run({ ...event, release }, "--dry-run");
+  assert.equal(result.status, 0, result.stderr);
+  assert.equal(JSON.parse(result.stdout).blocks[1].text.text, "show ` before " + code + " and \\" + code + "\n\n" + block);
+});
+
 test("marks a shortened preview and keeps the link to the full release", () => {
   const body = "First change to sources\\[\\].workers and `\\[literal\\]`\n" + "Another change\n".repeat(300) + "Final change";
   const release = { ...event.release, body };

@@ -59,7 +59,7 @@ function commitText(text) {
     // link so it cannot turn into a Markdown image.
     return word.replace(/[\\`<>\[\]*&~|]|_{2,}|(?<!\w)_|_(?!\w)|#(?!\d)|!(?=#\d)/g,
       (part) => part.length === 1 ? "\\" + part : "\\_".repeat(part.length));
-  }));
+  }), (code) => code.replace(/\r?\n/g, " "));
 }
 
 const presetConfig = {

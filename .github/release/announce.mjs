@@ -28,13 +28,11 @@ const message = {
 
 // Shorten the generated Markdown for readability. Safety comes from
 // plain_text, including for notes edited by hand after tag creation.
-const summary = (release.body || "")
-  .replace(/^## \[\d+\.\d+\.\d+.*?\n/, "")
+const summary = (release.body || "").replace(/^## \[\d+\.\d+\.\d+.*?\n/, "").trim();
+const notes = mapProse(summary, (text) => text
   .replace(/^### /gm, "")
   .replace(/^\* /gm, "• ")
   .replace(/^• \*\*([^*\n]+:)\*\*/gm, "• $1")
-  .trim();
-const notes = mapProse(summary, (text) => text
   .replace(/\[([^\[\]\n]+)\]\([^()\s]+\)/g, "$1")
   .replace(/\\([\\`<>\[\]*&~|_#!])/g, "$1"));
 if (notes) {

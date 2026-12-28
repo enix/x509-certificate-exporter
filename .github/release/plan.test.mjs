@@ -108,9 +108,11 @@ test("render Git text literally while retaining code, local issues and verified 
 
 test("preserve matching code spans and keep emphasis delimiters literal", async (t) => {
   const { commit, next } = fixture(t);
-  commit("fix: show ``a ` b`` __strong__ snake_case `__code__`@someone");
+  commit("fix: show ``a ` b`` __strong__ snake_case `__code__`@someone\n\n" +
+    "BREAKING CHANGE: show \\` before `[docs](https://example.org)` and `use\n--new-option`");
   const { notes } = await next();
   assert.ok(notes.includes("show ``a ` b`` \\_\\_strong\\_\\_ snake_case `__code__` `@someone`"));
+  assert.ok(notes.includes("before `[docs](https://example.org)` and `use --new-option`"));
 });
 
 test("escape fallback headings, headers and multiline migration text", async (t) => {

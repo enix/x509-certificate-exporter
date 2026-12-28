@@ -51,6 +51,15 @@ test("only the canonical tag link is markup, even with hand-edited notes", () =>
   assert.ok(message.text.includes(`${repo}/releases/tag/v4.2.7`));
 });
 
+test("only shorten Markdown links outside inline code", () => {
+  const link = "[docs](https://example.org)";
+  const code = "`" + link + "` and ``a ` " + link + "``";
+  const release = { ...event.release, body: link + " and " + code };
+  const result = run({ ...event, release }, "--dry-run");
+  assert.equal(result.status, 0, result.stderr);
+  assert.deepEqual(JSON.parse(result.stdout).blocks[1].text, { type: "plain_text", text: "docs and " + code });
+});
+
 test("marks a shortened preview and keeps the link to the full release", () => {
   const body = "First change to sources\\[\\].workers and `\\[literal\\]`\n" + "Another change\n".repeat(300) + "Final change";
   const release = { ...event.release, body };

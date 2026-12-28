@@ -106,6 +106,13 @@ test("render Git text literally while retaining code, local issues and verified 
   assert.doesNotMatch(notes, /github\.com\/(?:someone|other)|\/issues\/123/);
 });
 
+test("preserve matching code spans and keep emphasis delimiters literal", async (t) => {
+  const { commit, next } = fixture(t);
+  commit("fix: show ``a ` b`` __strong__ snake_case `__code__`@someone");
+  const { notes } = await next();
+  assert.ok(notes.includes("show ``a ` b`` \\_\\_strong\\_\\_ snake_case `__code__` `@someone`"));
+});
+
 test("escape fallback headings, headers and multiline migration text", async (t) => {
   const { commit, next } = fixture(t);
   commit("@other!: change a setting");

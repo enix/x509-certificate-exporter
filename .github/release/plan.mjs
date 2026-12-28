@@ -9,6 +9,7 @@ import { generateNotes } from "@semantic-release/release-notes-generator";
 import conventional from "conventional-changelog-conventionalcommits";
 import semver from "semver";
 import { git, history, moduleWarning } from "./history.mjs";
+import { mapProse } from "./markdown.mjs";
 
 const types = [
   { type: "security", section: "Security Updates" },
@@ -44,20 +45,21 @@ export function rules(major) {
 
 // GitHub expands mentions even after a Markdown backslash escape. Keep
 // free-form mentions, URLs and cross-repository references in code spans.
-// Match a complete word (including inline code) so adjacent delimiters
-// cannot reopen a span around the generated links and credits.
-const wordsWithCode = /(?:[^\s`]+|`[^`\n]*`|`)+/g;
-const codeOrMarkup = /`[^`]+`|[\\`<>\[\]*&~|]|(?<!\w)_|_(?!\w)|#(?!\d)|!(?=#\d)/g;
-
 function commitText(text) {
-  return text?.replace(wordsWithCode, (word) => {
-    if (/^`[^`]+`$/.test(word)) return word;
+  if (!text) return text;
+  return mapProse(text, (prose, start) => prose.replace(/\S+/g, (word, index) => {
     if (/@|:\/\/|www\.|\/[\w.-]+#\d/i.test(word)) {
-      return "`" + word.replaceAll("`", "") + "`";
+      // Separate generated delimiters from adjacent inline code.
+      const offset = start + index;
+      const before = text[offset - 1] === "`" ? " " : "";
+      const after = text[offset + word.length] === "`" ? " " : "";
+      return before + "`" + word.replaceAll("`", "") + "`" + after;
     }
-    // Escape ! before a local issue so the generated link is never an image.
-    return word.replace(codeOrMarkup, (part) => part.length === 1 ? "\\" + part : part);
-  });
+    // Keep snake_case and local issues. Escape ! before a generated issue
+    // link so it cannot turn into a Markdown image.
+    return word.replace(/[\\`<>\[\]*&~|]|_{2,}|(?<!\w)_|_(?!\w)|#(?!\d)|!(?=#\d)/g,
+      (part) => part.length === 1 ? "\\" + part : "\\_".repeat(part.length));
+  }));
 }
 
 const presetConfig = {

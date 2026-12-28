@@ -1,6 +1,7 @@
 // The notification job uses only Node built-ins. Never interpret release
 // text as markup or use event-supplied URLs for links or delivery.
 import { readFileSync } from "node:fs";
+import { mapProse } from "./markdown.mjs";
 
 const args = process.argv.slice(2);
 const dryRun = args[0] === "--dry-run";
@@ -27,14 +28,15 @@ const message = {
 
 // Shorten the generated Markdown for readability. Safety comes from
 // plain_text, including for notes edited by hand after tag creation.
-const notes = (release.body || "")
+const summary = (release.body || "")
   .replace(/^## \[\d+\.\d+\.\d+.*?\n/, "")
   .replace(/^### /gm, "")
   .replace(/^\* /gm, "• ")
   .replace(/^• \*\*([^*\n]+:)\*\*/gm, "• $1")
-  .replace(/\[([^\[\]\n]+)\]\([^()\s]+\)/g, "$1")
-  .replace(/`[^`\n]+`|\\([\\`<>\[\]*&~|_#!])/g, (part, escaped) => escaped ?? part)
   .trim();
+const notes = mapProse(summary, (text) => text
+  .replace(/\[([^\[\]\n]+)\]\([^()\s]+\)/g, "$1")
+  .replace(/\\([\\`<>\[\]*&~|_#!])/g, "$1"));
 if (notes) {
   const chars = Array.from(notes);
   let text = notes;

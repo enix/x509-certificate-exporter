@@ -1,6 +1,6 @@
 {
   "name": "x509ce",
-  "engineVersion": "v0.21.12",
+  "engineVersion": "v1.0.0",
   "sdk": {
     "source": "go"
   },

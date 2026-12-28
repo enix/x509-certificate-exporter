@@ -60,14 +60,7 @@
     enabled: true,
   },
 
-  // The `Dagger module` workflow pushes a follow-up commit (regenerated
-  // dagger/go.mod) onto Renovate's own dagger PR branches, authored as
-  // github-actions[bot]. Without this allowance Renovate would treat
-  // those branches as "modified by another author" and stop
-  // rebasing/updating them — every dagger bump would then need a manual
-  // rebase checkbox. Listing the bot author keeps Renovate in charge of
-  // its branches; if it rebases one, the sync commit is dropped and the
-  // workflow simply re-adds it on the next (App-token-triggered) run.
+  // Keep Renovate rebases enabled after CI syncs dagger/go.mod and go.sum.
   gitIgnoredAuthors: [
     "41898282+github-actions[bot]@users.noreply.github.com",
   ],
@@ -410,7 +403,7 @@
       enabled: false,
     },
 
-    // The Dagger module workflow syncs go.mod and go.sum on engine PRs.
+    // Regenerate and commit lockfile or binding changes on these PRs.
     {
       matchPackageNames: ["dagger.io/dagger", "dagger/go-sdk"],
       groupName: "dagger SDK + engine",

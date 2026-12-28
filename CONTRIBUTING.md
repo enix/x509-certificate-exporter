@@ -74,8 +74,9 @@ task test:dagger
 Commit changes to `dagger.lock`, `dagger/dagger.gen.go`,
 `dagger/internal/dagger/`, `dagger/go.mod` and `dagger/go.sum` together.
 The [Dagger workflow](.github/workflows/dagger-module.yaml) checks the
-lock and bindings. It can update only `go.mod` and `go.sum` on internal PRs.
-Check the latest commit before merging.
+lock and bindings. If a Renovate PR changes either, run the same tasks
+and commit the result on its branch. CI can update only `go.mod` and
+`go.sum` on internal PRs. Check the latest commit before merging.
 
 ### Local builds
 
@@ -145,7 +146,7 @@ For faster iteration, choose the relevant tasks below. The
 | Command | Scope |
 | --- | --- |
 | `task test:unit` | Root module via Dagger and gotestsum with race detection and coverage |
-| `task test:dagger` | Helm render validator without starting Dagger |
+| `task test:dagger` | Go tests for the Dagger module, including the Helm render validator |
 | `task test:scripts` | Offline Python tests under `scripts/tests/` |
 | `task test:fuzz` | Five seconds per registered fuzz target |
 | `task test:e2e` | Isolated k3d cluster and live metrics checks |
@@ -240,7 +241,7 @@ python3 scripts/release-deps.py "$RUN_ID" --sha "$TARGET_SHA"
 
 For Go dependencies, `task go:upgrade` runs `go get -u ./...` and tidy
 in the root module only. `task go:tidy` runs tidy in both modules.
-Respect the Dagger SDK's pinned versions and replacements. Check indirect
+Respect the Dagger SDK's pinned versions. Check indirect
 requirements separately and review any change to the minimum Go version.
 For Nix, `task nix:update` refreshes all flake inputs. It does not update
 the per-platform archive checksums in `flake.nix`.

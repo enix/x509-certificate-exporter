@@ -32,9 +32,10 @@ const summary = (release.body || "").replace(/^## \[\d+\.\d+\.\d+.*?\n/, "").tri
 const notes = mapProse(summary, (text) => text
   .replace(/^### /gm, "")
   .replace(/^\* /gm, "• ")
-  .replace(/^• \*\*([^*\n]+:)\*\*/gm, "• $1")
   .replace(/\[([^\[\]\n]+)\]\([^()\s]+\)/g, "$1")
-  .replace(/\\([\\`<>\[\]*&~|_#!])/g, "$1"));
+  .replace(/\\([\\`<>\[\]*&~|_#!])/g, "$1"))
+  // Generated scopes may span prose and code, e.g. **`@team`:**.
+  .replace(/^• \*\*([^*\n]+:)\*\*/gm, "• $1");
 if (notes) {
   const chars = Array.from(notes);
   let text = notes;

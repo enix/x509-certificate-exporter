@@ -54,10 +54,10 @@ test("only the canonical tag link is markup, even with hand-edited notes", () =>
 test("only shorten Markdown links outside inline code", () => {
   const link = "[docs](https://example.org)";
   const code = "`" + link + "` and ``a ` " + link + "``";
-  const release = { ...event.release, body: link + " and " + code };
+  const release = { ...event.release, body: "* **`@team`:** " + link + " and " + code };
   const result = run({ ...event, release }, "--dry-run");
   assert.equal(result.status, 0, result.stderr);
-  assert.deepEqual(JSON.parse(result.stdout).blocks[1].text, { type: "plain_text", text: "docs and " + code });
+  assert.deepEqual(JSON.parse(result.stdout).blocks[1].text, { type: "plain_text", text: "• `@team`: docs and " + code });
 });
 
 test("escaped backticks leave subsequent code and fenced examples intact", () => {

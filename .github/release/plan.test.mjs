@@ -52,8 +52,8 @@ function fixture(t) {
     const channel = name.includes("-rc.") ? "main" : null;
     git("notes", "--ref=semantic-release-" + name, "add", "-m", JSON.stringify({ channels: [channel] }));
   }
-  function next(branch = "main", allowMajor = false) {
-    return plan({ source, branch, allowMajor, sha: git("rev-parse", "HEAD"), repositoryUrl });
+  function next(branch = "main", allowMajor = false, authors) {
+    return plan({ source, branch, allowMajor, authors, sha: git("rev-parse", "HEAD"), repositoryUrl });
   }
   function verify(tag, branch = "main", allowMajor = false) {
     const output = execFileSync(process.execPath, [join(import.meta.dirname, "verify-plan.mjs")], {
@@ -75,6 +75,41 @@ function fixture(t) {
   promote();
   return { source, git, commit, tag, promote, next, verify };
 }
+
+test("credit authors by full SHA, including contributors with only hidden commits", async (t) => {
+  const { git, commit, tag, promote, next } = fixture(t);
+  const authors = new Map();
+  function add(message, login) {
+    commit(message);
+    if (login) authors.set(git("rev-parse", "HEAD"), login);
+  }
+  add("test: hidden coverage", "contributor");
+  add("test: more coverage", "contributor");
+  add("ci: hidden workflow", "maintainer");
+  add("ci: automated check", "updates[bot]");
+  add("fix!: handle PKCS#12 (#321)\n\nBREAKING CHANGE: update checks", "maintainer");
+  add("fix: unlinked account");
+  add("deps: update dependencies", "updates[bot]");
+  const first = await next("main", false, authors);
+  assert.match(first.notes, /BREAKING CHANGES[\s\S]*update checks/);
+  assert.match(first.notes, /PKCS#12.*issues\/321.*\(@maintainer\)/);
+  assert.match(first.notes, /update dependencies.*`@updates\[bot\]`/);
+  assert.doesNotMatch(first.notes, /unlinked account.*@|hidden coverage|hidden workflow/);
+  assert.match(first.notes, /Additional contributions by @contributor\.\s*$/);
+  assert.equal(first.notes.match(/@maintainer/g).length, 1);
+  assert.equal(first.notes.match(/@contributor/g).length, 1);
+  tag(first.tag);
+  add("fix: follow up", "another-user");
+  const second = await next("main", false, authors);
+  assert.match(second.notes, /follow up.*\(@another-user\)/);
+  assert.doesNotMatch(second.notes, /@contributor|@maintainer|Additional contributions/);
+  tag(second.tag);
+  promote();
+  const stable = await next("release", false, authors);
+  assert.match(stable.notes, /@maintainer/);
+  assert.match(stable.notes, /@another-user/);
+  assert.match(stable.notes, /Additional contributions by @contributor\./);
+});
 
 test("a candidate series promotes its exact SHA and keeps all migration warnings", async (t) => {
   const { git, commit, tag, promote, next, verify } = fixture(t);

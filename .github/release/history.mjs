@@ -42,7 +42,17 @@ export function history({ source, branch, sha, allowMajor }) {
   // made on the first candidate, even with the checkbox left unchecked.
   const major = rc ? rc.split(".")[0] !== stable.split(".")[0] : allowMajor;
   if (rc && allowMajor && !major) throw new Error(`${rc} already fixed the release target`);
-  return { stable, rc, target, major };
+  const notesBase = branch === "main" && rc ? rc : stable;
+  return { stable, rc, target, major, notesBase };
+}
+
+// Resolve the exact comparison range before running any npm dependencies.
+if (import.meta.main) {
+  const source = process.cwd();
+  const { notesBase } = history({
+    source, branch: process.env.GITHUB_REF_NAME, sha: process.env.GITHUB_SHA, allowMajor: false,
+  });
+  console.log(git(source, "rev-parse", `refs/tags/${notesBase}^{commit}`));
 }
 
 export function moduleWarning(source, sha, tag) {

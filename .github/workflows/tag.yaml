@@ -44,6 +44,16 @@ jobs:
         with:
           node-version-file: .github/release/.node-version
           package-manager-cache: false
+      - name: Resolve GitHub authors for the release notes
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          git fetch --no-tags origin 'refs/notes/semantic-release-*:refs/notes/semantic-release-*'
+          base=$(node .github/release/history.mjs)
+          gh api --paginate "repos/$GITHUB_REPOSITORY/compare/$base...$GITHUB_SHA?per_page=100" \
+            --jq '.commits[] | select(.author.login != null) | [.sha, .author.login] | @tsv' \
+            > "$RUNNER_TEMP/authors.tsv"
       - name: Run semantic-release in a local clone
         id: plan
         working-directory: .github/release
@@ -52,7 +62,6 @@ jobs:
           DRY_RUN: ${{ inputs.dry-run }}
         run: |
           set -euo pipefail
-          git fetch --no-tags origin 'refs/notes/semantic-release-*:refs/notes/semantic-release-*'
           npm ci --ignore-scripts --no-audit --no-fund
           cd "$GITHUB_WORKSPACE"
           node .github/release/plan.mjs
@@ -60,7 +69,6 @@ jobs:
           echo "refs=$refs" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         id: notes
-        if: ${{ !inputs.dry-run }}
         with:
           name: release-notes-${{ github.run_attempt }}
           path: ${{ runner.temp }}/notes.md

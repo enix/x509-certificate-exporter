@@ -28,14 +28,14 @@ const message = {
 
 // Shorten the generated Markdown for readability. Safety comes from
 // plain_text, including for notes edited by hand after tag creation.
-const summary = (release.body || "").replace(/^## \[\d+\.\d+\.\d+.*?\n/, "").trim();
+const summary = (release.body || "").replaceAll("\0", "").replace(/^## \[\d+\.\d+\.\d+.*?\n/, "").trim();
 const notes = mapProse(summary, (text) => text
   .replace(/^### /gm, "")
-  .replace(/^\* /gm, "• ")
+  // Mark list items outside code. Their scope can itself contain inline code.
+  .replace(/^\* /gm, "\0")
   .replace(/\[([^\[\]\n]+)\]\([^()\s]+\)/g, "$1")
   .replace(/\\([\\`<>\[\]*&~|_#!])/g, "$1"))
-  // Generated scopes may span prose and code, e.g. **`@team`:**.
-  .replace(/^• \*\*([^*\n]+:)\*\*/gm, "• $1");
+  .replace(/\0(?:\*\*([^*\n]+:)\*\*)?/g, "• $1");
 if (notes) {
   const chars = Array.from(notes);
   let text = notes;

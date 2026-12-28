@@ -62,7 +62,7 @@ test("only shorten Markdown links outside inline code", () => {
 
 test("escaped backticks leave subsequent code and fenced examples intact", () => {
   const code = "`[docs](https://example.org)`";
-  const block = "```text\n### literal\n* literal\n```";
+  const block = "```text\n### literal\n* literal\n• **API:** literal example\n```";
   const release = { ...event.release, body: "show \\` before " + code + " and \\\\" + code + "\n\n" + block };
   const result = run({ ...event, release }, "--dry-run");
   assert.equal(result.status, 0, result.stderr);

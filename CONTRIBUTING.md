@@ -1,518 +1,195 @@
 # Contributing
 
-Welcome — this document is the developer's manual for the
-`x509-certificate-exporter` repository. It walks you through environment
-setup, the toolchain, the dev loop, common workflows, and troubleshooting.
-
-If you're an end-user looking to deploy the exporter, head to the
-[main README](./README.md) and the [chart README](./chart) instead. If you
-came here because you want to fix a bug or ship a feature, you're in the
-right place.
+This guide covers building, testing and releasing x509-certificate-exporter.
+For deployment, see the [README](README.md) and [Helm chart](chart/README.md).
+For a first change, start with a focused test, then check the
+[pull request guidelines](#pull-requests).
 
 ## Quickstart
 
-For the impatient. Assumes a Linux or macOS host with [Nix](https://nixos.org/download)
-installed and the Docker daemon running:
+A Go change can be tested without Kubernetes, Docker or Nix. With Git,
+Go and a C compiler for the race detector, try a parser test from the
+repository root.
 
 ```sh
-git clone git@github.com:enix/x509-certificate-exporter.git
+git clone https://github.com/enix/x509-certificate-exporter.git
 cd x509-certificate-exporter
-nix develop                    # drops you into a shell with every tool pinned
-task --list                    # discover every available task and what it does
-task dev:cluster:up            # spins up a k3d cluster + local registry
-task dev:up                    # tilt up: builds, deploys, seeds, watches
+go test -race -v -run '^TestParseMulti$' ./pkg/cert/pem/
 ```
 
-Tilt's UI is available immediately at `http://localhost:10350`. Once Tilt
-signals every resource as Ready, the exporter is being scraped on
-`http://localhost:9793/metrics` and Prometheus is running at
-`http://localhost:9090` with the chart's ServiceMonitor and PrometheusRule
-already loaded. Edit a `.go` file under `cmd/`, `pkg/`, or `internal/` and
-Tilt rebuilds + redeploys automatically.
-
-## Prerequisites
-
-### Supported platforms
-
-The dev loop runs on Linux (any reasonably recent distro) and macOS. Windows
-isn't tested but should work via WSL2.
-
-You need a working **container runtime** that exposes a Docker-compatible
-socket — Docker Desktop, Colima, OrbStack, or a native Docker installation
-on Linux all work. Dagger and Tilt both interact with this socket; if
-`docker ps` doesn't return cleanly, neither will work.
-
-**RAM**: 8 GB minimum. The k3d cluster + Prometheus + the exporter consume
-~2 GB; the Dagger engine needs 1-2 GB during builds; the rest is your
-editor and OS.
-
-**Disk**: 10 GB free. Dagger's cache volumes can grow to several GB. Run
-`docker volume rm dagger-cache-go-mod dagger-cache-go-build` to reclaim
-space (see Troubleshooting).
-
-### What to install before everything else
-
-The bare minimum the host machine must have:
-
-- **A POSIX shell** (`bash` or `zsh`)
-- **Git** ≥ 2.30
-- **A Docker-compatible socket** (see above)
-- **[Nix](https://nixos.org/download)** with flakes enabled (recommended), OR the manual list below
-
-Everything else — Go, Dagger, GoReleaser, Task, Tilt, k3d, kubectl, Helm —
-is pulled in by the Nix flake. Don't try to install them separately if
-you go the Nix route; you'll fight version drift forever.
-
-### The Nix way (recommended)
-
-The repository ships a [`flake.nix`](./flake.nix) that pins the exact
-versions of every CLI used in the dev loop. Activate it with:
+For the full development environment, use Linux or macOS with
+[Nix](https://nixos.org/download) and flakes enabled. You also need a
+running Docker-compatible daemon, the Docker CLI and Buildx for images.
+Check that `docker ps` and `docker buildx version` work. Windows development
+via WSL2 is untested.
 
 ```sh
 nix develop
+task --list
+task test:unit
 ```
 
-You'll find yourself in a shell where `go`, `dagger`, `goreleaser`, `python3`,
-`task`, `tilt`, `k3d`, `kubectl` and `helm` are all on the `$PATH`, all
-consistent with what CI uses. Exit with `Ctrl-D`.
-
-To make this automatic on every `cd` into the repo, install
-[direnv](https://direnv.net) and run `direnv allow` once. From that point
-forward, entering the repo loads the dev shell; leaving unloads it. No
-mental overhead.
-
-The flake is tested on `x86_64-linux` and `aarch64-darwin`. If you're on
-something more exotic, file an issue.
-
-#### Why pinning Go feels different
-
-The flake exposes `pkgs.go` (whatever Go version Nixpkgs ships at the
-moment of `flake.lock`'s last update) — *unpinned at the patch level*.
-This is intentional. The actual Go toolchain used by `go build` is the
-one declared in [`go.mod`](./go.mod)'s `go X.Y.Z` directive, thanks to
-`GOTOOLCHAIN=auto` (set in the Dagger `goBase` helper). If your local
-shell's `go` is older than `go.mod`'s declared version, Go itself will
-download the matching toolchain on first use. So:
-
-- The flake's `go` is just a bootstrap.
-- `go.mod`'s `go` directive is the single source of truth for the
-  language version.
-- Renovate keeps both close together so the bootstrap doesn't trigger
-  toolchain downloads.
-
-If you ever need to bump Go: edit `go.mod` only, or let Renovate do it.
-
-### The "pet my system" way (without Nix)
-
-Not recommended, but if you can't or won't use Nix, install these manually
-at the versions Nixpkgs currently ships (run `nix develop` once on a
-peer's machine to read the exact versions, or check `flake.lock`):
-
-- **Go** ≥ what `go.mod` declares
-- **[Dagger CLI](https://dagger.io)** matching `engineVersion` in
-  `dagger.json` for the Dagger-backed tasks
-- **Bash** and **Python 3** for the developer scripts and their tests
-- **[GoReleaser](https://goreleaser.com/install/)** (for local image
-  snapshots via `task build:image:host` / `task build:image:all`)
-- **[Task](https://taskfile.dev/installation/)** ≥ 3
-- **[Tilt](https://docs.tilt.dev/install.html)**
-- **[k3d](https://k3d.io)**
-- **`kubectl`** matching your target cluster
-- **`helm`** ≥ 3.18
-
-You're on your own for keeping these in sync with what CI uses.
+To see the exporter running in Kubernetes, follow the
+[live dev loop](#live-dev-loop). To change chart behavior, start with the
+[chart checks](#working-on-the-helm-chart).
 
 ## Toolchain
 
-The repo deliberately uses a stack of small, sharp tools rather than one
-monolithic build system. Each tool does one thing well and delegates
-the rest. Here's what each one does and why it's there.
+[Task](https://taskfile.dev/) wraps the commands in [Taskfile.yml](Taskfile.yml).
+Use Go Task v3. The [Nix shell](flake.nix) supplies Go, Task, Python,
+GoReleaser, Tilt, k3d, kubectl, Helm and analysis tools. On first use,
+[the Dagger installer](scripts/dagger-cli.sh) downloads the matching CLI
+with `curl`, verifies its checksum and caches it. Review [.envrc](.envrc)
+before using `direnv allow` for automatic activation. It also sets
+`KUBECONFIG` to the checkout's `kubeconfig.yaml`.
 
-### Dagger — sandboxed QA/CI pipelines
+Without Nix, install the tools for your change. Check [flake.nix](flake.nix)
+for the GoReleaser version and [dagger.json](dagger.json) for the Dagger
+CLI version. The developer scripts use Bash and Python 3.10 or later.
+The local Renovate plan also uses `jq` and `column`. Release tooling
+has [separate requirements](#release-tooling-tests).
 
-[Dagger](https://dagger.io) drives every reproducible QA/CI pipeline
-in the repo: linting, unit tests, security scans, helm chart docs.
-It's wired as a [Dagger Module](https://docs.dagger.io/modules) —
-[`dagger.json`](./dagger.json) at the repo root, source files under
-[`dagger/`](./dagger/). The Dagger CLI locates the module via find-up
-from any cwd in the repo, so `dagger call` Just Works. Container
-image builds — both release and dev — go through GoReleaser instead,
-so there's a single Dockerfile path.
+### Go and Dagger
 
-Each exported method on the `X509Ce` struct is exposed as a function:
+In [go.mod](go.mod), `go` sets the minimum version for consumers and
+`toolchain` selects the preferred toolchain for development. The flake
+supplies a bootstrap Go. With `GOTOOLCHAIN=auto`, Go can download a newer
+toolchain when needed. For patch updates, keep `toolchain` and the Go images
+in `dagger/base.go` and `build/Dockerfile.seed-hostpath` aligned. Raising
+the minimum is a separate compatibility decision.
 
-```sh
-dagger call lint-go                          # full golangci-lint set
-dagger call lint-markdown                    # markdownlint on hand-written docs
-dagger call test                             # unit tests with race + coverage
-dagger call test-helm-fixtures               # schema regression net
-dagger call govulncheck                      # reachability-based CVE scan
-dagger call helm-docs export --path=chart/README.md  # regenerate chart/README.md
-```
-
-Things that *don't* run via Dagger, on purpose: `go mod tidy` and
-`go get -u` are pure toolchain operations — no third-party tools, no
-heavy compilation — so `task go:{tidy,upgrade}` invokes them directly
-on the host. `GOTOOLCHAIN=auto` (Go's default) makes the result
-bit-identical to a sandboxed run, without paying engine-startup cost.
-
-Why Dagger:
-
-- **Reproducibility**: each function defines a container, a series of
-  commands, and the inputs/outputs explicitly. Same result on your
-  laptop and on a fresh CI runner.
-- **Cache volumes**: persistent caches for `/go/pkg/mod` and
-  `/root/.cache/go-build` are shared across runs; subsequent
-  invocations are seconds, not minutes.
-- **Just Go code**: pipelines are `*.go` files you read and debug like
-  any other Go code. No DSL, no CI YAML.
-- **Local Docker daemon as backend**: Dagger auto-starts an engine via
-  the local Docker socket on first call. Nothing else to configure.
-
-You'll rarely invoke `go run ./dagger ...` directly — [`Taskfile.yml`](./Taskfile.yml)
-wraps every function as a `task` target. But for ad-hoc invocations or
-debugging a pipeline definition, the SDK code is heavily commented in
-[`dagger/`](./dagger/).
-
-### GoReleaser — every container image (release AND dev)
-
-[GoReleaser](https://goreleaser.com) handles every container image in
-the repo. For releases: cross-compile binaries × OS/arch, package as
-`.tar.gz` / `.zip`, compute checksums, build multi-arch container
-images for the scratch (default) and busybox (alt) variants, push to
-the three registries, sign everything with sigstore/cosign keyless,
-attach assets to a GitHub Release.
-
-Locally:
-
-- `task build:image:host` — host-arch snapshot, fast iteration.
-- `task build:image:all` — full snapshot (all archs, both variants);
-  validates the release config end-to-end without pushing.
-- Tilt's `custom_build` invokes `goreleaser` directly with
-  `GORELEASER_TILT=1`, which gates a dedicated `dockers_v2` entry
-  using `build/Dockerfile.busybox` (the alt release variant — picked
-  for dev because it ships a shell, even though scratch is the project
-  default). The dev image is the release image's alt variant — minus
-  the multi-arch and the registry push.
-
-The whole pipeline is declared in [`.goreleaser.yaml`](./.goreleaser.yaml).
-CI runs it via [`.github/workflows/release.yaml`](./.github/workflows/release.yaml).
-
-### Previewing the release chart
-
-The chart job takes `IMAGE_NAME` from the image build and `CHART_NAME`
-from the release environment. The two can differ. The image repository
-is `enix/<IMAGE_NAME>`, matching GoReleaser. Use a DNS label for
-`CHART_NAME` because both workloads use it as the container name. Keep
-it stable on upgrades so Helm can find previously installed resources.
-
-Run the same packaging step locally with Python 3 and Helm. This example
-creates a prerelease archive in `dist/` without publishing it or editing
-the source chart.
+The [Dagger module](dagger/) implements linting, unit tests, chart
+generation and security scans. For example, `task lint:go` invokes
+`dagger call lint-go`. The module has its own `go.mod` and SDK bindings.
+After changing `engineVersion` in `dagger.json`, use the matching CLI
+and run the following from the root.
 
 ```sh
-CHART_NAME=demo-chart IMAGE_NAME=demo-exporter GITHUB_REF_NAME=v4.2.0-rc.1 \
-  python3 scripts/package-chart.py
-helm template sample dist/demo-chart-4.2.0-rc.1.tgz
+task dagger:develop
+go -C dagger test -mod=readonly -vet=all ./...
 ```
 
-### Task — the developer façade
+Review changes to `dagger/go.mod` and `dagger/go.sum`. The generated
+bindings are ignored by Git. The [Dagger module workflow](.github/workflows/dagger-module.yaml)
+can commit regenerated dependencies on internal PRs. Check the latest
+commit before merging.
 
-[go-task](https://taskfile.dev) is a Make replacement that's nice to
-read, nice to write, and supports cross-platform shell quirks better
-than Make ever did. Our [`Taskfile.yml`](./Taskfile.yml) is a thin
-layer that maps short, namespaced names to either Dagger functions,
-GoReleaser invocations, or direct CLI calls:
+### Local builds
 
-```sh
-task --list                   # show every available task with description
-task build:binary:host        # `goreleaser build --single-target` — host-arch binary, stable symlink at dist/x509-certificate-exporter
-task build:image:host         # compile all three Linux binaries and build host-arch images
-task build:image:all          # same but every cross-arch variant
-task lint                     # runs lint:go, lint:helm, lint:renovate, lint:markdown
-task test                     # run unit, Dagger module, script, fuzz, Helm and end-to-end tests
-```
+[GoReleaser](.goreleaser.yaml) builds the exporter. All three snapshot
+tasks clean `dist/` first. Save anything you need from it before building.
 
-Whenever you're not sure what command to run, `task --list` is the answer.
-
-A few things Task adds beyond aliasing:
-
-- **Defer hooks** let `test:e2e` clean up on success, failure and Ctrl-C.
-  SIGKILL and host crashes prevent these hooks from running.
-- **Variable interpolation**: dev cluster name, registry port, Kubeconfig
-  path — all defined once at the top of `Taskfile.yml`.
-- **Task chaining**: `task lint` runs `lint:go`, `lint:helm`,
-  `lint:renovate`, and `lint:markdown` in order, fail-fast.
-
-### Nix — the dev shell
-
-[Nix](https://nixos.org) is a package manager + functional configuration
-language. Its only job in this repo is to provision the dev shell —
-nothing builds the binary or the images via Nix.
-
-The flake's `devShells.default` lists every CLI you need (`go`, `task`,
-`dagger`, `goreleaser`, `tilt`, `k3d`, `kubectl`, `helm`, `cosign`,
-`rekor-cli`, plus `goda` and `gsa` for Go binary-size analysis).
-Activating the shell sets `$PATH` to include those, so they resolve
-without you ever installing them globally. When you leave the shell,
-they're gone from your `$PATH` again. No system pollution.
-
-Adding a new tool: edit [`flake.nix`](./flake.nix), add the package to
-`packages`, and run `task nix:update` to refresh the lockfile. Open a PR.
-
-### Tilt — the live dev loop
-
-[Tilt](https://tilt.dev) watches your source tree, rebuilds the image
-when something changes, redeploys to the dev cluster, and shows you
-everything in a web dashboard at `http://localhost:10350`.
-
-Two Tiltfiles in the repo:
-
-- **[`Tiltfile`](./Tiltfile)** drives `task dev:up`. It deploys the
-  exporter into the long-lived `x509ce-dev` cluster alongside
-  kube-prometheus-stack. Use this for daily development.
-- **[`test/e2e/Tiltfile`](./test/e2e/Tiltfile)** drives `task test:e2e`. It runs
-  in a throwaway cluster (`x509ce-e2e-<hex>`), seeds fixtures, runs the
-  e2e test, and exits non-zero if anything fails. Its web UI is disabled
-  so the dev dashboard can stay on port 10350.
-
-Tilt's secret sauce in this repo is its `custom_build()` directive: when
-a watched file changes, Tilt invokes `goreleaser release --snapshot`
-in tilt mode (`GORELEASER_TILT=1`), which builds a single host-arch
-image from `build/Dockerfile.busybox` (kept for dev because of the
-shell — scratch is the project default), loads it into local Docker,
-then Tilt pushes to the k3d registry and lets Helm reconcile. End-to-end on a small change is about a minute.
-
-When something looks weird, the Tilt UI shows the build log per resource
-in real time — usually the fastest way to debug.
-
-### k3d — the local Kubernetes cluster
-
-[k3d](https://k3d.io) wraps [k3s](https://k3s.io) (lightweight Kubernetes)
-in Docker containers. It's our local cluster for both dev and e2e.
-
-Two clusters live side by side:
-
-| Cluster | Created by | Purpose | Registry port |
-| --- | --- | --- | --- |
-| `x509ce-dev` | `task dev:cluster:up` | Long-lived dev loop | 5000 |
-| `x509ce-e2e-<hex>` | `task test:e2e` | Throwaway, per-run | random (free port allocated by the kernel) |
-
-The e2e cluster and registry names carry a random hex suffix. k3d
-assigns the registry's loopback port and `kubectl` allocates the four
-local forwarding ports when it binds them. Each suite reads only its
-own endpoints.
-
-Both clusters run with Traefik and ServiceLB disabled (we don't need
-ingress) and use a local registry (dev: `k3d-x509ce-dev-registry:5000`;
-e2e: `k3d-x509ce-e2e-registry-<hex>:5000`) that the cluster nodes
-pull from natively via `--registry-use`. This means Tilt can push to a
-fast local registry instead of a remote one.
-
-The kubeconfig for the dev cluster is written to `kubeconfig.yaml` at the
-repo root (gitignored). Your `~/.kube/config` is **never** modified —
-this is intentional, so you don't lose context to whatever else you run
-on the side.
-
-### direnv — optional auto-activation
-
-[direnv](https://direnv.net) reads `.envrc` whenever you `cd` into a
-directory and runs whatever's in it. The repo's `.envrc` activates the
-Nix flake. After `direnv allow` once, every shell you open inside the
-repo has the dev shell loaded, no manual `nix develop`.
-
-If you don't want this, ignore `.envrc` — it has zero effect without
-direnv.
+| Command | Output |
+| --- | --- |
+| `task build:binary:host` | Host binary at `dist/x509-certificate-exporter` via a relative symlink |
+| `task build:image:host` | Linux scratch and BusyBox images for the host architecture |
+| `task build:image:all` | Multi-platform snapshots of both image variants, without signing or publishing |
+| `task analysis:size` | Fresh host build opened in go-size-analyzer |
+| `task analysis:graph` | Package graph in `dist/graph.svg` |
 
 ## Repository layout
 
-```text
-.
-├── cmd/x509-certificate-exporter/    Binary entrypoint (main.go and CLI flags)
-├── pkg/                              Public Go API
-│   ├── cert/                         Certificate parsing (PEM, PKCS#12)
-│   ├── registry/                     Prometheus collector + label registry
-│   ├── fileglob/                     Glob expansion helpers (EXPERIMENTAL)
-│   └── source/                       Source implementations (EXPERIMENTAL)
-│       ├── file/                     File / directory globbing
-│       ├── k8s/                      Kubernetes Secret/ConfigMap LIST+WATCH
-│       └── kubeconfig/               kubeconfig embedded-cert extraction
-├── internal/                         Wiring & process lifecycle
-│   ├── config/                       YAML config loader
-│   ├── log/                          Structured logging setup
-│   ├── server/                       HTTP server, metrics endpoint
-│   └── product/                      Build-time injected version metadata
-├── chart/                            Helm chart (THE primary deploy method)
-├── dev/
-│   ├── scenarios/                    Test fixtures shared by seed + e2e
-│   ├── seed/                         Populates the dev cluster with scenarios
-│   └── values.yaml                   Helm values for dev + e2e
-├── test/
-│   ├── e2e/                          End-to-end test (Go, build-tag e2e)
-│   └── schema/                       JSON schema regression fixtures
-│       ├── valid/                      Configs that must pass `helm lint`
-│       └── invalid/                    Configs that must fail; paired
-│                                       `*.expect.txt` lists expected substrings
-├── dagger.json                       Dagger Module manifest (root level
-│                                     so `dagger call` find-up works)
-├── dagger/                           Dagger Module source: lint/test/etc.
-│   ├── go.mod                        Isolated from the main module
-│   ├── main.go                       X509Ce struct + New constructor
-│   └── *.go                          One file per concern (lint, test, ...)
-├── .goreleaser.yaml                  Release pipeline (binaries + images)
-├── build/                            Dockerfiles for GoReleaser image variants
-│   ├── Dockerfile.scratch            (default — minimal, no shell)
-│   └── Dockerfile.busybox            (alt — shell for kubectl exec debugging)
-├── Taskfile.yml                      Developer façade
-├── Tiltfile                          Dev loop orchestration
-├── flake.nix                         Dev shell definition
-└── renovate.json5                    Dependency update config
-```
+| Area | Where to start |
+| --- | --- |
+| CLI and process lifecycle | [cmd/x509-certificate-exporter/](cmd/x509-certificate-exporter/) and [internal/](internal/) |
+| Certificate and CRL parsing | [pkg/cert/](pkg/cert/) including PEM, DER, PKCS#12 and Java keystores |
+| File discovery and collection | [pkg/fileglob/](pkg/fileglob/) and [pkg/source/](pkg/source/) for files, kubeconfigs, Kubernetes Secrets, ConfigMaps and CA bundles |
+| Prometheus metrics and labels | [pkg/registry/](pkg/registry/) |
+| Helm chart and examples | [chart/](chart/), [docs/examples/](docs/examples/), [test/schema/](test/schema/) and [test/render/](test/render/) |
+| Development and integration fixtures | [dev/scenarios/](dev/scenarios/), [dev/seed/](dev/seed/), [dev/seed-hostpath/](dev/seed-hostpath/) and [test/e2e/](test/e2e/) |
+| Automation | [dagger/](dagger/), [scripts/](scripts/), [release tooling](.github/release/) and [workflows](.github/workflows/) |
 
 ## Daily development workflows
 
 ### Live dev loop
 
-The most common workflow: cluster up once, Tilt up, edit code, watch it
-redeploy.
+Run the following from the repository root. The explicit kubeconfig
+keeps commands in this shell on the development cluster even if you
+normally work with another Kubernetes context.
 
 ```sh
-task dev:cluster:up           # idempotent — fast no-op on subsequent runs
-task dev:up                   # tilt up
+export KUBECONFIG="$PWD/kubeconfig.yaml"
+task dev:up
 ```
 
-Tilt's UI lives at `http://localhost:10350`. Each resource (Dagger build,
-Helm install, seed, etc.) has its own log pane. Click on a resource to
-see why it's red.
+Task creates or reuses the `x509ce-dev` k3d cluster and a local registry
+on port 5000. [Tilt](Tiltfile) deploys kube-prometheus-stack and the
+exporter into `monitoring`, then seeds test data. The seed includes
+cluster-scoped resources. Only run it on a dedicated test cluster.
 
-Forwarded ports while `tilt up` is running:
+| Local address | What to check |
+| --- | --- |
+| <http://localhost:10350> | Tilt resource status and build logs |
+| <http://localhost:9793/metrics> | Exported series. The same port serves `/healthz` and `/readyz`. |
+| <http://localhost:9090> | Prometheus targets, queries and alert rules |
 
-- **`localhost:9793`** — exporter `/metrics` and `/healthz` / `/readyz`
-- **`localhost:9090`** — Prometheus UI (the chart's ServiceMonitor
-  and PrometheusRule are already loaded)
-- **`localhost:10350`** — Tilt dashboard
+Tilt rebuilds the host-architecture BusyBox image with GoReleaser when
+`cmd/`, `pkg/`, `internal/`, `go.mod`, `go.sum`, `build/Dockerfile.busybox`
+or `.goreleaser.yaml` changes. This build also cleans `dist/`. Tilt
+pushes to the local registry and redeploys the chart with [dev values](dev/values.yaml).
 
-When you're done:
+Press Ctrl-C to stop Tilt and keep the cluster. Run `task dev:down`
+to remove the deployment, registry, cluster, network and local kubeconfig.
+Use `task dev:cluster:up` and `task dev:cluster:down` for the cluster
+and registry alone.
+
+### Choosing checks
+
+Run `task check` for lint, tests including E2E, and security scans.
+For faster iteration, choose the relevant tasks below. The
+[test workflow](.github/workflows/test.yaml) selects jobs by changed path.
+
+| Command | Scope |
+| --- | --- |
+| `task test:unit` | Root module via Dagger and gotestsum with race detection and coverage |
+| `task test:dagger` | Helm render validator without starting Dagger |
+| `task test:scripts` | Offline Python tests under `scripts/tests/` |
+| `task test:fuzz` | Five seconds per registered fuzz target |
+| `task test:e2e` | Isolated k3d cluster and live metrics checks |
+| `task test` | All of the above and the [Helm suites](#working-on-the-helm-chart) |
+| `task lint` | Go, Helm, Renovate and Markdown |
+| `task security` | Gitleaks, govulncheck and Trivy |
+
+For local coverage or a longer fuzz session, run Go directly. Add new
+fuzz targets to `test:fuzz` in the Taskfile and commit regression inputs
+under the package's `testdata/fuzz/` with the fix.
 
 ```sh
-task dev:down                 # tilt down, then remove the registry, cluster, network and kubeconfig
+go test -race -coverprofile=coverage.out ./pkg/cert/...
+go test -run='^$' -fuzz=FuzzParse -fuzztime=10m ./pkg/cert/pem/
 ```
 
-To keep the cluster running between sessions (faster restart — no
-prometheus-operator bootstrap), run `tilt down` directly instead;
-`task dev:up` then brings Tilt back without rebuilding the cluster.
+### Running E2E tests
 
-#### Build-cycle expectations
+`task test:e2e` creates a private directory, a dedicated cluster named
+`x509ce-e2e-<hex>` and a matching registry. [The E2E Tiltfile](test/e2e/Tiltfile)
+keeps the kubeconfig and build outputs in that directory. It builds the
+exporter with GoReleaser and the host-path seeder with Docker, installs
+the chart with [dev](dev/values.yaml) and [E2E](test/e2e/values.yaml)
+values, seeds the scenarios and runs the Go tests with the `e2e` build tag.
+The registry and four forwarded endpoints use dynamically allocated
+loopback ports, so the development cluster can stay up.
 
-Tilt rebuilds whenever any of these change: `cmd/`, `pkg/`, `internal/`,
-`go.mod`, `go.sum`, `dagger/`. End-to-end timing on a typical laptop:
+Add fixtures in [dev/scenarios/](dev/scenarios/) so the seeds and
+assertions share their inputs. Use `scenarios.go` for Secrets and
+ConfigMaps, `hostpath.go` for host files and `cabundles.go` for CA bundles.
+For `TestSecauth`, the suite deploys a separate HTTPS endpoint and passes
+the generated client bundle through `E2E_SECAUTH_BUNDLE_PATH`. The bundle
+contains private credentials. Keep it in the private run directory.
+Reseeding replaces the credentials.
 
-- **Tiny code change** (one Go file): about a minute (Dagger cache
-  volumes hit; only the final binary build + Docker push is fresh)
-- **`go.mod` change** (Renovate-style dep bump): ~2-3 minutes (forces
-  `go mod download` and full rebuild)
-- **`dagger/` change**: depends on what you touched
+### Linting and security
 
-If you've been hacking on the same branch for a while and rebuilds are
-getting slow, see the troubleshooting section for cache cleanup.
-
-### Running unit tests
-
-```sh
-task test:unit                # dagger call test
-```
-
-This runs `gotestsum` (a friendlier wrapper over `go test`) with:
-
-- `-race`: data race detector enabled (we run watch loops + HTTP
-  handlers concurrently, so this matters)
-- `-coverprofile`: coverage written to `/tmp/coverage.out` inside the
-  Dagger container, retrievable as an artifact
-
-Output format is `pkgname-and-test-fails` — silent on green packages,
-verbose only when something failed. JUnit XML is emitted at
-`/tmp/junit.xml` for CI to consume.
-
-To run a single package or test locally without Dagger (faster iteration
-on a specific test):
-
-```sh
-go test -race ./pkg/cert/pem/...
-go test -race -run TestParseChain ./pkg/cert/pem/
-```
-
-Tests follow the standard `*_test.go` colocated layout. Prefer
-table-driven tests for the parser and registry packages — there are
-plenty of examples to copy from.
-
-### Running e2e tests
-
-```sh
-task test:e2e
-```
-
-1. Task creates a private temporary directory and a dedicated k3d cluster
-   and registry. Both names include the same random suffix.
-2. Tilt keeps its runtime kubeconfig and GoReleaser build outputs under
-   the temporary directory, leaving the checkout's `dist/` available
-   to other builds. Tilt's automatic Docker cache pruning is disabled
-   during e2e runs to avoid interfering with concurrent builds.
-3. Tilt installs the chart with the dev and e2e values, seeds the
-   scenarios and brings up the auxiliary releases.
-4. The Go tests scrape the four forwarded endpoints and check the
-   expected metrics and access rules.
-5. Task removes the registry, cluster, network and temporary directory,
-   including the kubeconfig and the test client bundle.
-
-For manual runs of `TestSecauth`, set `E2E_SECAUTH_BUNDLE_PATH` to a
-file in a private temporary directory before running `go run ./dev/seed`
-and use the same path for the test. Remove the directory afterwards.
-Without that variable the seeder writes no client bundle to disk.
-Reseeding uses `get` in addition to `create` and `update` on the webhook
-configurations, APIServices and CRDs to preserve their current versions.
-
-Adding a new test scenario: edit [`dev/scenarios/scenarios.go`](./dev/scenarios/scenarios.go),
-add a `Scenario` struct describing the fixture and the expected metric
-behavior. Both the seed and the e2e test pick it up automatically.
-**Never edit YAML manifests for test data** — extend the scenarios list
-instead.
-
-### Linting
-
-```sh
-task lint:go                  # golangci-lint full set: staticcheck, errcheck, ineffassign, unused, gocritic
-task lint:helm                # helm lint on the chart
-task lint:renovate            # validates renovate.json5 schema
-task lint:markdown            # markdownlint-cli2 on hand-written Markdown
-task lint                     # all of the above
-```
-
-`lint:go` runs through Dagger so golangci-lint is compiled from source
-against the project's Go toolchain (`GOTOOLCHAIN=auto`) — official
-prebuilt images embed go/parser+go/types of whatever Go they were
-built with, which drifts from `go.mod`.
-
-`task lint:markdown` reads its rules from `.markdownlint-cli2.jsonc` at
-the repo root. `CHANGELOG.md` and `chart/README.md` are ignored there
-(both are auto-generated and would just produce noise on every PR).
-
-### Vulnerability scanning
-
-```sh
-task security:govulncheck     # Reachability-based CVE scan on Go code (govulncheck)
-task security:vuln-deps       # Trivy filesystem scan — Go deps + lockfiles + OS packages
-task security:chart-misconfig # Trivy IaC misconfig scan on chart/
-task security                 # all of the above
-```
-
-`govulncheck` is fast (~30 s) and reaches into the call graph to flag
-only CVEs on code paths that actually execute. Run it before opening a
-PR if you've touched dependencies.
-
-CodeQL runs in CI on every push (see
-[`.github/workflows/security.yaml`](./.github/workflows/security.yaml)).
-We don't run it locally — the CLI is heavy (downloads + 3-5 min of DB
-build per run) and CI catches everything before merge.
+- `task lint:go` builds golangci-lint with the project's Go toolchain.
+  See [.golangci.yml](.golangci.yml) for enabled checks.
+- `task lint:helm`, `task lint:renovate` and `task lint:markdown` check
+  the chart, Renovate rules and [handwritten Markdown](.markdownlint-cli2.jsonc).
+- `task security:gitleaks` scans the working tree for secrets.
+  `task security:govulncheck` checks for reachable vulnerable Go symbols.
+- `task security:vuln-deps` scans dependencies and lockfiles with Trivy.
+  `task security:chart-misconfig` checks the chart for misconfigurations.
+- [CodeQL](.github/workflows/codeql.yaml) runs on pushes and PRs to
+  `main` and weekly in GitHub Actions.
 
 ### Dependency updates (Renovate)
 
@@ -538,300 +215,204 @@ the surrounding text. Ambiguous edits and version changes missing a
 replacement digest for a pinned dependency are skipped with a diagnostic.
 Review the diff before committing.
 
-## Working on the Helm chart
-
-The chart at [`chart/`](./chart) is the primary way users deploy the
-exporter, so changes there have a wide blast radius. Useful tasks:
+For a release, follow the [dependency sweep checklist](./.claude/skills/release-deps/SKILL.md).
+Anyone can use the checklist and the local plan. With the GitHub CLI,
+maintainers can run a full simulation on `main` without updating bot
+branches or PRs. Record the expected SHA before dispatch.
 
 ```sh
-task lint:helm                # syntax + best practices via `helm lint`
-task doc:helm                 # regenerate chart/README.md AND chart/values.schema.json
-task test:helm-examples       # assert every docs/examples/**/*.values.yaml is accepted
-task test:helm-fixtures       # schema regression net (positive + negative cases)
+TARGET_SHA=$(gh api repos/enix/x509-certificate-exporter/commits/main --jq .sha)
+gh workflow run renovate.yaml -R enix/x509-certificate-exporter --ref main \
+  -f dryRun=full -f ignoreSchedule=true -f logLevel=debug
 ```
 
-Two artefacts under `chart/` are **auto-generated** — never edit them
-directly:
+Once it finishes, set `RUN_ID` to the number in the run URL.
+The read-only helper needs access to Actions logs and Dependabot
+alerts. It collects evidence for review. A successful run can still leave
+blocked updates or unresolved alerts.
 
-- **[`chart/README.md`](./chart/README.md)** — rendered by helm-docs
-  from [`chart/README.md.gotmpl`](./chart/README.md.gotmpl) +
-  the `# --` docstrings on each value in
-  [`chart/values.yaml`](./chart/values.yaml).
-- **[`chart/values.schema.json`](./chart/values.schema.json)** —
-  emitted by [helm-schema](https://github.com/dadav/helm-schema) from
-  [`chart/values.yaml`](./chart/values.yaml) + the inline
-  `# @schema` annotation blocks living next to the values that need
-  constraints. Helm validates user-provided values against this on
-  every install / upgrade / lint.
+```sh
+python3 scripts/release-deps.py "$RUN_ID" --sha "$TARGET_SHA"
+```
 
-`task doc:helm` regenerates both. The
-[`chart-readme.yaml`](./.github/workflows/chart-readme.yaml) workflow
-fails CI if either drifts out of sync with the source files; on `main`
-it commits the regenerated artefacts back automatically.
+For Go dependencies, `task go:upgrade` runs `go get -u ./...` and tidy
+in the root module only. `task go:tidy` runs tidy in both modules.
+Respect the Dagger SDK's pinned versions and replacements. Check indirect
+requirements separately and review any change to the minimum Go version.
+For Nix, `task nix:update` refreshes all flake inputs. It does not update
+the per-platform archive checksums in `flake.nix`.
 
-### Updating the schema
+## Working on the Helm chart
 
-Schema constraints live inline in `values.yaml` between paired
-`# @schema` markers — see
-[helm-schema's annotation reference](https://github.com/dadav/helm-schema#available-annotations)
-for the full vocabulary. Patterns already in use:
+Edit [chart/values.yaml](chart/values.yaml) and [chart/templates/](chart/templates/)
+for behavior. Use `# --` comments to describe values and `# @schema`
+annotations for constraints. [chart/README.md.gotmpl](chart/README.md.gotmpl)
+provides the rest of the chart reference. Run the following checks after
+changing values or templates.
 
-- **Free-form K8s pass-through maps** (`nodeSelector`, `affinity`,
-  `resources`, `*SecurityContext`, ...): `additionalProperties: true`,
-  often paired with `properties: {}` to neutralize inference of inner
-  field types so users can pass any K8s-valid quantity / object.
-- **Enums** on chart-defined string values (`pullPolicy`, `severity`,
-  `format`, ...): `enum: [...]`.
-- **Numeric ranges** (ports, replicas, retention windows, ...):
-  `minimum` / `maximum`.
-- **Structural nesting** (e.g. `secretTypes` items with the
-  `key | keyPatterns` mutex and a nested `pkcs12` sub-object):
-  explicit `items.properties` + `oneOf`.
+```sh
+task doc:helm
+task lint:helm
+task test:helm-examples
+task test:helm-fixtures
+task test:helm-render
+```
 
-The base philosophy is **strict on the chart's own parameters,
-permissive on Kubernetes pass-through fields** — the K8s API has its
-own admission validation, no need to duplicate it inside the chart
-schema.
+Commit any generated changes to `chart/README.md` and
+`chart/values.schema.json` with the source edits. The
+[chart docs workflow](.github/workflows/chart-readme.yaml) checks both
+files for drift on PRs. Fix the source and regenerate if it fails.
 
-Whenever you tighten or loosen the schema, add a fixture under
-[`test/schema/`](./test/schema):
+### Schema and render fixtures
 
-- Positive case → `test/schema/valid/<name>.yaml`. The fixture must
-  pass `helm lint chart --values <fixture>`.
-- Negative case → `test/schema/invalid/<name>.yaml` paired with
-  `test/schema/invalid/<name>.expect.txt` listing one substring per
-  line that the helm output must contain. Anchor on the JSON path of
-  the rejection (e.g. `at '/secretsExporter/replicas'`) — it's the
-  most stable part of the error format.
+Be strict about chart-defined settings such as port ranges, replica counts,
+enums and mutually exclusive options. Allow Kubernetes pass-through fields
+such as `affinity` and `resources` to accept their native structures.
+See the [helm-schema annotations](https://github.com/dadav/helm-schema)
+and the existing values for examples.
 
-`task test:helm-fixtures` runs both lots; it's part of `task test` and
-gated by `chart/**` and `test/schema/**` paths in
-[`.github/workflows/test.yaml`](./.github/workflows/test.yaml).
+| Test input | Expected result |
+| --- | --- |
+| `docs/examples/**/*.values.yaml` | Each documented example passes `helm lint`. |
+| `test/schema/valid/<name>.yaml` | `helm lint` accepts this configuration. |
+| `test/schema/invalid/<name>.yaml` | `helm template` fails with the substrings in `<name>.expect.txt`. |
+| `test/render/<name>.yaml` with `<name>.expect-pass.txt` | Render succeeds and includes the expected substrings. |
+| `test/render/<name>.yaml` with `<name>.expect.txt` | Render fails with the expected substrings. |
 
-### Testing chart changes interactively
+Put each expectation on its own line next to the values file. Anchor schema
+errors on a value path such as `/secretsExporter/replicas` to avoid coupling
+the test to Helm's wording. Use both valid and invalid cases for changed
+constraints. If a change deliberately relaxes a constraint, explain why
+the previous rejection is no longer appropriate.
 
-The dev loop already deploys with `dev/values.yaml`. To exercise
-additional values, override in `Tiltfile`:
+To inspect the manifests without touching a cluster, render the dev
+values with a local override.
 
-```python
-helm_resource(
-    name="x509-certificate-exporter",
-    chart="./chart",
-    flags=["--values=./dev/values.yaml", "--set=server.tls.enabled=true"],
-)
+```sh
+helm template x509-certificate-exporter ./chart --namespace monitoring \
+  -f dev/values.yaml --set secretsExporter.replicas=2
+```
+
+For a live experiment, add the override to the existing exporter's
+`flags` in [Tiltfile](Tiltfile). Keep its image and resource dependencies.
+
+### Previewing the release chart
+
+[The packaging script](scripts/package-chart.py) stages a temporary copy
+of the chart, updates the image repository and derives the version and
+prerelease status from the tag. The chart and image names can differ.
+The chart name must be a Kubernetes DNS label because it also names the
+containers. This example creates a local archive without publishing it.
+
+```sh
+CHART_NAME=demo-chart IMAGE_NAME=demo-exporter GITHUB_REF_NAME=v4.2.0-rc.1 \
+  python3 scripts/package-chart.py
+helm template sample dist/demo-chart-4.2.0-rc.1.tgz
 ```
 
 ## Release flow
 
-The [Tag a release workflow](./.github/workflows/tag.yaml) uses
-semantic-release to calculate the next version and write the release
-notes from Conventional Commits. Maintainers can preview both without
-creating a tag. `main` produces release candidates (RCs) and `release`
-produces stable versions.
+Start with the [dependency sweep](#dependency-updates-renovate). Review
+compatible updates together and record any exceptions before tagging.
+For a promotion, verify the sweep for the exact RC commit. Changes to
+that commit require another candidate.
 
-Maintainers choose the [version bump](#breaking-changes) for the first
-RC, or for the stable release if there is no RC. The first RC fixes the
-target version for the series. For example, `v4.3.0-rc.1` can lead to
-`v4.3.0-rc.2` or `v4.3.0`. Promotion requires the exact commit of the
-latest successful candidate build. The stable notes cover all changes
-since the previous stable tag. The major version must match the Go
-module path.
+1. [Tag a release](.github/workflows/tag.yaml) uses semantic-release to
+   compute the next version and notes from [Conventional Commits](#commit-messages).
+   The default `dry-run` previews both without creating a tag. Review the
+   workflow summary and the release notes artifact.
+2. Use `main` for release candidates and `release` for stable versions.
+   The first RC fixes the [version target](#breaking-changes) for the
+   series. For example, `v4.3.0-rc.1` can lead to `v4.3.0-rc.2` or
+   `v4.3.0`. To promote a candidate, `release` must point at the exact
+   commit of the latest RC and its release build must have succeeded.
+   Stable notes cover changes since the previous stable tag. The major
+   version must match the Go module path.
+3. With the preview option off, the workflow signs and verifies the
+   annotated tag and the Git note commit recording its channel, pushes
+   them together, prepares a draft GitHub Release and dispatches
+   [Release](.github/workflows/release.yaml) on the tag.
+4. Release verifies the tag and runs security, lint and test jobs,
+   including E2E. GoReleaser attaches archives, checksums and the checksum
+   signature to the draft. The workflow records archive provenance,
+   publishes signed image indexes and attests SBOMs for each platform
+   manifest. The chart job publishes the signed OCI chart and triggers
+   the classic Helm repository update. Keep `version` and `appVersion`
+   at `0.0.0` in [chart/Chart.yaml](chart/Chart.yaml).
+5. A maintainer reviews and publishes the draft manually. Images and charts
+   can already be in use at that point. For a failed run, verify the original
+   tag and resume the failed stage. Corrections to published artifacts
+   require a new version.
 
-The workflow signs and verifies both the annotated tag and the Git note
-commit that records its release channel. It pushes them together, creates
-a draft GitHub Release and starts the [Release workflow](./.github/workflows/release.yaml)
-on that tag. The release workflow checks the signature and runs the
-security, lint and test suites, including E2E. GoReleaser attaches the
-archives, checksums and signature to the draft and publishes the signed
-container images. The [chart packaging script](./scripts/package-chart.py)
-derives Helm `version` and `appVersion` from the tag. Both stay at
-`0.0.0` in `chart/Chart.yaml`.
+For verification commands, see the [hardening guide](docs/hardening.md).
 
-A maintainer reviews the draft and publishes it manually. Images and
-charts can already be in use at that point. Corrections to published
-artifacts require a new version.
+### Release tooling tests
 
-Verification commands for downstream consumers are documented in the
-[hardening guide](./docs/hardening.md).
+When changing the release planner or workflows, use the Node version in
+[.node-version](.github/release/.node-version), npm, Git, Bash, jq and GnuPG.
+Run the
+[release tooling checks](.github/workflows/release-tools.yaml) separately
+from `task check`. The signing test uses a disposable key and local Git remote.
 
-## Common tasks reference
-
-`task --list` is the canonical reference. Quick summary:
-
-| Task | What it does |
-| --- | --- |
-| `task build:binary:host` | Build host-arch binary via GoReleaser snapshot — symlinked at `dist/x509-certificate-exporter` (real path: `dist/x509ce_<os>_<arch>_<v>/x509-certificate-exporter`) |
-| `task build:image:host` | Host-arch image variants via GoReleaser snapshot — fast iteration, no QEMU cross-build |
-| `task build:image:all` | Like `task build:image:host` but every cross-arch variant — validates the full release matrix without pushing |
-| `task dev:cluster:up` | Bring up dev k3d cluster + registry |
-| `task dev:up` | Tilt up — full dev loop |
-| `task dev:down` | Tilt down + full cluster teardown |
-| `task dev:cluster:down` | Remove the dev registry, cluster, network and kubeconfig |
-| `task test` | Run unit, Dagger module, script, fuzz, Helm and end-to-end tests sequentially |
-| `task test:unit` | Unit tests with race detector + coverage (Dagger) |
-| `task test:dagger` | Test `dagger/rendercheck` without SDK bindings. CI also runs `dagger develop` and tests the full module. |
-| `task test:scripts` | Exercise release chart packaging, Dagger installation, Renovate updates, dev teardown and e2e port forwarding offline |
-| `task test:fuzz` | Smoke-run every `Fuzz*` target (5s each) |
-| `task test:helm-examples` | Assert every `docs/examples/**/*.values.yaml` is accepted by the chart (Dagger) |
-| `task test:helm-fixtures` | Schema regression net — every `test/schema/{valid,invalid}/*.yaml` against the chart, with paired `.expect.txt` (Dagger) |
-| `task test:helm-render` | Check rendered mounts, template errors, proxy settings and alert rules (Dagger) |
-| `task test:e2e` | Full e2e against fresh throwaway cluster |
-| `task lint` | All linters (Go + Helm + Renovate + Markdown) |
-| `task lint:{go,helm,renovate,markdown}` | Single linter (Dagger) |
-| `task security` | All security checks |
-| `task security:govulncheck` | govulncheck only (Dagger) |
-| `task go:tidy` | `go mod tidy` on main module + `dagger/` (direct, no sandbox) |
-| `task go:upgrade` | `go get -u ./...` + tidy on main + `dagger/` (direct) |
-| `task nix:update` | `nix flake update` (refresh flake.lock) |
-| `task renovate:plan` | Dry-run Renovate locally; no PRs, just logs the bumps it would propose |
-| `task renovate:patch` | Apply Renovate's planned bumps to the working tree (best-effort, format-preserving) |
-| `task doc` | Regenerate all documentation |
-| `task doc:helm` | Regenerate `chart/README.md` AND `chart/values.schema.json` from `chart/values.yaml` (Dagger) |
-| `task analysis:graph` | Render & open the full package dependency graph (goda + graphviz) |
-| `task analysis:size` | Build the host-arch binary then explore its size with `gsa --tui` |
+```sh
+cd .github/release
+npm ci --ignore-scripts --no-audit --no-fund
+node --test ./*.test.mjs
+./sign-release.test.sh
+```
 
 ## Troubleshooting
 
-### Dagger build is suddenly slow on every run
+### A development resource is failing
 
-The cache volumes (`go-mod`, `go-build`) might have grown stale. Reset
-just those:
-
-```sh
-docker volume rm dagger-cache-go-mod dagger-cache-go-build
-```
-
-(Volume names follow Dagger's `dagger-cache-<name>` convention.) The
-next build re-warms the caches; subsequent ones go back to fast.
-
-For a more aggressive nuke — full Dagger engine reset:
+Open its log in Tilt. Inspect the exporter in the development cluster
+from the repository root, even if your current shell uses a different
+kubeconfig.
 
 ```sh
-docker rm -f $(docker ps -a --filter "name=dagger-engine" -q)
+kubectl --kubeconfig=kubeconfig.yaml -n monitoring logs -l app.kubernetes.io/instance=x509-certificate-exporter
+kubectl --kubeconfig=kubeconfig.yaml -n monitoring describe pods -l app.kubernetes.io/instance=x509-certificate-exporter
 ```
 
-The engine auto-restarts on the next call.
+### The registry port is busy or an E2E run was interrupted
 
-### k3d cluster won't come up / port conflict
+Check `k3d cluster list`, `k3d registry list` and `docker ps -a`.
+The development registry uses port 5000. If an abandoned development
+cluster owns it, use `task dev:cluster:down` before restarting.
 
-Most likely cause: a previous run died without cleanup, leaving a
-container or network behind. Clean slate:
+E2E normally cleans up on exit. After a hard stop, match the suffix of
+the abandoned cluster, registry and temporary directory to the failed
+run before cleaning up. Other runs can be active. Use the run's own
+`KUBECONFIG` for k3d deletion and remove the private directory once
+cleanup is complete. See the teardown in [Taskfile.yml](Taskfile.yml).
 
-```sh
-task dev:cluster:down         # destroy whatever's there
-docker ps -a | grep k3d-      # confirm nothing lingers
-docker network ls | grep k3d  # confirm no orphan networks
-task dev:cluster:up
-```
+### A Go update breaks the build
 
-If `task dev:cluster:down` itself fails, fall back to:
-
-```sh
-k3d registry delete x509ce-dev-registry
-k3d cluster delete x509ce-dev
-rm -f kubeconfig.yaml
-```
-
-### Tilt UI shows a red resource I can't diagnose
-
-Click the resource in the UI. The full build log is on the right pane.
-If that's not enough:
-
-```sh
-kubectl --kubeconfig=kubeconfig.yaml -n x509-certificate-exporter logs -l app.kubernetes.io/name=x509-certificate-exporter -f
-kubectl --kubeconfig=kubeconfig.yaml -n x509-certificate-exporter describe pod -l app.kubernetes.io/name=x509-certificate-exporter
-```
-
-### Renovate landed a Go dep update and now things don't build
-
-If the failure is a compile error in a transitive package: usually a
-patch is missing on the receiving end. Check the dep's release notes
-for breaking changes. Workaround until upstream fixes it:
-
-```sh
-go get <module>@<previous-version>
-go mod tidy
-```
-
-If the failure is a Go toolchain mismatch (e.g. `golangci-lint refuses
-to load` with a Go-version error): the linter may have been compiled
-against an older Go than `go.mod` declares. The fix is the
-`golangciLint` constant in [`dagger/base.go`](./dagger/base.go) — bump
-to a newer release (Renovate tracks this via the regex manager in
-`renovate.json5`).
-
-### `task test:e2e` hangs forever waiting on a pod
-
-Check the `tilt ci` output for the last resource to become ready.
-Interrupting Task normally triggers cleanup. After a hard stop, identify
-the suffix of the abandoned run before removing its resources. Check
-the system temporary directory for the matching `x509ce-e2e-<hex>`
-directory and remove it too.
-
-```sh
-# Each run names its cluster x509ce-e2e-<hex> — find the leftover:
-k3d cluster list
-k3d registry delete "x509ce-e2e-registry-<hex>"  # replace <hex>
-k3d cluster delete "x509ce-e2e-<hex>"
-```
-
-### CI is red on `Chart docs` after I edited `chart/values.yaml`
-
-`chart/README.md` and/or `chart/values.schema.json` are out of sync
-with `chart/values.yaml`. The
-[`chart-readme.yaml`](./.github/workflows/chart-readme.yaml) workflow
-regenerates both and refuses any drift on PRs. Fix locally:
-
-```sh
-task doc:helm
-git add chart/README.md chart/values.schema.json
-git commit -m "doc(chart): regenerate README and schema"
-```
-
-If only one of the two changed, staging just that file is fine — the
-other will simply be a no-op rebuild.
-
-### `cosign verify` fails on a tagged release I just made
-
-Releases publish signatures to the Rekor public log, which can take a
-few seconds to propagate after the workflow finishes. Wait a minute
-and retry. If it still fails, check the release workflow's
-`goreleaser` job logs (the cosign sign step) for the actual command
-GoReleaser ran.
-
-### My PR's `sensitive` label means it's blocked, right?
-
-No — the label is a visibility cue, not a blocker. What blocks is
-[`.github/CODEOWNERS`](./.github/CODEOWNERS): if the file you touched
-matches a path in CODEOWNERS, the listed reviewer must approve before
-the PR can merge. The label exists to make those PRs filterable in the
-repo UI.
+Check `go version`, the affected module's directives and the pinned
+Go image and linter in [dagger/base.go](dagger/base.go). Look for a
+transitive upgrade that raised the minimum Go version or conflicts with
+the Dagger SDK. Compare both modules with the last passing commit before
+changing those pins.
 
 ## Conventions
 
 ### Commit messages
 
-semantic-release reads [Conventional Commits](https://www.conventionalcommits.org/)
-to calculate the next version and group changes in the public release
-notes. Use the appropriate type on each commit.
+Use [Conventional Commits](https://www.conventionalcommits.org/) with an
+optional scope, for example `fix(chart): keep monitor selectors stable`.
+The [release planner](.github/release/plan.mjs) groups public notes by type.
 
-- `feat:` — new user-visible behavior. Triggers a minor bump.
-- `fix:` — bug fix. Triggers a patch bump.
-- `perf:` — performance improvement. Triggers a patch bump.
-- `security:` — fix or hardening that addresses a CVE / vulnerability.
-  Triggers a patch bump and appears under **Security Updates**. Use this for
-  changes a security scanner or downstream operator would care about.
-  Reserve plain `fix:` for functional bugs without security impact.
-- `deps:` — dependency bump. Triggers a patch bump.
-- `docs:` — documentation only.
-- `chore:` — maintenance, infrastructure or internal cleanup. Hidden
-  from the changelog and does not trigger a release on its own.
-- `ci:` — CI / workflow changes. Hidden.
-- `refactor:` — neither feature nor fix, internal restructure. Hidden.
-- `test:` / `build:` — likewise hidden.
+| Type | Use | Usual release effect |
+| --- | --- | --- |
+| `feat` | New user-visible behavior | Minor |
+| `fix`, `perf` | Bug fix or performance improvement | Patch |
+| `security` | Vulnerability fix or security hardening | Patch, listed under Security Updates |
+| `deps` | Dependency update | Patch |
+| `docs` | Documentation | Included in the next release, no bump on its own |
+| `chore`, `ci`, `refactor`, `test`, `build` | Maintenance, CI, internal changes, tests or build changes | Hidden by default, no bump on their own |
 
-Optional scope after the type: `feat(chart): ...`,
-`security(deps): bump golang.org/x/crypto`, `fix(k8s-source): ...`.
+The planner also has a Reverts section. Preview the actual history when
+reverting a change, since the original and its revert can cancel out.
 
 ### Breaking changes
 
@@ -860,47 +441,30 @@ the release notes for migration steps before upgrading across minor versions.
 
 ### Pull requests
 
-A PR is mergeable into `main` when:
-
-1. CI is green (lint + tests + security workflows)
-2. Code-owner approval, if any sensitive path was touched
-3. Branch is up to date with `main` (the protection rule enforces this)
-
-Larger changes welcome a design discussion in the issue tracker before
-PR — gives you a chance to validate the direction before sinking time
-into implementation.
+- For substantial changes, discuss the approach in an issue before
+  committing to an implementation.
+- Describe the problem, how you verified the fix and any migration steps.
+  Include tests and regenerated files with the change.
+- Sign commits and keep history linear. Check CI on the latest revision
+  and request a code-owner review. [CODEOWNERS](.github/CODEOWNERS)
+  covers the entire repository. The `sensitive` label highlights certain
+  paths for reviewers. It does not determine approval requirements.
+- Request another review if new commits dismiss an approval.
 
 ### Code style
 
-- **Public API in `pkg/`, internals in `internal/`.** Don't promote
-  without a real consumer. Packages flagged EXPERIMENTAL in their
-  godoc were promoted ahead of a settled API contract — pin a
-  specific version if you depend on them.
-- **Tests colocated with code** as `*_test.go`.
-- **Table-driven tests** for parsers, registries, anything with many
-  similar cases.
-- **No comments stating the obvious** — comments explain *why*, not
-  *what*.
-- **No premature abstraction** — three similar lines beats a clever
-  helper that only one of them actually needs.
-- **golangci-lint** must pass clean. If a check is wrong for a specific
-  spot, prefer a `//nolint:checker-name // reason` comment over disabling
-  it globally.
+Keep public APIs in `pkg/` and process wiring in `internal/`. Expose new
+APIs for concrete consumers. Packages marked experimental in their Go
+documentation can change between versions.
 
-## What's next
+Colocate `*_test.go` files with the code and prefer table-driven tests for
+parsers and registries. Explain non-obvious decisions in comments. If a
+lint rule needs a local exception, document it at the call site with
+`//nolint:checker-name // reason`.
 
-- **For the operator perspective**: the [chart README](./chart) is the
-  authoritative reference for deployment.
-- **For the supply-chain story**: the [release workflow](./.github/workflows/release.yaml)
-  documents how images are signed (cosign keyless), how SBOMs are attached,
-  and how SLSA Level 3 provenance is generated. Verification commands are
-  in [docs/hardening.md](./docs/hardening.md).
-- **For AI-assisted development**: the repository has a [`CLAUDE.md`](./CLAUDE.md)
-  giving Claude / Cursor / Aider / similar tools the architectural context
-  in a denser, agent-tuned format. Keep it up to date alongside this file
-  when you change the dev workflow.
+Project instructions for coding agents live in [AGENTS.md](AGENTS.md).
+Update them alongside this guide when changing development workflows.
 
 ## License
 
-By contributing, you agree that your contributions will be licensed
-under the [MIT License](./LICENSE) — the same license as the project.
+Contributions are licensed under the project's [MIT License](LICENSE).

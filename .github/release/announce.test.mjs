@@ -52,17 +52,24 @@ test("only the canonical tag link is markup, even with hand-edited notes", () =>
 });
 
 test("marks a shortened preview and keeps the link to the full release", () => {
-  const body = "First change\n" + "Another change\n".repeat(300) + "Final change";
+  const body = "First change to sources\\[\\].workers and `\\[literal\\]`\n" + "Another change\n".repeat(300) + "Final change";
   const release = { ...event.release, body };
   const result = run({ ...event, release }, "--dry-run");
   assert.equal(result.status, 0, result.stderr);
   const message = JSON.parse(result.stdout);
   const preview = message.blocks[1].text.text;
-  assert.ok(preview.includes("First change"));
-  assert.ok(preview.endsWith("…"));
+  assert.ok(preview.startsWith("First change to sources[].workers and `\\[literal\\]`"));
+  assert.ok(preview.endsWith("Another change\n…"));
   assert.ok(preview.length <= 2500);
   assert.ok(!preview.includes("Final change"));
   assert.ok(message.text.includes(`${repo}/releases/tag/v4.2.7`));
+});
+
+test("shortens a single long line without splitting a Unicode character", () => {
+  const release = { ...event.release, body: "a" + "🔑".repeat(2500) };
+  const result = run({ ...event, release }, "--dry-run");
+  assert.equal(result.status, 0, result.stderr);
+  assert.equal(JSON.parse(result.stdout).blocks[1].text.text, "a" + "🔑".repeat(2497) + "…");
 });
 
 test("keeps the prerelease suffix when notes are empty", () => {

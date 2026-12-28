@@ -33,10 +33,17 @@ const notes = (release.body || "")
   .replace(/^\* /gm, "• ")
   .replace(/^• \*\*([^*\n]+:)\*\*/gm, "• $1")
   .replace(/\[([^\[\]\n]+)\]\([^()\s]+\)/g, "$1")
+  .replace(/`[^`\n]+`|\\([\\`<>\[\]*&~|_#!])/g, (part, escaped) => escaped ?? part)
   .trim();
 if (notes) {
   const chars = Array.from(notes);
-  const text = chars.length > 2500 ? chars.slice(0, 2499).join("").trimEnd() + "…" : notes;
+  let text = notes;
+  if (chars.length > 2500) {
+    // Prefer a complete line, with a fallback for long paragraphs.
+    const prefix = chars.slice(0, 2498).join("");
+    const end = prefix.lastIndexOf("\n");
+    text = end >= prefix.length / 2 ? prefix.slice(0, end).trimEnd() + "\n…" : prefix.trimEnd() + "…";
+  }
   message.blocks.push({ type: "section", text: { type: "plain_text", text } });
 }
 

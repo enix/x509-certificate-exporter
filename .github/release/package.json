@@ -6,7 +6,6 @@
     "@semantic-release/commit-analyzer": "14.0.0-beta.5",
     "@semantic-release/core": "1.0.0",
     "@semantic-release/release-notes-generator": "15.0.0-beta.4",
-    "semantic-release-slack-bot": "4.0.2",
     "semver": "7.8.6"
   },
   "overrides": {

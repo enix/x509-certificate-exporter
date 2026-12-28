@@ -15,10 +15,10 @@ const event = {
   },
 };
 
-function run(payload, ...args) {
-  return spawnSync(process.execPath, ["announce.mjs", ...args], {
+function run(payload, mode, env = {}) {
+  return spawnSync(process.execPath, mode ? ["announce.mjs", mode] : ["announce.mjs"], {
     cwd: import.meta.dirname,
-    env: {},
+    env: { GITHUB_REF: `refs/tags/${payload.release.tag_name}`, ...env },
     input: JSON.stringify(payload),
     encoding: "utf8",
     timeout: 10000,
@@ -30,9 +30,25 @@ test("renders release notes and links to the original tag", () => {
   assert.equal(result.status, 0, result.stderr);
   const message = JSON.parse(result.stdout);
   assert.match(message.text, /x509-certificate-exporter/);
-  assert.ok(message.blocks[0].text.text.includes("*4.2.7*"));
-  assert.ok(message.blocks[1].text.text.includes("<https://example.org/fix|Certificate collection>"));
-  assert.ok(message.attachments[0].blocks[0].elements[0].text.includes(`<${repo}/releases/tag/v4.2.7|v4.2.7>`));
+  assert.ok(message.blocks[0].text.text.includes(`<${repo}/releases/tag/v4.2.7|`));
+  assert.equal(message.blocks[1].text.type, "plain_text");
+  assert.match(message.blocks[1].text.text, /Certificate collection/);
+  assert.doesNotMatch(result.stdout, /example\.org/);
+});
+
+test("only the canonical tag link is markup, even with hand-edited notes", () => {
+  const body = "## [4.2.7](https://example.org)\n### Changes\n* **API:** <!channel> <https://example.org|more> (@author)";
+  const result = run({
+    ...event,
+    repository: { html_url: "https://example.org" },
+    release: { ...event.release, body },
+  }, "--dry-run");
+  assert.equal(result.status, 0, result.stderr);
+  const message = JSON.parse(result.stdout);
+  const preview = message.blocks.pop();
+  assert.deepEqual(preview.text, { type: "plain_text", text: "Changes\n• API: <!channel> <https://example.org|more> (@author)" });
+  assert.doesNotMatch(JSON.stringify(message), /channel|author|example\.org/);
+  assert.ok(message.text.includes(`${repo}/releases/tag/v4.2.7`));
 });
 
 test("marks a shortened preview and keeps the link to the full release", () => {
@@ -43,9 +59,10 @@ test("marks a shortened preview and keeps the link to the full release", () => {
   const message = JSON.parse(result.stdout);
   const preview = message.blocks[1].text.text;
   assert.ok(preview.includes("First change"));
-  assert.ok(preview.endsWith("*[...]*"));
+  assert.ok(preview.endsWith("…"));
+  assert.ok(preview.length <= 2500);
   assert.ok(!preview.includes("Final change"));
-  assert.ok(message.attachments[0].blocks[0].elements[0].text.includes(`<${repo}/releases/tag/v4.2.7|v4.2.7>`));
+  assert.ok(message.text.includes(`${repo}/releases/tag/v4.2.7`));
 });
 
 test("keeps the prerelease suffix when notes are empty", () => {
@@ -54,18 +71,32 @@ test("keeps the prerelease suffix when notes are empty", () => {
   assert.equal(result.status, 0, result.stderr);
   const message = JSON.parse(result.stdout);
   assert.equal(message.blocks.length, 1);
-  assert.ok(message.blocks[0].text.text.includes("*5.0.0-rc.1*"));
+  assert.ok(message.blocks[0].text.text.includes("v5.0.0-rc.1"));
 });
 
 test("rejects unpublished drafts and edits", () => {
   for (const payload of [
     { ...event, release: { ...event.release, draft: true } },
     { ...event, action: "edited" },
+    { ...event, release: { ...event.release, tag_name: "latest" } },
   ]) {
     const result = run(payload, "--dry-run");
     assert.equal(result.status, 1);
     assert.match(result.stderr, /Expected a published GitHub release/);
   }
+});
+
+test("rejects a release that differs from the verified tag", () => {
+  const result = run(event, "--dry-run", { GITHUB_REF: "refs/tags/v4.2.8" });
+  assert.equal(result.status, 1);
+  assert.match(result.stderr, /verified tag/);
+});
+
+test("delivery failures do not expose the webhook", () => {
+  const result = run(event, null, { SLACK_WEBHOOK: "invalid:private-token" });
+  assert.equal(result.status, 1);
+  assert.match(result.stderr, /Release announcement failed/);
+  assert.doesNotMatch(result.stdout + result.stderr, /private-token/);
 });
 
 test("reports a missing webhook outside dry runs", () => {

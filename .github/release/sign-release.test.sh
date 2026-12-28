@@ -75,7 +75,7 @@ cd "$root/reader"
 git fetch -q origin 'refs/notes/*:refs/notes/*'
 for tag in v4.3.0-rc.1 v4.3.0; do
   note="refs/notes/semantic-release-$tag"
-  "$scripts/verify-signature.sh" tag "refs/tags/$tag"
+  GITHUB_REF="refs/tags/$tag" GITHUB_SHA=$head "$scripts/verify-tag.sh"
   "$scripts/verify-signature.sh" commit "$note"
   [[ $(git rev-parse "$tag^{}") == "$head" ]]
   expected='{"channels":[null]}'
@@ -83,6 +83,20 @@ for tag in v4.3.0-rc.1 v4.3.0; do
   [[ $(git notes --ref="$note" show "$head") == "$expected" ]]
 done
 [[ $(git rev-list --branches --remotes --tags --count) == 1 ]]
+(
+  export GITHUB_REF=refs/tags/v4.3.0 GITHUB_SHA=$head
+  # A newer checkout of main may announce an older release.
+  git commit --allow-empty -qm 'fix: next change'
+  git update-ref refs/remotes/origin/main HEAD
+  "$scripts/verify-tag.sh"
+  GITHUB_SHA=$(git rev-parse HEAD) reject "$scripts/verify-tag.sh"
+  GITHUB_REF=refs/heads/main reject "$scripts/verify-tag.sh"
+  RELEASE_GPG_FINGERPRINT=0000000000000000000000000000000000000000 reject "$scripts/verify-tag.sh"
+  git update-ref refs/remotes/origin/main "$(git commit-tree 'HEAD^{tree}' -m unrelated)"
+  reject "$scripts/verify-tag.sh"
+  git update-ref refs/remotes/origin/main "$head"
+  git checkout -q --detach "$head"
+)
 RELEASE_GPG_FINGERPRINT=0000000000000000000000000000000000000000 reject "$scripts/verify-signature.sh" tag refs/tags/v4.3.0
 reject "$scripts/verify-signature.sh" commit HEAD
 git update-ref refs/tags/v4.3.1 refs/tags/v4.3.0

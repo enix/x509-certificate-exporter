@@ -1,64 +1,60 @@
-// Read a GitHub release event on stdin. With --dry-run, print the Slack
-// payload delivered to a temporary loopback webhook.
+// The notification job uses only Node built-ins. Never interpret release
+// text as markup or use event-supplied URLs for links or delivery.
 import { readFileSync } from "node:fs";
-import { createServer } from "node:http";
-import slack from "semantic-release-slack-bot";
 
 const args = process.argv.slice(2);
 const dryRun = args[0] === "--dry-run";
 if (args.length && (!dryRun || args.length !== 1)) {
   throw new Error("usage: node announce.mjs [--dry-run] < event.json");
 }
-const { action, release, repository } = JSON.parse(readFileSync(0, "utf8"));
-if (action !== "published" || release?.draft !== false || !release.tag_name) {
-  throw new Error("Expected a published GitHub release");
+const { action, release } = JSON.parse(readFileSync(0, "utf8"));
+const tag = release?.tag_name;
+if (action !== "published" || release?.draft !== false ||
+    !/^v\d+\.\d+\.\d+(?:-rc\.\d+)?$/.test(tag) || process.env.GITHUB_REF !== `refs/tags/${tag}`) {
+  throw new Error("Expected a published GitHub release matching the verified tag");
 }
 
-let local;
-let webhook = process.env.SLACK_WEBHOOK;
+const title = `x509-certificate-exporter ${tag}`;
+const url = `https://github.com/enix/x509-certificate-exporter/releases/tag/${tag}`;
+const message = {
+  text: `${title} — ${url}`,
+  unfurl_links: false,
+  unfurl_media: false,
+  blocks: [
+    { type: "section", text: { type: "mrkdwn", text: `*<${url}|${title}>*` } },
+  ],
+};
+
+// Shorten the generated Markdown for readability. Safety comes from
+// plain_text, including for notes edited by hand after tag creation.
+const notes = (release.body || "")
+  .replace(/^## \[\d+\.\d+\.\d+.*?\n/, "")
+  .replace(/^### /gm, "")
+  .replace(/^\* /gm, "• ")
+  .replace(/^• \*\*([^*\n]+:)\*\*/gm, "• $1")
+  .replace(/\[([^\[\]\n]+)\]\([^()\s]+\)/g, "$1")
+  .trim();
+if (notes) {
+  const chars = Array.from(notes);
+  const text = chars.length > 2500 ? chars.slice(0, 2499).join("").trimEnd() + "…" : notes;
+  message.blocks.push({ type: "section", text: { type: "plain_text", text } });
+}
+
+const body = JSON.stringify(message);
 if (dryRun) {
-  local = createServer(async (request, response) => {
-    request.setEncoding("utf8");
-    let body = "";
-    for await (const chunk of request) body += chunk;
-    console.log(body);
-    response.end("ok");
-  });
-  await new Promise((resolve) => local.listen(0, "127.0.0.1", resolve));
-  webhook = `http://127.0.0.1:${local.address().port}/`;
-} else if (!webhook) {
-  throw new Error("Missing SLACK_WEBHOOK");
-}
-
-const plugin = {
-  packageName: "x509-certificate-exporter",
-  notifyOnSuccess: true,
-  notifyOnFail: false,
-  markdownReleaseNotes: true,
-  slackWebhook: webhook,
-  // Use only the incoming webhook, even if a developer has a bot token set.
-  slackToken: null,
-  slackChannel: null,
-};
-const context = {
-  env: {},
-  logger: { log() {} },
-  branch: { name: release.target_commitish },
-  options: { repositoryUrl: repository.html_url },
-  nextRelease: {
-    version: release.tag_name.replace(/^v/, ""),
-    gitTag: release.tag_name,
-    notes: release.body || "",
-  },
-};
-
-try {
-  await slack.verifyConditions(plugin, context);
-  await slack.success(plugin, context);
-} catch (error) {
-  // Network errors may include the webhook URL. Keep it out of the logs.
-  console.error("Slack announcement failed", error.code || "unknown error");
-  process.exitCode = 1;
-} finally {
-  local?.close();
+  console.log(body);
+} else {
+  const webhook = process.env.SLACK_WEBHOOK;
+  if (!webhook) throw new Error("Missing SLACK_WEBHOOK");
+  try {
+    const response = await fetch(webhook, {
+      method: "POST", headers: { "Content-Type": "application/json" }, body,
+      redirect: "error", signal: AbortSignal.timeout(10000),
+    });
+    if (!response.ok) throw new Error("Delivery failed");
+  } catch {
+    // Network errors may include the webhook URL. Keep it out of the logs.
+    console.error("Release announcement failed");
+    process.exitCode = 1;
+  }
 }

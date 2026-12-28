@@ -17,8 +17,8 @@ permissions:
 
 jobs:
   scripts:
-    name: ${{ github.event_name == 'release' && 'Notify maintainers' || 'Test release scripts' }}
-    if: github.event_name == 'pull_request' || github.repository == 'enix/x509-certificate-exporter'
+    name: Test release scripts
+    if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     defaults:
@@ -34,13 +34,35 @@ jobs:
           package-manager-cache: false
       - run: npm ci --ignore-scripts --no-audit --no-fund
       - name: Test versioning, signatures and publication hooks
-        if: github.event_name == 'pull_request'
         run: |
           set -euo pipefail
           node --test ./*.test.mjs
           ./sign-release.test.sh
+
+  notify:
+    name: Notify maintainers
+    if: github.event_name == 'release' && github.repository == 'enix/x509-certificate-exporter'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: refs/heads/main
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Verify the published tag before accessing the webhook
+        env:
+          RELEASE_GPG_PUBLIC_KEY: ${{ vars.RELEASE_GPG_PUBLIC_KEY }}
+          RELEASE_GPG_FINGERPRINT: ${{ vars.RELEASE_GPG_FINGERPRINT }}
+          TAG: ${{ github.event.release.tag_name }}
+        run: |
+          [[ "$GITHUB_REF" == "refs/tags/$TAG" ]]
+          .github/release/verify-tag.sh
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .github/release/.node-version
+          package-manager-cache: false
       - name: Announce the published release
-        if: github.event_name == 'release'
         env:
           SLACK_WEBHOOK: ${{ secrets.SLACK_WEBHOOK }}
-        run: node announce.mjs < "$GITHUB_EVENT_PATH"
+        run: node .github/release/announce.mjs < "$GITHUB_EVENT_PATH"

@@ -70,10 +70,10 @@ For changes affecting rendered resources, follow the
 - Dagger's [default source](dagger/main.go) excludes `dagger/`. The
   [Gitleaks scan](dagger/security.go) includes it and runs the CLI so
   fork PRs can run without a license or write token.
-- The dev shell and CI read the Dagger version from `dagger.json`. Run
-  `task dagger:develop` after changing it. Preserve SDK-owned pins and
-  replacements in `dagger/go.mod`. Check the PR head after CI syncs the
-  module. Keep generated bindings out of Git.
+- The dev shell and CI read `engineVersion` from `dagger-module.toml`.
+  The Go SDK is pinned in `dagger.toml`. Run `task dagger:generate` and
+  commit the bindings and `dagger.lock` with module changes. Preserve SDK
+  requirements in `dagger/go.mod` and check for CI updates to the PR head.
 - For tools pinned in several files, check Renovate's package names and
   group the updates with `matchPackageNames`. Verify changes to
   `renovate.json5` with `task lint:renovate` and `task renovate:plan`.

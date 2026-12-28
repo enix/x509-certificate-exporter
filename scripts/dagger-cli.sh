@@ -1,23 +1,9 @@
 #!/usr/bin/env bash
 # Provision the Dagger CLI at exactly the version the module requires.
 #
-# `dagger.json`'s `engineVersion` is the single source of truth for the
-# Dagger version across this repo (SDK in dagger/go.mod, CLI here, CI
-# workflows). A module refuses to run on a CLI older than its
-# engineVersion, so deriving the CLI version from that file — rather than
-# pinning it a second time — makes drift structurally impossible.
-#
-# The CLI is not `go install`-able (dagger.io/dagger is the SDK library;
-# the CLI lives in the engine monorepo and ships as prebuilt binaries),
-# and Dagger downloads its engine as an OCI image at runtime anyway, so
-# fetching the binary costs nothing in reproducibility terms. We do NOT
-# pipe a remote installer into a shell: the tarball is downloaded, its
-# SHA-256 is checked against the release's own checksums.txt, and only
-# then is it unpacked.
-#
-# Downloads land in a per-version cache and are reused, so the common
-# path is a single `test -x`. Prints the directory holding the binary on
-# stdout (for PATH); all logging goes to stderr.
+# The dev shell and CI share the CLI version in dagger-module.toml.
+# Verify the release archive before installing it in the local cache.
+# Print only the binary directory on stdout for callers setting PATH.
 set -euo pipefail
 
 # Resolve the repo root. `git` first because the flake's shellHook runs
@@ -29,16 +15,21 @@ if [ -n "${DAGGER_CLI_REPO_ROOT:-}" ]; then
 elif repo_root=$(git rev-parse --show-toplevel 2>/dev/null) && [ -n "$repo_root" ]; then
   :
 else
-  repo_root=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
+  repo_root=$(CDPATH='' cd -- "$(dirname -- "$0")/.." && pwd)
 fi
-manifest="${repo_root}/dagger.json"
+manifest="${repo_root}/dagger-module.toml"
 
 [ -r "$manifest" ] || { echo "dagger-cli: missing $manifest" >&2; exit 1; }
 
-# Extract "engineVersion": "vX.Y.Z" without requiring jq — this runs from
-# the flake's shellHook, before any project tooling is guaranteed present.
-version=$(sed -n 's/.*"engineVersion"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' "$manifest" | head -n1)
-[ -n "$version" ] || { echo "dagger-cli: no engineVersion in $manifest" >&2; exit 1; }
+# Dagger writes engineVersion as a top-level string before the first TOML table.
+version=$(sed -n '
+  /^[[:space:]]*\[/q
+  s/^[[:space:]]*engineVersion[[:space:]]*=[[:space:]]*"\([^"]*\)"[[:space:]]*\(#.*\)\{0,1\}$/\1/p
+' "$manifest")
+if ! [[ "$version" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]; then
+  echo "dagger-cli: missing or invalid engineVersion in $manifest" >&2
+  exit 1
+fi
 
 case "$(uname -s)" in
   Linux)  os=linux ;;
@@ -96,7 +87,7 @@ chmod +x "${tmp}/dagger"
 
 # Publish the file itself. Moving a staging directory to a destination
 # created by a concurrent install would nest it inside that directory.
-mkdir -p -m 700 "$target_dir"
+(umask 077 && mkdir -p "$target_dir")
 mv -f "${tmp}/dagger" "$target_bin"
 
 [ -x "$target_bin" ] || { echo "dagger-cli: provisioning failed" >&2; exit 1; }

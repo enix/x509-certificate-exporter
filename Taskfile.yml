@@ -1,9 +1,9 @@
 version: "3"
 
 # Thin façade over the build tools:
-#   - Dagger module (dagger.json at repo root, source in dagger/) for
+#   - Dagger module (dagger.toml at repo root, source in dagger/) for
 #     sandboxed QA/CI pipelines (lint, test, security, helm utilities).
-#     Invoked via `dagger call <function>` — find-up locates the module.
+#     Invoked via `dagger api call <function>` — find-up locates the module.
 #   - GoReleaser for ALL image builds — release pipeline AND the dev
 #     image consumed by Tilt (one Dockerfile path, dev image == release
 #     image). Driven by .goreleaser.yaml; in CI via release.yaml;
@@ -105,24 +105,17 @@ tasks:
 
   go:upgrade:
     desc: Upgrade the main module's Go deps to latest then tidy
-    # Main module only. The dagger/ module is deliberately excluded: its
-    # `dagger.io/dagger` SDK must equal dagger.json's engineVersion (the
-    # single source of truth), and `go get -u` there would desync it and
-    # break against the generated bindings — a newer SDK relocates
-    # packages like `querybuilder`. The Dagger version moves via the
-    # Renovate "dagger SDK + engine" PR; `task dagger:develop` realigns
-    # the module afterwards (CI does it automatically on that PR).
+    # Dagger's generated bindings have their own SDK requirements.
+    # Update them with dagger:generate after changing engineVersion.
     cmds:
       - go get -u ./...
       - go mod tidy
 
-  dagger:develop:
-    desc: "Regenerate the Dagger module bindings and realign dagger/go.mod (after a dagger.json engineVersion change)"
-    # Local counterpart of the `Dagger module` workflow. Only needed when
-    # you edit dagger.json yourself — for Renovate's bumps, CI already
-    # commits the result onto the PR.
+  dagger:generate:
+    aliases: [dagger:develop]
+    desc: Regenerate the Dagger Go bindings and tidy the module
     cmds:
-      - dagger develop
+      - dagger generate --module dagger-go-sdk --auto-apply
       - go -C dagger mod tidy
 
   nix:update:
@@ -218,14 +211,12 @@ tasks:
   test:unit:
     desc: "Unit tests with race detector + coverage (gotestsum)"
     cmds:
-      - dagger call --progress tty test
+      - dagger api call test
 
   test:dagger:
-    desc: "Test the Helm render validator without starting Dagger"
-    # CI also tests the full module after generating its SDK bindings.
-    # Keep local tests from rewriting dagger/go.mod via dagger develop.
+    desc: "Test the Dagger module and Helm render validator without starting Dagger"
     cmds:
-      - go -C dagger test -mod=readonly -vet=all ./rendercheck/...
+      - go -C dagger test -mod=readonly -vet=all ./...
 
   test:scripts:
     desc: "Test developer scripts offline with the Python standard library"
@@ -256,17 +247,17 @@ tasks:
   test:helm-examples:
     desc: "Assert every docs/examples/**/*.values.yaml is accepted by the chart"
     cmds:
-      - dagger call test-helm-examples
+      - dagger api call test-helm-examples
 
   test:helm-fixtures:
     desc: "Schema regression net — every test/schema/{valid,invalid}/*.yaml against the chart, with paired .expect.txt"
     cmds:
-      - dagger call test-helm-fixtures
+      - dagger api call test-helm-fixtures
 
   test:helm-render:
     desc: "Cross-template alignment — `helm template` the chart with every host-paths watch mode and assert each ConfigMap scan path is reachable from a DaemonSet volumeMount"
     cmds:
-      - dagger call test-helm-render
+      - dagger api call test-helm-render
 
   test:e2e:
     desc: "Run end-to-end tests with a dedicated cluster, registry, build directory and loopback ports"
@@ -369,22 +360,22 @@ tasks:
   lint:go:
     desc: golangci-lint on Go code (full configured set)
     cmds:
-      - dagger call lint-go
+      - dagger api call lint-go
 
   lint:helm:
     desc: helm lint on the chart
     cmds:
-      - dagger call lint-helm
+      - dagger api call lint-helm
 
   lint:renovate:
     desc: renovate-config-validator on renovate.json5
     cmds:
-      - dagger call lint-renovate
+      - dagger api call lint-renovate
 
   lint:markdown:
     desc: markdownlint-cli2 on hand-written Markdown
     cmds:
-      - dagger call lint-markdown
+      - dagger api call lint-markdown
 
   # ─── Security ────────────────────────────────────────────────────────────
   security:
@@ -398,22 +389,22 @@ tasks:
   security:gitleaks:
     desc: "Gitleaks — scan the working tree for committed secrets"
     cmds:
-      - dagger call gitleaks
+      - dagger api call gitleaks
 
   security:govulncheck:
     desc: govulncheck — reachability-based CVE scan on Go code
     cmds:
-      - dagger call govulncheck
+      - dagger api call govulncheck
 
   security:vuln-deps:
     desc: "Trivy filesystem scan — Go deps, lockfiles, OS packages (HIGH/CRITICAL)"
     cmds:
-      - dagger call trivy --scan-type=fs
+      - dagger api call trivy --scan-type=fs
 
   security:chart-misconfig:
     desc: "Trivy IaC misconfig scan on chart/"
     cmds:
-      - dagger call trivy --scan-type=config --scan-ref=chart
+      - dagger api call trivy --scan-type=config --scan-ref=chart
 
   # ─── Documentation ───────────────────────────────────────────────────────
   doc:
@@ -424,8 +415,8 @@ tasks:
   doc:helm:
     desc: Regenerate chart/README.md and chart/values.schema.json from values.yaml (+ .gotmpl, + @schema annotations)
     cmds:
-      - dagger call helm-docs export --path=chart/README.md
-      - dagger call chart-schema export --path=chart/values.schema.json
+      - dagger api call helm-docs export --path=chart/README.md
+      - dagger api call chart-schema export --path=chart/values.schema.json
 
   # ─── Analysis ────────────────────────────────────────────────────────────
   analysis:graph:

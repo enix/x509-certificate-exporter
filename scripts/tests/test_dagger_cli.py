@@ -29,7 +29,11 @@ class DaggerCliTest(unittest.TestCase):
             DAGGER_CLI_REPO_ROOT=str(root),
             PATH=f"{root}:{os.environ['PATH']}",
         )
-        (root / "dagger.json").write_text('{"engineVersion":"v1.2.3"}\n')
+        self.manifest = root / "dagger-module.toml"
+        self.manifest.write_text(
+            'name = "x509ce"\nengineVersion = "v1.2.3"\nsource = "dagger"\n'
+            '\n[runtime]\nsource = "go"\n'
+        )
         (root / "uname").write_text(
             '#!/bin/sh\ncase "$1" in -s) echo Linux;; -m) echo x86_64;; esac\n'
         )
@@ -57,6 +61,28 @@ fi
         return subprocess.run(
             ["bash", SCRIPT], env=self.env, text=True, capture_output=True, timeout=10,
         )
+
+    def test_top_level_engine_version(self):
+        self.manifest.write_text(
+            '# engineVersion = "v1.0.0"\n  engineVersion="v1.2.3" # pin\n'
+            '[runtime]\nengineVersion = "v2.0.0"\n'
+        )
+        result = self.provision()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout.strip(), str(self.target))
+
+    def test_invalid_engine_version(self):
+        for manifest in (
+            '[runtime]\nengineVersion = "v1.2.3"\n',
+            'engineVersion = "latest"\n',
+            'engineVersion = "v1.2.3"\nengineVersion = "v1.2.4"\n',
+        ):
+            with self.subTest(manifest=manifest):
+                self.manifest.write_text(manifest)
+                result = self.provision()
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn("engineVersion", result.stderr)
+                self.assertEqual(result.stdout, "")
 
     def test_concurrent_first_install(self):
         # Pause one cold install until the other has published its binary.

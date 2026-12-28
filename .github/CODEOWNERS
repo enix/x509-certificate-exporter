@@ -10,7 +10,9 @@
 /build/             @npdgm
 /.goreleaser.yaml   @npdgm
 /dagger/            @npdgm
-/dagger.json        @npdgm
+/dagger*.toml       @npdgm
+/dagger.lock        @npdgm
+/scripts/dagger-cli.sh @npdgm
 /flake.*            @npdgm
 /go.*               @npdgm
 /renovate.*         @npdgm

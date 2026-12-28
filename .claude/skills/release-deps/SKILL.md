@@ -70,11 +70,14 @@ regeneration and installation for assembly or disposable copies.
   version unless explicitly approved. Align the preferred toolchain with
   both Go images. Use targeted updates and `go mod tidy`.
 - **Dagger.** Repeat the Go inventory in `dagger/`. Respect SDK-owned
-  requirements, replacements and toolchain pins in Renovate's package rules.
-  Check transitive changes against those pins. Move `dagger.json` with the
-  matching CLI and SDK bindings. Run `task dagger:develop` and
-  `go -C dagger test -mod=readonly -vet=all ./...`. Check the local action,
-  Taskfile flags and dev shell. A forced OpenTelemetry bump can break CI.
+  requirements and toolchain pins in Renovate's package rules.
+  Check `engineVersion` in `dagger-module.toml`, the SDK in `dagger.toml`
+  and the Git refs in `dagger.lock`. Compare transitive updates to the
+  SDK-generated requirements. Run `task dagger:generate` twice with the
+  matching CLI. Check for unexpected `replace` directives or changes on
+  the second run. Commit the lock and bindings together. Run
+  `go -C dagger test -mod=readonly -vet=all ./...` and check the local
+  action, Taskfile flags and dev shell.
 - **Images and tools.** Verify pinned multi-platform digests in
   `build/Dockerfile.*` and `dagger/base.go`. Align Helm with the version in
   `release.yaml`, and the Renovate image with `Taskfile.yml`. Check the Go

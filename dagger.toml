@@ -1,0 +1,12 @@
+[modules.x509ce]
+source = "."
+main = true
+
+[modules.dagger-go-sdk]
+source = "github.com/dagger/go-sdk@v1.16.0"
+
+[sdks.go]
+module = "dagger-go-sdk"
+
+[sdks.go.scopes."."]
+is-module = true

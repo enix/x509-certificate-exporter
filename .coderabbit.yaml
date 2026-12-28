@@ -85,7 +85,7 @@ reviews:
 
     - path: "dagger/**/*.go"
       instructions: |
-        Dagger module functions exposed via `dagger call`. Each
+        Dagger module functions exposed via `dagger api call`. Each
         exported method on X509Ce becomes a CLI function — be strict
         about parameter naming and defaults since they're part of the
         public surface.

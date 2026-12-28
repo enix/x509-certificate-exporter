@@ -6,8 +6,7 @@
     ":dependencyDashboard",
   ],
 
-  // GoReleaser filters out chores. Use `deps:` so dependency updates
-  // appear in the Dependencies section defined in .goreleaser.yaml.
+  // Include dependency updates in the generated release notes.
   semanticCommits: "enabled",
   semanticCommitType: "deps",
   semanticCommitScope: null,
@@ -39,21 +38,10 @@
     // guarantee an implicit override, and users have hit cases where security
     // PRs got blocked by the global schedule (renovatebot#14289).
     schedule: "at any time",
-    // GoReleaser groups these commits under Security Updates.
     semanticCommitType: "security",
   },
-  // Deliberately OFF: security PRs are driven by GitHub's Dependabot
-  // alerts alone (vulnerabilityAlerts above). OSV-sourced alerts
-  // force-enable updates on deps that packageRules disabled — with no
-  // per-package opt-out (renovatebot#40800) — which locked us into a
-  // loop on dagger/go.mod's generated `replace` pins: OSV flags the
-  // SDK-pinned otlploghttp v0.16.0, Renovate opens a "security" PR
-  // bumping the replace, `dagger develop` reverts it (see the gomod
-  // replace packageRule below), repeat. Dependabot has covered both
-  // go.mod files fine historically and doesn't parse replace
-  // directives, so it doesn't produce that false positive. Upstream
-  // dagger pins the same v0.16.0 on its own main, so this isn't
-  // resolving any time soon.
+  // Use GitHub alerts for security PRs. OSV can override package rules
+  // for SDK-owned dependencies (renovatebot/renovate#40800).
   osvVulnerabilityAlerts: false,
 
   // Refresh flake.lock (nixpkgs pins the whole dev shell: tilt, k3d,
@@ -186,27 +174,23 @@
       depNameTemplate: "gotest.tools/gotestsum",
       datasourceTemplate: "go",
     },
-    // Dagger engine version pinned in dagger.json — the SINGLE source of
-    // truth for the Dagger version repo-wide. Must stay in lockstep with
-    // the `dagger.io/dagger` SDK in dagger/go.mod: when the SDK bumps but
-    // the engine doesn't, `dagger develop` runs implicitly on every
-    // `dagger call` and fails to fetch the matching SDK, breaking every
-    // `task lint:*` / `task test:unit` / etc. The packageRule below groups
-    // this regex bump with the gomod bump into one PR.
-    //
-    // Nothing else needs a manager: the dev-shell CLI
-    // (scripts/dagger-cli.sh, via the flake) and CI
-    // (.github/actions/dagger) both READ engineVersion at run time
-    // instead of repeating it. Don't add pins for them — a second copy of
-    // the version is exactly what drifts.
+    // CI and the dev shell select the CLI from dagger-module.toml. The Go SDK
+    // generates the module's dependencies at that engine version.
     {
       customType: "regex",
-      managerFilePatterns: ["/^dagger\\.json$/"],
+      managerFilePatterns: ["/^dagger-module\\.toml$/"],
       matchStrings: [
-        "\"engineVersion\":\\s*\"(?<currentValue>v\\d[\\w.-]*)\"",
+        "engineVersion[ \\t]*=[ \\t]*\"(?<currentValue>v\\d[\\w.-]*)\"",
       ],
       depNameTemplate: "dagger.io/dagger",
       datasourceTemplate: "go",
+    },
+    {
+      customType: "regex",
+      managerFilePatterns: ["/^dagger\\.toml$/"],
+      matchStrings: ["github.com/dagger/go-sdk@(?<currentValue>v\\d[\\w.-]*)"],
+      depNameTemplate: "dagger/go-sdk",
+      datasourceTemplate: "github-tags",
     },
     // GoReleaser version pinned inside the `with: version:` field of
     // goreleaser/goreleaser-action in release.yaml. The github-actions
@@ -374,7 +358,7 @@
     },
 
     // Same split for Renovate's own image: `renovateImage` in
-    // dagger/base.go (used by `dagger call lint-renovate`) vs the
+    // dagger/base.go (used by `dagger api call lint-renovate`) vs the
     // Taskfile's RENOVATE_IMAGE (`renovate:plan` / `renovate:patch`).
     // Both resolve to packageName `renovate/renovate` (the Taskfile
     // regex manager sets no packageNameTemplate, so packageName falls
@@ -408,36 +392,9 @@
       labels: ["dependencies", "go"],
     },
 
-    // Never touch the `replace` directives in dagger/go.mod: they are
-    // GENERATED — `dagger develop` pins the otel packages to the exact
-    // versions the Dagger SDK requires and rewrites them on every run.
-    // Any Renovate bump there (PR #682 moved otlploghttp to v0.19.0 as
-    // a security update) is reverted by the next `Dagger module` sync
-    // commit (as on PR #686), looping forever. The pins only really
-    // move when the SDK bumps them upstream, which the `dagger SDK +
-    // engine` group below picks up. `require` entries stay fair game.
-    // This rule alone is NOT enough against security-flagged versions:
-    // OSV vulnerability alerts force-enable disabled deps (verified in
-    // debug logs — every other replace pin gets skipReason=disabled,
-    // the OSV-flagged one still built a vulnerability branch), which is
-    // why `osvVulnerabilityAlerts` is off at the top of this file.
-    {
-      matchManagers: ["gomod"],
-      matchFileNames: ["dagger/go.mod"],
-      matchDepTypes: ["replace"],
-      enabled: false,
-    },
-    // Same story for the `require` entries the generated bindings pull
-    // in: `dagger develop` sets them to what the vendored SDK was built
-    // against, and bumping them independently breaks the module load
-    // for every Dagger-backed CI job: otel ≥ v1.47 puts otel/log in an
-    // import cycle with the v0.16 `replace` pins above, and a `toolchain`
-    // newer than the SDK runtime's Go makes type-def codegen fail with
-    // "can only set default path for Object, not VOID_KIND" — the `go` /
-    // `toolchain` directives track the Go the SDK's runtime image ships,
-    // not go.mod's. Only the SDK-owned modules are
-    // frozen; the rest of dagger/go.mod (x/*, grpc, protobuf, …) stays
-    // fair game.
+    // Regenerate SDK requirements with task dagger:generate. Updating the
+    // generated bindings' dependencies or toolchain independently can
+    // break module loading in every Dagger job.
     {
       matchManagers: ["gomod"],
       matchFileNames: ["dagger/go.mod"],
@@ -453,17 +410,9 @@
       enabled: false,
     },
 
-    // Pull dagger.io/dagger out of the broad gomod groups: the SDK in
-    // dagger/go.mod and the engineVersion in dagger.json must land
-    // together (see the engine regex manager comment for the failure
-    // mode). Listed AFTER the gomod groupings so this rule wins.
-    //
-    // That single PR is enough to move the whole toolchain: the dev shell
-    // and CI derive the CLI version from engineVersion, and the
-    // `Dagger module` workflow commits the regenerated dagger/go.mod onto
-    // the PR branch. No follow-up commit, no maintainer step.
+    // The Dagger module workflow syncs go.mod and go.sum on engine PRs.
     {
-      matchPackageNames: ["dagger.io/dagger"],
+      matchPackageNames: ["dagger.io/dagger", "dagger/go-sdk"],
       groupName: "dagger SDK + engine",
       labels: ["dependencies", "dagger"],
     },
@@ -474,16 +423,8 @@
       groupName: "github-actions",
       labels: ["dependencies", "ci"],
     },
-    // The github-actions manager also reads known actions' `with:` inputs
-    // (depType `uses-with`): goreleaser-action and setup-helm `version:`,
-    // dagger-for-github `version:`. Each of those values already has an
-    // owner — the goreleaser and helm regex managers above, and
-    // dagger.json for the Dagger CLI (an expression this manager can't
-    // update). The native copy would only get in the way: two managers
-    // editing one string is an upgrade collision that fails the whole
-    // `github-actions` branch ("update failure"), and its digest pinning
-    // looks up a tag without the `v` prefix ("Could not determine new
-    // digest"). Action refs (depType `action`) stay with this manager.
+    // The regex managers above own the GoReleaser and Helm version
+    // inputs. The GitHub Actions manager still pins the action refs.
     {
       matchManagers: ["github-actions"],
       matchDepTypes: ["uses-with"],

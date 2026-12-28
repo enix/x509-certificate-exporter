@@ -49,9 +49,8 @@ jobs:
           # templates, fixtures, the Tiltfile, and the seeders. Each job
           # also fires on the fixtures it consumes (testdata/,
           # test/render/, test/schema/) and on its own definition (this
-          # file; for Dagger-backed jobs the Dagger action and dagger.json,
-          # whose engineVersion picks the engine; the Taskfile / dev shell
-          # for the Nix-backed ones).
+          # file, the Dagger workspace and action, or the Taskfile and
+          # dev shell for Nix-backed jobs).
           filters: |
             go:
               - '**/*.go'
@@ -60,11 +59,15 @@ jobs:
               - 'go.sum'
               - 'dagger/**'
               - '.github/actions/dagger/**'
-              - 'dagger.json'
+              - 'dagger*.toml'
+              - 'dagger.lock'
+              - 'scripts/dagger-cli.sh'
               - '.github/workflows/test.yaml'
             dagger:
               - 'dagger/**'
-              - 'dagger.json'
+              - 'dagger*.toml'
+              - 'dagger.lock'
+              - 'scripts/dagger-cli.sh'
               - 'go.mod'
               - '.github/actions/dagger/**'
               - '.github/workflows/test.yaml'
@@ -78,7 +81,9 @@ jobs:
               - 'Taskfile.yml'
               - 'flake.nix'
               - 'flake.lock'
-              - 'dagger.json'
+              - 'dagger*.toml'
+              - 'dagger.lock'
+              - 'scripts/dagger-cli.sh'
               - 'renovate.json5'
               - '.github/workflows/test.yaml'
             fuzz:
@@ -90,7 +95,8 @@ jobs:
               - 'flake.nix'
               - 'flake.lock'
               - 'scripts/dagger-cli.sh'
-              - 'dagger.json'
+              - 'dagger*.toml'
+              - 'dagger.lock'
               - '.github/workflows/test.yaml'
             e2e:
               - '**/*.go'
@@ -109,21 +115,26 @@ jobs:
               - 'flake.lock'
               - 'Taskfile.yml'
               - 'scripts/dagger-cli.sh'
-              - 'dagger.json'
+              - 'dagger*.toml'
+              - 'dagger.lock'
               - '.github/workflows/test.yaml'
             helm_examples:
               - 'chart/**'
               - 'docs/examples/**'
               - 'dagger/**'
               - '.github/actions/dagger/**'
-              - 'dagger.json'
+              - 'dagger*.toml'
+              - 'dagger.lock'
+              - 'scripts/dagger-cli.sh'
               - '.github/workflows/test.yaml'
             helm_fixtures:
               - 'chart/**'
               - 'test/schema/**'
               - 'dagger/**'
               - '.github/actions/dagger/**'
-              - 'dagger.json'
+              - 'dagger*.toml'
+              - 'dagger.lock'
+              - 'scripts/dagger-cli.sh'
               - '.github/workflows/test.yaml'
             helm_render:
               - 'chart/**'
@@ -131,7 +142,9 @@ jobs:
               - 'test/schema/valid/prometheusrules-alert-overrides.yaml'
               - 'dagger/**'
               - '.github/actions/dagger/**'
-              - 'dagger.json'
+              - 'dagger*.toml'
+              - 'dagger.lock'
+              - 'scripts/dagger-cli.sh'
               - '.github/workflows/test.yaml'
 
   unit:
@@ -150,8 +163,8 @@ jobs:
         with:
           args: test
 
-  # The root module's go test ./... stops at dagger/go.mod. Generate
-  # the ignored SDK bindings here, independently of the write-back job.
+  # The root module's go test ./... stops at dagger/go.mod. Test the
+  # committed bindings independently of the regeneration check.
   dagger:
     name: Dagger module tests
     needs: changes
@@ -168,9 +181,6 @@ jobs:
         with:
           go-version-file: go.mod
           cache-dependency-path: dagger/go.sum
-      - uses: ./.github/actions/dagger
-        with:
-          verb: develop
       - run: go -C dagger test -mod=readonly -vet=all ./...
 
   scripts:

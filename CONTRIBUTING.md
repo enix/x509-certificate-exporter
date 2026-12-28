@@ -44,8 +44,8 @@ before using `direnv allow` for automatic activation. It also sets
 `KUBECONFIG` to the checkout's `kubeconfig.yaml`.
 
 Without Nix, install the tools for your change. Check [flake.nix](flake.nix)
-for the GoReleaser version and [dagger.json](dagger.json) for the Dagger
-CLI version. The developer scripts use Bash and Python 3.10 or later.
+for the GoReleaser version and [dagger-module.toml](dagger-module.toml)
+for the Dagger CLI version. The developer scripts use Bash and Python 3.10 or later.
 The local Renovate plan also uses `jq` and `column`. Release tooling
 has [separate requirements](#release-tooling-tests).
 
@@ -60,19 +60,22 @@ the minimum is a separate compatibility decision.
 
 The [Dagger module](dagger/) implements linting, unit tests, chart
 generation and security scans. For example, `task lint:go` invokes
-`dagger call lint-go`. The module has its own `go.mod` and SDK bindings.
-After changing `engineVersion` in `dagger.json`, use the matching CLI
-and run the following from the root.
+`dagger api call lint-go`. The [workspace](dagger.toml) pins the Go SDK.
+The CLI and engine follow `engineVersion` in [dagger-module.toml](dagger-module.toml).
+
+After changing the module, SDK or engine, run these tasks from the root
+with the matching CLI.
 
 ```sh
-task dagger:develop
-go -C dagger test -mod=readonly -vet=all ./...
+task dagger:generate
+task test:dagger
 ```
 
-Review changes to `dagger/go.mod` and `dagger/go.sum`. The generated
-bindings are ignored by Git. The [Dagger module workflow](.github/workflows/dagger-module.yaml)
-can commit regenerated dependencies on internal PRs. Check the latest
-commit before merging.
+Commit changes to `dagger.lock`, `dagger/dagger.gen.go`,
+`dagger/internal/dagger/`, `dagger/go.mod` and `dagger/go.sum` together.
+The [Dagger workflow](.github/workflows/dagger-module.yaml) checks the
+lock and bindings. It can update only `go.mod` and `go.sum` on internal PRs.
+Check the latest commit before merging.
 
 ### Local builds
 

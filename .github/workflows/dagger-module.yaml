@@ -1,7 +1,6 @@
 name: Dagger module
 
-# Renovate updates the SDK, but only dagger develop regenerates the
-# bindings that determine the module's transitive dependencies.
+# Export the SDK bindings to update the module's transitive dependencies.
 # Keep the App token away from Dagger, Go and the PR's local actions.
 # An App push retriggers CI. The author matches gitIgnoredAuthors in
 # renovate.json5 so Renovate can keep rebasing the branch.
@@ -9,14 +8,18 @@ name: Dagger module
 on:
   pull_request:
     paths:
-      - "dagger.json"
+      - "dagger*.toml"
+      - "dagger.lock"
+      - "scripts/dagger-cli.sh"
       - "dagger/**"
       - ".github/actions/dagger/**"
       - ".github/workflows/dagger-module.yaml"
   push:
     branches: [main]
     paths:
-      - "dagger.json"
+      - "dagger*.toml"
+      - "dagger.lock"
+      - "scripts/dagger-cli.sh"
       - "dagger/**"
   workflow_dispatch:
 
@@ -45,7 +48,16 @@ jobs:
           go-version-file: go.mod
       - uses: ./.github/actions/dagger
         with:
-          verb: develop
+          generate: 'true'
+      - name: Verify the committed bindings and workspace lock
+        run: |
+          drift=$(git status --porcelain --untracked-files=all -- \
+            'dagger*.toml' dagger.lock dagger/ ':!dagger/go.mod' ':!dagger/go.sum')
+          if [[ -n "$drift" ]]; then
+            printf '%s\n' "$drift"
+            echo "::error::Run 'task dagger:generate' and commit the generated files."
+            exit 1
+          fi
       - run: go -C dagger mod tidy
       - name: Check generated dependencies
         id: check
@@ -61,7 +73,7 @@ jobs:
           fi
           git diff --stat HEAD -- dagger/go.mod dagger/go.sum
           if [[ "$CAN_PUSH" != true ]]; then
-            echo "::error::Run 'task dagger:develop' and commit the regenerated dependencies."
+            echo "::error::Run 'task dagger:generate' and commit the regenerated dependencies."
             exit 1
           fi
           echo "changed=true" >> "$GITHUB_OUTPUT"

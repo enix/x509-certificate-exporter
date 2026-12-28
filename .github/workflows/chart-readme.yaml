@@ -19,10 +19,10 @@ on:
     paths: &chart-doc-paths
       - .github/workflows/chart-readme.yaml
       - .github/actions/dagger/**
-      - dagger.json
-      - dagger/base.go
-      - dagger/helm.go
-      - dagger/main.go
+      - dagger*.toml
+      - dagger.lock
+      - scripts/dagger-cli.sh
+      - dagger/**
       - chart/Chart.yaml
       - chart/README.md
       - chart/README.md.gotmpl

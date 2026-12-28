@@ -182,7 +182,7 @@ jobs:
 
       - uses: goreleaser/goreleaser-action@a4f02ab5355a589de60d917a659ce617ed19b3de # v7
         with:
-          version: "v2.20.6"
+          version: "v2.20.7"
           args: release --clean
         # GoReleaser uses the job's GITHUB_TOKEN and contents write
         # permission to create the draft release and attach archives,

@@ -61,7 +61,7 @@
         #      `hash = "sha256-$(echo <hex> | xxd -r -p | base64)"`
         goreleaser = let
           # goreleaser version
-          version = "2.20.6";
+          version = "2.20.7";
           assets = {
             "x86_64-linux"   = { suffix = "Linux_x86_64";  hash = "sha256-czIlU/yt3jTLebj4idl/CAZdnrM9VKqZoUUA/Tw97wI="; };
             "aarch64-linux"  = { suffix = "Linux_arm64";   hash = "sha256-whhtYmmVF19Rkn2JXipZbdLPnaO+B2NJo5og5+BWKxs="; };

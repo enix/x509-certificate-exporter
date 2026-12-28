@@ -1,0 +1,4 @@
+interface:
+  display_name: "Release dependency sweep"
+  short_description: "Check or upgrade dependencies before an exporter release"
+  default_prompt: "Use $release-deps to inventory dependencies for the requested exporter release, group compatible updates and flag exceptions before tagging."

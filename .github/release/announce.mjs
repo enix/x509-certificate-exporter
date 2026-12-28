@@ -28,13 +28,24 @@ const message = {
 
 // Shorten the generated Markdown for readability. Safety comes from
 // plain_text, including for notes edited by hand after tag creation.
-const summary = (release.body || "").replaceAll("\0", "").replace(/^## \[\d+\.\d+\.\d+.*?\n/, "").trim();
+const summary = (release.body || "")
+  .replace(/[\0\x01]/g, "")
+  .replace(/\r\n/g, "\n")
+  .replace(/^## \[\d+\.\d+\.\d+.*?\n/, "")
+  .trim()
+  .replace(/(?:^|\n)Additional contributions by @[\w-]+(?:, @[\w-]+)*\.$/, "")
+  .trimEnd();
+// Identify generated commit links before reducing Markdown to plain text.
+// The credit can follow issue references and may contain a bot code span.
+const commitLink = / \(\[([a-f0-9]{7})\]\(https:\/\/github\.com\/enix\/x509-certificate-exporter\/commit\/\1[a-f0-9]{33}\)\)/g;
 const notes = mapProse(summary, (text) => text
   .replace(/^### /gm, "")
   // Mark list items outside code. Their scope can itself contain inline code.
   .replace(/^\* /gm, "\0")
+  .replace(commitLink, "\x01")
   .replace(/\[([^\[\]\n]+)\]\([^()\s]+\)/g, "$1")
   .replace(/\\([\\`<>\[\]*&~|_#!])/g, "$1"))
+  .replace(/\x01([^\n\x01]*?)(?: \((?:@[\w-]+|`@[\w-]+\[bot\]`)\))?(?=$|\x01)/gm, "$1")
   .replace(/\0(?:\*\*([^*\n]+:)\*\*)?/g, "• $1");
 if (notes) {
   const chars = Array.from(notes);

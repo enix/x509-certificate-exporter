@@ -36,6 +36,29 @@ test("renders release notes and links to the original tag", () => {
   assert.doesNotMatch(result.stdout, /example\.org/);
 });
 
+test("omit generated commit links and credits but keep issue references and literal examples", () => {
+  const sha = "abcdef01".repeat(5);
+  const commit = `([${sha.slice(0, 7)}](${repo}/commit/${sha}))`;
+  const body = [
+    "### Bug Fixes",
+    `* **api:** fix defaults ${commit} (@a-user)`,
+    `* **deps:** update libraries ${commit} (\`@updates[bot]\`)`,
+    `* fix selector ${commit}, closes [#32](${repo}/issues/32) (@maintainer)`,
+    `* keep (abcdef0) and \`@literal\` ${commit}`,
+    "",
+    "Additional contributions by @other-user, @another.",
+  ].join("\r\n");
+  const result = run({ ...event, release: { ...event.release, body } }, "--dry-run");
+  assert.equal(result.status, 0, result.stderr);
+  assert.equal(JSON.parse(result.stdout).blocks[1].text.text, [
+    "Bug Fixes",
+    "• api: fix defaults",
+    "• deps: update libraries",
+    "• fix selector, closes #32",
+    "• keep (abcdef0) and `@literal`",
+  ].join("\n"));
+});
+
 test("only the canonical tag link is markup, even with hand-edited notes", () => {
   const body = "## [4.2.7](https://example.org)\n### Changes\n* **API:** <!channel> <https://example.org|more> (@author)";
   const result = run({

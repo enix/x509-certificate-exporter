@@ -189,7 +189,7 @@ jobs:
 
       - uses: goreleaser/goreleaser-action@a4f02ab5355a589de60d917a659ce617ed19b3de # v7
         with:
-          version: "v2.20.6"
+          version: "v2.20.7"
           args: release --clean
         # GODEBUG=http2client=0 forces HTTP/1.1 for all outbound requests
         # in the GoReleaser process. Mitigates GitHub's flaky HTTP/2

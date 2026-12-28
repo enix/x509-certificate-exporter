@@ -3,9 +3,9 @@
   "private": true,
   "description": "Release tooling for x509-certificate-exporter",
   "dependencies": {
-    "@semantic-release/commit-analyzer": "14.0.0-beta.5",
+    "@semantic-release/commit-analyzer": "14.0.0",
     "@semantic-release/core": "1.0.0",
-    "@semantic-release/release-notes-generator": "15.0.0-beta.4",
+    "@semantic-release/release-notes-generator": "15.0.1",
     "conventional-changelog-conventionalcommits": "10.4.3",
     "semver": "7.8.6"
   },

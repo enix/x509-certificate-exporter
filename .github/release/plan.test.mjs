@@ -22,6 +22,7 @@ test("only breaking changes can trigger a major release", async () => {
     ["deps!: require Go 1.26", "minor", "major"],
     ["security(api)!: drop legacy TLS", "minor", "major"],
     ["ci: change artifacts\n\nBREAKING CHANGE: update checks", "minor", "major"],
+    ["fix: change defaults\n\n-details-\ncontext\n\nBREAKING CHANGE: migrate", "minor", "major"],
   ]) {
     const context = { commits: [{ message }], logger: { log() {} }, cwd: process.cwd() };
     assert.equal(await analyzeCommits(rules(false), context), normal, message);
@@ -75,6 +76,16 @@ function fixture(t) {
   promote();
   return { source, git, commit, tag, promote, next, verify };
 }
+
+test("field-like paragraphs preserve Git attribution and breaking footers", async (t) => {
+  const { git, commit, next } = fixture(t);
+  commit("fix: change defaults\n\n-hash-\ncontext\n\nBREAKING CHANGE: migrate settings");
+  const sha = git("rev-parse", "HEAD");
+  const { tag, notes } = await next("main", false, new Map([[sha, "contributor"]]));
+  assert.equal(tag, "v4.3.0-rc.1");
+  assert.ok(notes.includes(`/commit/${sha})) (@contributor)`));
+  assert.match(notes, /BREAKING CHANGES[\s\S]*migrate settings/);
+});
 
 test("credit authors by full SHA, including contributors with only hidden commits", async (t) => {
   const { git, commit, tag, promote, next } = fixture(t);

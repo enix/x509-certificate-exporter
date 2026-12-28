@@ -21,8 +21,13 @@ const types = [
 
 const parser = {
   preset: "conventionalcommits",
-  // A wrapped line starting with "breaking change" is not a footer.
-  parserOpts: { notesPattern: (keywords) => new RegExp(`^(${keywords}):\\s+(.*)`) },
+  parserOpts: {
+    // Git metadata already comes from the engine. A "-field-" line in a
+    // message must not replace it or consume a subsequent breaking footer.
+    fieldPattern: null,
+    // A wrapped line starting with "breaking change" is not a footer.
+    notesPattern: (keywords) => new RegExp(`^(${keywords}):\\s+(.*)`),
+  },
 };
 
 export function rules(major) {

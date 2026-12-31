@@ -682,7 +682,8 @@ parses bundles before the scrape.
 - **Labels**: none
 - **Buckets**: `0.001, 0.005, 0.01, 0.05, 0.1, 0.5, 1, 5, 10, 30` seconds
 
-The histogram excludes encoding, compressing and sending the HTTP response.
+The histogram excludes encoding, compressing and sending the HTTP response,
+and the time a request waits while the exporter serves another one.
 To check how close a target is to its scrape timeout, use
 [`scrape_duration_seconds`](https://prometheus.io/docs/concepts/jobs_instances/#automatically-generated-labels-and-time-series),
 which Prometheus records for each target.

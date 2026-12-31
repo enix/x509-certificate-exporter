@@ -1,0 +1,23 @@
+# Requires a network plugin that enforces NetworkPolicies. They have no effect
+# on Pods with `hostNetwork: true`. Kubelet probes stay possible.
+---
+extraDeploy:
+  - apiVersion: networking.k8s.io/v1
+    kind: NetworkPolicy
+    metadata:
+      name: '{{ include "x509-certificate-exporter.fullname" . }}'
+      namespace: '{{ include "x509-certificate-exporter.namespace" . }}'
+    spec:
+      podSelector:
+        matchLabels:
+          app.kubernetes.io/name: '{{ include "x509-certificate-exporter.name" . }}'
+          app.kubernetes.io/instance: '{{ .Release.Name }}'
+      policyTypes: [Ingress]
+      ingress:
+        # The namespace in which Prometheus runs.
+        - from:
+            - namespaceSelector:
+                matchLabels:
+                  kubernetes.io/metadata.name: monitoring
+          ports:
+            - port: metrics

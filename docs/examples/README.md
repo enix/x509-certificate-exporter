@@ -73,6 +73,8 @@ each node. A pattern can match nothing while the source stays healthy.
 
 ## Other examples
 
+- [NetworkPolicy](./network-policy.values.yaml) admits only the `monitoring`
+  namespace to the metrics port. Adapt the namespace selector.
 - [RBAC proxy with cert-manager](./rbac-proxy-cert-manager.values.yaml)
   uses a `ClusterIssuer` that can issue certificates for Service DNS names.
   Supply the trusted CA in `monitoring-ca/ca.crt` (a ConfigMap in the

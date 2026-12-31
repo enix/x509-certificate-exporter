@@ -208,7 +208,9 @@ The chart's defaults (`20 Mi` request / `150 Mi` limit) hold about
 15,000 certificates. In tests with one certificate per Secret, memory
 peaked at about 20 MiB for 1,000 certificates, 65 MiB for 5,000 and
 120 MiB for 10,000, scrapes included. Long names, exposed labels and
-optional metrics need more. Tighten filters first if the bottleneck is
+optional metrics need more. Several Prometheus replicas add little, because
+the exporter collects for one request at a time and keeps each answer
+compressed until it is sent. Tighten filters first if the bottleneck is
 API server load rather than memory.
 
 The exporter never leaves out certificates to save memory. If its limit

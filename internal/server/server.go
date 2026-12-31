@@ -2,7 +2,7 @@
 //
 // Endpoints:
 //
-//	GET /metrics    Prometheus, never 500
+//	GET /metrics    Prometheus, 503 while too many requests are open
 //	GET /healthz    200 if process is alive
 //	GET /readyz     200 once every source has produced its first sync
 //	GET /           landing page
@@ -82,10 +82,15 @@ func Build(opts Options) *http.Server {
 	if opts.Logger == nil {
 		opts.Logger = slog.Default()
 	}
+	// Without a timeout, a few clients that never read their answer would
+	// block /metrics.
+	if opts.WriteTimeout <= 0 {
+		opts.WriteTimeout = 5 * time.Minute
+	}
 	mux := http.NewServeMux()
-	mux.Handle("/metrics", promhttp.HandlerFor(opts.Registry, promhttp.HandlerOpts{
+	mux.Handle("/metrics", newScrapeGate(promhttp.HandlerFor(opts.Registry, promhttp.HandlerOpts{
 		ErrorHandling: promhttp.ContinueOnError, // never 500 on partial errors
-	}))
+	}), opts.Logger, opts.WriteTimeout))
 	mux.HandleFunc("/healthz", healthzHandler)
 	mux.HandleFunc("/readyz", readyzHandler(opts.Readiness))
 	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
@@ -154,6 +159,9 @@ func Build(opts Options) *http.Server {
 		Handler:      mux,
 		ReadTimeout:  opts.ReadTimeout,
 		WriteTimeout: opts.WriteTimeout,
+		// WriteTimeout cannot end an HTTP/2 stream while the connection
+		// itself accepts no data.
+		HTTP2: &http.HTTP2Config{WriteByteTimeout: opts.WriteTimeout},
 	}
 }
 

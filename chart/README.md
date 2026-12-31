@@ -560,8 +560,18 @@ prometheusPodMonitor:
       key: token
 ```
 
+Without these options, any Pod that can reach the port can read the
+metrics. To save memory, the exporter collects for one `/metrics` request at
+a time and serves at most five. Others wait for up to 20 seconds and then
+receive `503`. No place is reserved for Prometheus, so a client that keeps
+many requests open can still make its scrapes fail, and several thousand open
+connections can still exhaust the default memory limit. On shared clusters,
+admit only your monitoring namespace, as in the
+[NetworkPolicy example][network-policy-example].
+
 [web-config]: https://prometheus.io/docs/prometheus/latest/configuration/https/
 [mtls-example]: https://github.com/enix/x509-certificate-exporter/blob/main/docs/examples/secrets-tuned.values.yaml
+[network-policy-example]: https://github.com/enix/x509-certificate-exporter/blob/main/docs/examples/network-policy.values.yaml
 
 #### Renewing the RBAC proxy certificate
 

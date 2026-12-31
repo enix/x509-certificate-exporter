@@ -133,3 +133,14 @@ func TestRunGracefulShutdown(t *testing.T) {
 		t.Fatalf("Run: expected context.DeadlineExceeded, got %v", err)
 	}
 }
+
+// Without this limit, a client that stops reading keeps its requests open for
+// as long as it likes.
+func TestWriteTimeout(t *testing.T) {
+	for configured, want := range map[time.Duration]time.Duration{time.Minute: time.Minute, 0: 5 * time.Minute} {
+		srv := Build(Options{Registry: prometheus.NewRegistry(), WriteTimeout: configured})
+		if srv.WriteTimeout != want || srv.HTTP2 == nil || srv.HTTP2.WriteByteTimeout != want {
+			t.Errorf("configured %s: HTTP/1 %s and HTTP/2 %+v, want %s", configured, srv.WriteTimeout, srv.HTTP2, want)
+		}
+	}
+}

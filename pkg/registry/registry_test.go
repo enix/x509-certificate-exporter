@@ -82,7 +82,7 @@ func TestBundleOwnership(t *testing.T) {
 	r.Delete(east)
 	check("east", 0)
 	check("west", 1)
-	if got := r.snapshot(); len(got) != 1 || got[0].Source.SourceName != "west" {
+	if got := r.snapshot(); len(got) != 1 || got[0].source.SourceName != "west" {
 		t.Fatalf("want only the west bundle, got %+v", got)
 	}
 }
@@ -94,7 +94,7 @@ func TestBundleKeyPreservesComponents(t *testing.T) {
 	r.Upsert(cert.Bundle{Source: a})
 	r.Upsert(cert.Bundle{Source: b})
 	r.Delete(a)
-	if got := r.snapshot(); len(got) != 1 || got[0].Source.Key != b.Key {
+	if got := r.snapshot(); len(got) != 1 || got[0].source.Key != b.Key {
 		t.Fatalf("deleting %q affected a different kubeconfig entry: %+v", a.Location, got)
 	}
 }
@@ -247,6 +247,7 @@ func TestEmitsCRLMetrics(t *testing.T) {
 		ExposeExpired:  true,
 	}, nopLogger())
 	crl := mkCRL(t, "ca-issuer", 7, time.Now().Add(48*time.Hour))
+	crl.Number.Lsh(crl.Number, 70) // more than 64 bits
 	b := cert.Bundle{
 		Source:          cert.SourceRef{Kind: "file", Location: "/etc/x.crl", Format: "pem", SourceName: "files"},
 		RevocationItems: []cert.RevocationItem{{Index: 0, CRL: crl}},
@@ -284,8 +285,8 @@ func TestEmitsCRLMetrics(t *testing.T) {
 	if got := byName["x509_crl_next_update"]; got != float64(crl.NextUpdate.Unix()) {
 		t.Errorf("next_update = %v, want %v", got, crl.NextUpdate.Unix())
 	}
-	if got := byName["x509_crl_number"]; got != 7 {
-		t.Errorf("crl_number = %v, want 7", got)
+	if got := byName["x509_crl_number"]; got != 7<<70 {
+		t.Errorf("crl_number = %v, want 7<<70", got)
 	}
 	if got := byName["x509_crl_stale"]; got != 0 {
 		t.Errorf("stale = %v, want 0 (CRL has not yet reached nextUpdate)", got)

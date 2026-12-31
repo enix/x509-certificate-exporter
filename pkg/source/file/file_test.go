@@ -15,11 +15,13 @@ import (
 	"math/big"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"sync"
 	"testing"
 	"time"
+	"weak"
 
 	"github.com/enix/x509-certificate-exporter/v4/dev/scenarios"
 	"github.com/enix/x509-certificate-exporter/v4/pkg/cert"
@@ -244,6 +246,28 @@ func TestSkipUnchanged(t *testing.T) {
 	}
 	if cn := sink3.upsert[0].Items[0].Cert.Subject.CommonName; cn != "a2" {
 		t.Fatalf("re-parsed CN = %q, want a2", cn)
+	}
+}
+
+// The sink decides what stays in memory. The source needs only references.
+func TestParsedFilesAreReleased(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "a.pem")
+	writePEM(t, path, "a")
+	src := New(Options{
+		Name: "x", Patterns: []fileglob.Pattern{fileglob.MustCompile(path)},
+		Formats: []cert.FormatParser{pem.New()}, SkipUnchanged: true,
+	}, nopLogger())
+	sink := &fakeSink{}
+	src.runOnce(t.Context(), sink, true)
+	parsed := weak.Make(sink.upsert[0].Items[0].Cert)
+	sink.upsert = nil
+	runtime.GC()
+	if parsed.Value() != nil {
+		t.Error("the source keeps the parsed certificate in memory")
+	}
+	src.runOnce(t.Context(), sink, false)
+	if len(sink.upsert) != 0 {
+		t.Error("the unchanged file was read again")
 	}
 }
 

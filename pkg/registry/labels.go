@@ -2,7 +2,6 @@ package registry
 
 import (
 	"cmp"
-	"crypto/sha256"
 	"crypto/x509/pkix"
 	"encoding/hex"
 	"path/filepath"
@@ -130,32 +129,6 @@ func sanitiseLabel(s string) string {
 	return out
 }
 
-// Keep the existing certificate discriminator format. Use the original
-// location before path trimming, and the parser's index within the bundle.
-func (row metricRow) fullDiscriminator() string {
-	h := sha256.New()
-	switch {
-	case row.certificate != nil:
-		h.Write(row.certificate.Raw)
-	case row.crl != nil:
-		h.Write(row.crl.Raw)
-	default:
-		// PEM numbers certificates and CRLs independently. The reason
-		// distinguishes their failures even when both have index zero.
-		h.Write([]byte(row.reason))
-	}
-	h.Write([]byte{0})
-	h.Write([]byte(row.source.String()))
-	h.Write([]byte{0})
-	var ib [4]byte
-	ib[0] = byte(row.index >> 24)
-	ib[1] = byte(row.index >> 16)
-	ib[2] = byte(row.index >> 8)
-	ib[3] = byte(row.index)
-	h.Write(ib[:])
-	return hex.EncodeToString(h.Sum(nil))
-}
-
 // Each group already shares every other label. In sorted order, only
 // the immediate neighbours can require a longer prefix for a given row.
 func shortenDiscriminators(group []metricRow, slot, minimum int) {
@@ -174,8 +147,7 @@ func shortenDiscriminators(group []metricRow, slot, minimum int) {
 			cmp.Compare(a.source.Kind, b.source.Kind),
 			cmp.Compare(a.source.Location, b.source.Location),
 			cmp.Compare(a.source.Key, b.source.Key),
-			cmp.Compare(a.index, b.index),
-			cmp.Compare(a.reason, b.reason),
+			cmp.Compare(a.entry.index, b.entry.index),
 		)
 	})
 	previous := ""
@@ -209,13 +181,6 @@ func splitNS(loc string) (string, string) {
 		return "", loc
 	}
 	return loc[:i], loc[i+1:]
-}
-
-func serialString(it cert.Item) string {
-	if it.Cert == nil || it.Cert.SerialNumber == nil {
-		return ""
-	}
-	return it.Cert.SerialNumber.String()
 }
 
 // schema is the unified label schema. All x509_cert_* metrics share this
@@ -320,106 +285,78 @@ func newSchema(cfg Config) *schema {
 
 // fillLocationLabels populates the source-kind-specific location
 // columns (filename/filepath, secret_*, configmap_*, cabundle_*) on a
-// values slice. Shared between values() and crlValues() so the two
-// paths cannot drift: any new source kind added here surfaces on both
-// the x509_cert_* and x509_crl_* families with a single edit.
+// values slice.
 //
 // Note: caBundle resources hold trust-anchor PEM chains, but the
 // upstream Kubernetes API only validates "is PEM", so a misconfigured
 // resource could in principle carry an `X509 CRL` block. Including
 // KindKubeCABundle here makes such a CRL surface with consistent
 // labels rather than as a series with all source-kind columns empty.
-func (s *schema) fillLocationLabels(v []string, b cert.Bundle, opts LabelOptions) {
+func (s *schema) fillLocationLabels(v []string, source cert.SourceRef, opts LabelOptions) {
 	if s.idxSourceName >= 0 {
-		v[s.idxSourceName] = b.Source.SourceName
+		v[s.idxSourceName] = source.SourceName
 	}
-	switch b.Source.Kind {
+	switch source.Kind {
 	case cert.KindFile:
-		v[s.idxFilename] = filepath.Base(b.Source.Location)
-		v[s.idxFilepath] = trimPath(b.Source.Location, opts.TrimPathComponents)
+		v[s.idxFilename] = filepath.Base(source.Location)
+		v[s.idxFilepath] = trimPath(source.Location, opts.TrimPathComponents)
 	case cert.KindKubeconfig:
-		v[s.idxFilename] = filepath.Base(b.Source.Location)
-		v[s.idxFilepath] = trimPath(b.Source.Location, opts.TrimPathComponents)
-		v[s.idxEmbeddedKind] = b.Source.Attributes["embedded_kind"]
-		v[s.idxEmbeddedKey] = b.Source.Attributes["embedded_key"]
+		v[s.idxFilename] = filepath.Base(source.Location)
+		v[s.idxFilepath] = trimPath(source.Location, opts.TrimPathComponents)
+		v[s.idxEmbeddedKind] = source.Attributes["embedded_kind"]
+		v[s.idxEmbeddedKey] = source.Attributes["embedded_key"]
 	case cert.KindKubeSecret:
-		ns, name := splitNS(b.Source.Location)
+		ns, name := splitNS(source.Location)
 		v[s.idxSecretNS] = ns
 		v[s.idxSecretName] = name
-		v[s.idxSecretKey] = b.Source.Key
+		v[s.idxSecretKey] = source.Key
 	case cert.KindKubeConfigMap:
-		ns, name := splitNS(b.Source.Location)
+		ns, name := splitNS(source.Location)
 		v[s.idxCMNS] = ns
 		v[s.idxCMName] = name
-		v[s.idxCMKey] = b.Source.Key
+		v[s.idxCMKey] = source.Key
 	case cert.KindKubeCABundle:
 		// Location holds the Kubernetes resource Kind + name in the
 		// form "<Kind>/<name>" since caBundle resources are cluster-
 		// scoped (no namespace prefix). Key carries the per-webhook
 		// entry name when applicable (MWC/VWC), empty otherwise.
-		kind, name := splitNS(b.Source.Location)
+		kind, name := splitNS(source.Location)
 		v[s.idxCABundleResource] = kind
 		v[s.idxCABundleName] = name
-		v[s.idxCABundleEntry] = b.Source.Key
+		v[s.idxCABundleEntry] = source.Key
 	}
 }
 
-// values builds the values slice for a single Item in a Bundle. The
-// caller fills in the discriminator after collision-resolution.
-func (s *schema) values(b cert.Bundle, it cert.Item, opts LabelOptions) []string {
+// values builds the values slice for a single entry of a bundle. The caller
+// fills in the discriminator after collision-resolution. The columns that an
+// entry has no value for stay empty: a CRL has no subject and no serial
+// number, and crl_number (RFC 5280 §5.2.3) only exists on CRLs.
+func (s *schema) values(source cert.SourceRef, e *entry, opts LabelOptions) []string {
 	v := make([]string, len(s.names))
-	s.fillLocationLabels(v, b, opts)
-	v[s.idxSerial] = serialString(it)
-	if it.Cert != nil {
-		for i, f := range s.issFields {
-			v[s.idxIssuerStart+i] = dnValue(it.Cert.Issuer, f)
-		}
-		for i, f := range s.subFields {
-			v[s.idxSubjectStart+i] = dnValue(it.Cert.Subject, f)
-		}
-	}
-	s.fillExposedLabels(v, b)
+	s.fillLocationLabels(v, source, opts)
+	v[s.idxSerial] = e.serial
+	v[s.idxCRLNumber] = e.number
+	copy(v[s.idxIssuerStart:], e.issuer)
+	copy(v[s.idxSubjectStart:], e.subject)
+	s.fillExposedLabels(v, source)
 	return v
 }
 
 // fillExposedLabels populates the per-source-kind `*_label_<name>`
-// columns from Bundle.Source.Attributes. Shared between values() and
-// crlValues() for the same drift-prevention reason as
-// fillLocationLabels: a new exposed-label family added to one path
-// must surface on the other without a separate edit.
-func (s *schema) fillExposedLabels(v []string, b cert.Bundle) {
-	switch b.Source.Kind {
+// columns from the attributes of the source.
+func (s *schema) fillExposedLabels(v []string, source cert.SourceRef) {
+	switch source.Kind {
 	case cert.KindKubeSecret:
 		for i, l := range s.exposedSecretLabels {
-			v[s.idxSecretLabelStart+i] = b.Source.Attributes[cert.AttrSecretLabelPrefix+l]
+			v[s.idxSecretLabelStart+i] = source.Attributes[cert.AttrSecretLabelPrefix+l]
 		}
 	case cert.KindKubeConfigMap:
 		for i, l := range s.exposedCfgmapLabels {
-			v[s.idxCMLabelStart+i] = b.Source.Attributes[cert.AttrConfigMapLabelPrefix+l]
+			v[s.idxCMLabelStart+i] = source.Attributes[cert.AttrConfigMapLabelPrefix+l]
 		}
 	case cert.KindKubeCABundle:
 		for i, l := range s.exposedCABundleLabels {
-			v[s.idxCABundleLabelStart+i] = b.Source.Attributes[cert.AttrCABundleLabelPrefix+l]
+			v[s.idxCABundleLabelStart+i] = source.Attributes[cert.AttrCABundleLabelPrefix+l]
 		}
 	}
-}
-
-// crlValues builds the values slice for a single RevocationItem. Same
-// label schema as values() — source-kind dispatch fills the location
-// columns identically; serial_number / subject_* stay empty (CRLs have
-// no subject and no per-cert serial); crl_number holds the cRLNumber
-// extension (RFC 5280 §5.2.3); issuer_* mirrors the CRL's issuer.
-func (s *schema) crlValues(b cert.Bundle, ri cert.RevocationItem, opts LabelOptions) []string {
-	v := make([]string, len(s.names))
-	s.fillLocationLabels(v, b, opts)
-	if ri.CRL != nil {
-		if ri.CRL.Number != nil {
-			v[s.idxCRLNumber] = ri.CRL.Number.String()
-		}
-		for i, f := range s.issFields {
-			v[s.idxIssuerStart+i] = dnValue(ri.CRL.Issuer, f)
-		}
-	}
-	s.fillExposedLabels(v, b)
-	return v
 }

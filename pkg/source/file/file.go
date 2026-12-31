@@ -93,7 +93,7 @@ type cacheEntry struct {
 	// path tracked, so its error bundle is deleted when the path goes away,
 	// but never lets a poll skip the read.
 	readFailed bool
-	bundle     cert.Bundle
+	source     cert.SourceRef
 }
 
 // fileStamp is what SkipUnchanged compares between polls. The zero value
@@ -219,7 +219,7 @@ func (s *Source) runOnce(ctx context.Context, sink cert.Sink, isFirst bool) {
 	var stale []cert.SourceRef
 	for p, cached := range s.cache {
 		if _, ok := seen[p]; !ok {
-			stale = append(stale, cached.bundle.Source)
+			stale = append(stale, cached.source)
 			delete(s.cache, p)
 		}
 	}
@@ -305,7 +305,7 @@ func (s *Source) processEntry(ctx context.Context, sink cert.Sink, e fileglob.En
 			}
 		}
 		s.mu.Lock()
-		s.cache[path] = cacheEntry{entry: entry, target: target, bundle: b}
+		s.cache[path] = cacheEntry{entry: entry, target: target, source: b.Source}
 		s.mu.Unlock()
 		sink.Upsert(b)
 		break
@@ -325,7 +325,7 @@ func (s *Source) publishFailure(sink cert.Sink, path, reason string, err error) 
 	// target would match them and the error bundle would never be
 	// replaced.
 	s.mu.Lock()
-	s.cache[path] = cacheEntry{readFailed: true, bundle: b}
+	s.cache[path] = cacheEntry{readFailed: true, source: b.Source}
 	s.mu.Unlock()
 	sink.Upsert(b)
 }

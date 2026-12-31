@@ -1,6 +1,8 @@
 package registry
 
 import (
+	"crypto/sha256"
+	"fmt"
 	"maps"
 	"slices"
 	"strings"
@@ -92,6 +94,7 @@ func TestShortestUniqueDiscriminators(t *testing.T) {
 			rows = append(rows, metricRow{
 				source: &cert.SourceRef{SourceName: name},
 				values: []string{full[name]},
+				entry:  &entry{},
 			})
 		}
 		shortenDiscriminators(rows, 0, 4)
@@ -121,9 +124,9 @@ func TestDiscriminatorLengthBounds(t *testing.T) {
 	c := mkCert(t, "same", 1)
 	b := cert.Bundle{
 		Source: cert.SourceRef{Kind: cert.KindFile, Location: "/bundle.pem", SourceName: "files"},
-		Items:  []cert.Item{{Cert: c}},
+		Items:  []cert.Item{{Index: 1, Cert: c}},
 	}
-	full := metricRow{source: &b.Source, certificate: c}.fullDiscriminator()
+	full := fmt.Sprintf("%x", sha256.Sum256(slices.Concat(c.Raw, []byte("\x00file:/bundle.pem\x00\x00\x00\x00\x01"))))
 	for length, want := range map[int]int{-1: 8, 0: 8, 1: 1, 64: 64, 65: 8} {
 		r := New(Config{Collision: CollisionAlways, DiscriminatorLength: length}, nopLogger())
 		g := prometheus.NewPedanticRegistry()
@@ -297,12 +300,12 @@ func TestGroupingPreservesLabelBoundaries(t *testing.T) {
 
 func TestNeverResolvesTiedDeadlinesConsistently(t *testing.T) {
 	r := New(Config{Collision: CollisionNever}, nopLogger())
-	first := mkCRL(t, "ca", 1, time.Now().Add(time.Hour))
-	second := *first
-	second.ThisUpdate = first.ThisUpdate.Add(time.Minute)
-	a, b := metricRow{crl: first}, metricRow{crl: &second}
+	now := time.Now()
+	first := &entry{start: now, end: now.Add(time.Hour)}
+	second := &entry{start: now.Add(time.Minute), end: first.end}
+	a, b := metricRow{entry: first}, metricRow{entry: second}
 	for _, rows := range [][]metricRow{{a, b}, {b, a}} {
-		if got := r.resolve(rows); len(got) != 1 || got[0].crl != first {
+		if got := r.resolve(rows); len(got) != 1 || got[0].entry != first {
 			t.Fatal("equal NextUpdate must consistently select the earlier ThisUpdate")
 		}
 	}

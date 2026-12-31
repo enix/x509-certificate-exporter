@@ -84,7 +84,7 @@ type Registry struct {
 	logger *slog.Logger
 
 	mu      sync.RWMutex
-	bundles map[bundleKey]cert.Bundle
+	bundles map[bundleKey]*bundle
 
 	lastScrapeDurationNs atomic.Int64
 
@@ -132,7 +132,7 @@ func New(cfg Config, logger *slog.Logger) *Registry {
 	r := &Registry{
 		cfg:       cfg,
 		logger:    logger,
-		bundles:   map[bundleKey]cert.Bundle{},
+		bundles:   map[bundleKey]*bundle{},
 		uiErrors:  map[string]int64{},
 		uiQueues:  map[string]int{},
 		uiResyncs: map[string]int64{},
@@ -254,14 +254,14 @@ func (r *Registry) Stats() CacheStats {
 	}
 
 	for _, b := range r.bundles {
-		stats.ByKind[b.Source.Kind]++
-		format := b.Source.Format
+		stats.ByKind[b.source.Kind]++
+		format := b.source.Format
 		if format == "" {
 			format = "unknown"
 		}
 		stats.ByFormat[format]++
-		stats.TotalItems += len(b.Items)
-		stats.TotalCRLs += len(b.RevocationItems)
+		stats.TotalItems += len(b.certs)
+		stats.TotalCRLs += len(b.crls)
 	}
 
 	r.statsMu.Lock()
@@ -279,14 +279,15 @@ func (r *Registry) Stats() CacheStats {
 
 // --- cert.Sink implementation ---------------------------------------------
 
-// Upsert stores or replaces a Bundle.
+// Upsert stores or replaces a Bundle. It does not keep the parsed
+// certificates and CRLs.
 func (r *Registry) Upsert(b cert.Bundle) {
-	key := keyFor(b.Source)
+	key, stored := keyFor(b.Source), r.newBundle(b)
 	r.mu.Lock()
 	if _, exists := r.bundles[key]; !exists {
 		r.sourceBundles.WithLabelValues(encodeLabelValues(b.Source.Kind, b.Source.SourceName)...).Inc()
 	}
-	r.bundles[key] = b
+	r.bundles[key] = stored
 	r.mu.Unlock()
 	r.recordBundleErrors(b)
 }
@@ -298,8 +299,9 @@ func (r *Registry) UpdateAttributes(ref cert.SourceRef) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if b, ok := r.bundles[key]; ok {
-		b.Source.Attributes = maps.Clone(ref.Attributes)
-		r.bundles[key] = b
+		updated := *b
+		updated.source.Attributes = maps.Clone(ref.Attributes)
+		r.bundles[key] = &updated
 	}
 }
 
@@ -309,7 +311,7 @@ func (r *Registry) Delete(ref cert.SourceRef) {
 	r.mu.Lock()
 	if b, ok := r.bundles[key]; ok {
 		delete(r.bundles, key)
-		r.sourceBundles.WithLabelValues(encodeLabelValues(b.Source.Kind, b.Source.SourceName)...).Dec()
+		r.sourceBundles.WithLabelValues(encodeLabelValues(b.source.Kind, b.source.SourceName)...).Dec()
 	}
 	r.mu.Unlock()
 }
@@ -547,11 +549,11 @@ func (r *Registry) PreInitKubeInformer(name, resource string) {
 	}
 }
 
-// snapshot copies the bundles map under the read lock.
-func (r *Registry) snapshot() []cert.Bundle {
+// snapshot lists the bundles under the read lock.
+func (r *Registry) snapshot() []*bundle {
 	r.mu.RLock()
 	defer r.mu.RUnlock()
-	out := make([]cert.Bundle, 0, len(r.bundles))
+	out := make([]*bundle, 0, len(r.bundles))
 	for _, b := range r.bundles {
 		out = append(out, b)
 	}

@@ -105,8 +105,8 @@ cluster it observes, but equally happy as a standalone binary.
   parses. Sources and format parsers are independent modules, so adding
   one doesn't touch the others.
 
-- **Performance-aware.** Parsed certificates are cached so repeat scrapes
-  don't re-decode the same PEM blocks. On Kubernetes, the exporter pages
+- **Performance-aware.** The exporter keeps the values it exports, so repeat
+  scrapes don't decode the same PEM blocks. On Kubernetes, the exporter pages
   through Secrets and ConfigMaps with a paginated **LIST + WATCH** loop
   (50 objects per page by default) instead of polling `kube-apiserver`,
   with watch traffic that scales with churn, not with scrape rate. Memory

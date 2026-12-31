@@ -1,8 +1,8 @@
 package registry
 
 import (
-	"crypto/x509"
-	"math/big"
+	"encoding/hex"
+	"strconv"
 	"strings"
 	"time"
 
@@ -168,12 +168,9 @@ func (r *Registry) Collect(ch chan<- prometheus.Metric) {
 // A row represents all the gauges for one item. Resolve its labels once so
 // that e.g. a CRL's next_update and stale gauges always match in PromQL.
 type metricRow struct {
-	source      *cert.SourceRef
-	values      []string
-	index       int
-	certificate *x509.Certificate
-	crl         *x509.RevocationList
-	reason      string
+	source *cert.SourceRef
+	values []string
+	entry  *entry
 }
 
 type rowGroups map[string][]metricRow
@@ -186,35 +183,23 @@ func (groups rowGroups) add(row metricRow) {
 	groups[key] = append(groups[key], row)
 }
 
-func (r *Registry) emitBundleMetrics(ch chan<- prometheus.Metric, bundles []cert.Bundle) {
+func (r *Registry) emitBundleMetrics(ch chan<- prometheus.Metric, bundles []*bundle) {
 	opts := LabelOptions{
 		SubjectFields:      r.cfg.SubjectFields,
 		IssuerFields:       r.cfg.IssuerFields,
 		TrimPathComponents: r.cfg.TrimPathComponents,
 	}
-	s := r.descs.schema
+	add := func(groups rowGroups, b *bundle, entries []entry) {
+		for i := range entries {
+			values := r.descs.schema.values(b.source, &entries[i], opts)
+			groups.add(metricRow{source: &b.source, values: values, entry: &entries[i]})
+		}
+	}
 	certs, crls, failures := rowGroups{}, rowGroups{}, rowGroups{}
-	for i := range bundles {
-		b := &bundles[i]
-		for _, it := range b.Items {
-			if it.Cert != nil {
-				certs.add(metricRow{source: &b.Source, values: s.values(*b, it, opts), index: it.Index, certificate: it.Cert})
-			}
-		}
-		for _, it := range b.RevocationItems {
-			if it.CRL != nil {
-				crls.add(metricRow{source: &b.Source, values: s.crlValues(*b, it, opts), index: it.Index, crl: it.CRL})
-			}
-		}
-		if r.descs.certError != nil {
-			for _, e := range b.Errors {
-				if e.Index < 0 {
-					continue // Bundle-level errors only contribute to source metrics.
-				}
-				vals := s.values(*b, cert.Item{Index: e.Index}, opts)
-				failures.add(metricRow{source: &b.Source, values: vals, index: e.Index, reason: e.Reason})
-			}
-		}
+	for _, b := range bundles {
+		add(certs, b, b.certs)
+		add(crls, b, b.crls)
+		add(failures, b, b.failures)
 	}
 
 	now := time.Now()
@@ -248,7 +233,7 @@ func (r *Registry) resolve(group []metricRow) []metricRow {
 	if r.cfg.Collision == CollisionNever {
 		// Keep the most urgent deadline. Error rows all report the same 1.
 		for i := 1; i < len(group); i++ {
-			if group[i].earlierThan(group[0]) {
+			if group[i].entry.earlierThan(group[0].entry) {
 				group[0] = group[i]
 			}
 		}
@@ -257,34 +242,11 @@ func (r *Registry) resolve(group []metricRow) []metricRow {
 	if len(group) > 1 || r.cfg.Collision == CollisionAlways {
 		slot := r.descs.schema.idxDiscriminator
 		for _, row := range group {
-			row.values[slot] = row.fullDiscriminator()
+			row.values[slot] = hex.EncodeToString(row.entry.discriminator[:])
 		}
 		shortenDiscriminators(group, slot, r.cfg.DiscriminatorLength)
 	}
 	return group
-}
-
-func (row metricRow) earlierThan(other metricRow) bool {
-	switch {
-	case row.certificate != nil:
-		a, b := row.certificate, other.certificate
-		if a.NotAfter.Equal(b.NotAfter) {
-			return a.NotBefore.Before(b.NotBefore)
-		}
-		return a.NotAfter.Before(b.NotAfter)
-	case row.crl != nil:
-		a, b := row.crl, other.crl
-		// In never mode an unknown deadline must not hide a known one.
-		if a.NextUpdate.IsZero() != b.NextUpdate.IsZero() {
-			return b.NextUpdate.IsZero()
-		}
-		if a.NextUpdate.Equal(b.NextUpdate) {
-			return a.ThisUpdate.Before(b.ThisUpdate)
-		}
-		return a.NextUpdate.Before(b.NextUpdate)
-	default:
-		return false
-	}
 }
 
 // secondsBetween returns end - start without time.Duration's 292-year
@@ -294,47 +256,44 @@ func secondsBetween(end, start time.Time) float64 {
 }
 
 func (r *Registry) emitCertificate(ch chan<- prometheus.Metric, row metricRow, now time.Time) {
-	c := row.certificate
+	e := row.entry
 	emit := func(d *prometheus.Desc, v float64) {
 		if d != nil {
 			ch <- prometheus.MustNewConstMetric(d, prometheus.GaugeValue, v, row.values...)
 		}
 	}
-	emit(r.descs.notBefore, float64(c.NotBefore.Unix()))
-	emit(r.descs.notAfter, float64(c.NotAfter.Unix()))
+	emit(r.descs.notBefore, float64(e.start.Unix()))
+	emit(r.descs.notAfter, float64(e.end.Unix()))
 	expired := 0.0
-	if now.After(c.NotAfter) {
+	if now.After(e.end) {
 		expired = 1
 	}
 	emit(r.descs.expired, expired)
-	emit(r.descs.expiresIn, secondsBetween(c.NotAfter, now))
-	emit(r.descs.validSince, secondsBetween(now, c.NotBefore))
+	emit(r.descs.expiresIn, secondsBetween(e.end, now))
+	emit(r.descs.validSince, secondsBetween(now, e.start))
 	emit(r.descs.certError, 0)
 }
 
 func (r *Registry) emitCRL(ch chan<- prometheus.Metric, row metricRow, now time.Time) {
-	crl := row.crl
+	e := row.entry
 	emit := func(d *prometheus.Desc, v float64) {
 		if d != nil {
 			ch <- prometheus.MustNewConstMetric(d, prometheus.GaugeValue, v, row.values...)
 		}
 	}
-	emit(r.descs.crlThisUpdate, float64(crl.ThisUpdate.Unix()))
-	var num float64
-	if crl.Number != nil {
-		// The crl_number label preserves exact values beyond float64 precision.
-		num, _ = new(big.Float).SetInt(crl.Number).Float64()
-	}
+	emit(r.descs.crlThisUpdate, float64(e.start.Unix()))
+	// The crl_number label preserves exact values beyond float64 precision.
+	num, _ := strconv.ParseFloat(e.number, 64)
 	emit(r.descs.crlNumber, num)
-	emit(r.descs.crlFreshSince, secondsBetween(now, crl.ThisUpdate))
-	if crl.NextUpdate.IsZero() {
+	emit(r.descs.crlFreshSince, secondsBetween(now, e.start))
+	if e.endless {
 		return
 	}
-	emit(r.descs.crlNextUpdate, float64(crl.NextUpdate.Unix()))
+	emit(r.descs.crlNextUpdate, float64(e.end.Unix()))
 	stale := 0.0
-	if now.After(crl.NextUpdate) {
+	if now.After(e.end) {
 		stale = 1
 	}
 	emit(r.descs.crlStale, stale)
-	emit(r.descs.crlStaleIn, secondsBetween(crl.NextUpdate, now))
+	emit(r.descs.crlStaleIn, secondsBetween(e.end, now))
 }

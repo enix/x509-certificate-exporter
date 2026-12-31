@@ -166,9 +166,9 @@ The exporter caches neither Secret nor ConfigMap objects. It pages
 through the API (LIST + WATCH)
 and processes each batch inline, so peak memory during the initial
 sync is bounded by `pageSize × average object size`, not by the
-total count in scope. Steady-state memory is dominated by the parsed
-certificate bundles plus the Prometheus series — typically a few MB
-for hundreds of certs, tens of MB for thousands.
+total count in scope. Between scrapes it keeps only the values that
+the metrics export, a few KiB per certificate. A scrape builds all
+series in memory. It sets the peak, unless the objects are very large.
 
 The page size defaults to **50** and is tunable via the chart's
 `secretsExporter.listPageSize` value (or `sources[].listPageSize` in
@@ -195,14 +195,23 @@ server returns has to be parsed, even if most are quickly discarded:
 - A focused `secretTypes` list — narrows the per-object work the
   exporter performs after the LIST returns.
 
-The chart's defaults (`20 Mi` request / `150 Mi` limit) are sized for
-mid-thousands of certificates. Raise the limit if you watch tens of
-thousands; tighten filters first if the bottleneck is API server
-load rather than memory.
+The chart's defaults (`20 Mi` request / `150 Mi` limit) hold about
+15,000 certificates. In tests with one certificate per Secret, memory
+peaked at about 20 MiB for 1,000 certificates, 65 MiB for 5,000 and
+120 MiB for 10,000, scrapes included. Long names, exposed labels and
+optional metrics need more. Tighten filters first if the bottleneck is
+API server load rather than memory.
+
+The exporter never leaves out certificates to save memory. If its limit
+is too low, Kubernetes kills the container (`OOMKilled`) and restarts it.
+Raise the limit in that case. On a shared cluster, anyone who can create
+Secrets in a watched namespace can cause the same with thousands of
+certificates. Exclude such namespaces with
+`secretsExporter.excludeNamespaces`, or watch them with another release.
 
 **Per-node hostPath mode** — the
-`hostPathsExporter.daemonSets.<name>` entries. Just parsed bundles in
-memory. The chart's defaults (`20 Mi` / `40 Mi`) hold hundreds of
+`hostPathsExporter.daemonSets.<name>` entries. Just the exported values
+in memory. The chart's defaults (`20 Mi` / `40 Mi`) hold hundreds of
 node-local certs comfortably.
 
 In both modes, `x509_source_bundles` is the operational load metric:
@@ -255,7 +264,7 @@ standard `instance` relabeling deduplicates the resulting series
 naturally.
 
 The HA cost is RAM and API-server load: `N` replicas means `N`
-parallel watch streams plus `N` parsed-bundle sets in memory.
+parallel watch streams plus `N` copies of the exported values in memory.
 [Server-side filtering](#how-do-i-keep-label-cardinality-under-control)
 is the same lever as for sizing a single replica — the cost is
 per-replica, but each replica still benefits from the same selector

@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/prometheus/client_golang/prometheus"
+	dto "github.com/prometheus/client_model/go"
 
 	"github.com/enix/x509-certificate-exporter/v4/pkg/cert"
 )
@@ -224,7 +225,34 @@ func (r *Registry) emitBundleMetrics(ch chan<- prometheus.Metric, bundles []*bun
 	}
 	for _, group := range failures {
 		for _, row := range r.resolve(group) {
-			ch <- prometheus.MustNewConstMetric(r.descs.certError, prometheus.GaugeValue, 1, row.values...)
+			r.emitter(ch, row)(r.descs.certError, 1)
+		}
+	}
+}
+
+// rowGauge is one series of a row. All series of the row share their label
+// pairs, which are immutable by contract.
+type rowGauge struct {
+	desc   *prometheus.Desc
+	labels []*dto.LabelPair
+	value  float64
+}
+
+func (g *rowGauge) Desc() *prometheus.Desc { return g.desc }
+
+func (g *rowGauge) Write(out *dto.Metric) error {
+	out.Label = g.labels
+	out.Gauge = &dto.Gauge{Value: &g.value}
+	return nil
+}
+
+// emitter returns a function that sends the enabled gauges of one row. The
+// label pairs are built once, because every family has the same schema.
+func (r *Registry) emitter(ch chan<- prometheus.Metric, row metricRow) func(*prometheus.Desc, float64) {
+	labels := prometheus.MakeLabelPairs(r.descs.notAfter, row.values)
+	return func(d *prometheus.Desc, v float64) {
+		if d != nil {
+			ch <- &rowGauge{desc: d, labels: labels, value: v}
 		}
 	}
 }
@@ -256,12 +284,7 @@ func secondsBetween(end, start time.Time) float64 {
 }
 
 func (r *Registry) emitCertificate(ch chan<- prometheus.Metric, row metricRow, now time.Time) {
-	e := row.entry
-	emit := func(d *prometheus.Desc, v float64) {
-		if d != nil {
-			ch <- prometheus.MustNewConstMetric(d, prometheus.GaugeValue, v, row.values...)
-		}
-	}
+	e, emit := row.entry, r.emitter(ch, row)
 	emit(r.descs.notBefore, float64(e.start.Unix()))
 	emit(r.descs.notAfter, float64(e.end.Unix()))
 	expired := 0.0
@@ -275,12 +298,7 @@ func (r *Registry) emitCertificate(ch chan<- prometheus.Metric, row metricRow, n
 }
 
 func (r *Registry) emitCRL(ch chan<- prometheus.Metric, row metricRow, now time.Time) {
-	e := row.entry
-	emit := func(d *prometheus.Desc, v float64) {
-		if d != nil {
-			ch <- prometheus.MustNewConstMetric(d, prometheus.GaugeValue, v, row.values...)
-		}
-	}
+	e, emit := row.entry, r.emitter(ch, row)
 	emit(r.descs.crlThisUpdate, float64(e.start.Unix()))
 	// The crl_number label preserves exact values beyond float64 precision.
 	num, _ := strconv.ParseFloat(e.number, 64)

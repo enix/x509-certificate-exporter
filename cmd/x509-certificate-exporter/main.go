@@ -601,6 +601,16 @@ func buildSecretRules(secrets *config.SecretsCfg) ([]k8ssource.SecretTypeRule, e
 	return rules, nil
 }
 
+// limitRequests applies the configured limit. The default spreads the load of a
+// long LIST on the API server. The 5 requests per second of the client library
+// would make the first LIST slow.
+func limitRequests(cfg *rest.Config, limit *config.RateLimit) {
+	cfg.QPS, cfg.Burst = 20, 30
+	if limit != nil {
+		cfg.QPS, cfg.Burst = float32(limit.QPS), limit.Burst
+	}
+}
+
 func buildKubeSource(s config.Source, ready func(bool), reg *registry.Registry, logger *slog.Logger) (cert.Source, error) {
 	cfg, err := buildKubeClientConfig(s.Kubeconfig, logger)
 	if err != nil {
@@ -608,10 +618,7 @@ func buildKubeSource(s config.Source, ready func(bool), reg *registry.Registry, 
 	}
 	// The API server URL can include credentials or a private path.
 	logger.Info("kubeconfig loaded", "source_name", s.Name)
-	if s.RateLimit != nil {
-		cfg.QPS = float32(s.RateLimit.QPS)
-		cfg.Burst = s.RateLimit.Burst
-	}
+	limitRequests(cfg, s.RateLimit)
 	cli, err := kubernetes.NewForConfig(cfg)
 	if err != nil {
 		return nil, err
@@ -688,11 +695,17 @@ func buildKubeSource(s config.Source, ready func(bool), reg *registry.Registry, 
 		cmFilter.ExcludeNames = s.ConfigMaps.Exclude
 	}
 
+	pageSize := s.ListPageSize
+	if pageSize <= 0 && s.RateLimit != nil {
+		// A configured limit is usually low. Small pages would need more
+		// requests and make a LIST slow.
+		pageSize = k8ssource.DefaultListPageSize
+	}
 	return k8ssource.New(k8ssource.Options{
 		Name: s.Name, Client: cli, Namespace: ns,
 		ResyncEvery:            s.Interval(),
 		DisablePeriodicResync:  s.DisablePeriodicResync(),
-		ListPageSize:           s.ListPageSize,
+		ListPageSize:           pageSize,
 		SecretRules:            rules,
 		SecretSelector:         secretSelector,
 		SecretFilter:           secretFilter,
@@ -718,10 +731,7 @@ func buildCABundleSource(s config.Source, ready func(bool), reg *registry.Regist
 	if err != nil {
 		return nil, err
 	}
-	if s.RateLimit != nil {
-		cfg.QPS = float32(s.RateLimit.QPS)
-		cfg.Burst = s.RateLimit.Burst
-	}
+	limitRequests(cfg, s.RateLimit)
 	cli, err := kubernetes.NewForConfig(cfg)
 	if err != nil {
 		return nil, err

@@ -440,7 +440,7 @@ interval can increase API traffic without speeding up WATCH events.
 - **Paginated LIST.** The exporter processes one page of Secrets or
   ConfigMaps at a time and releases the raw objects before fetching
   the next page. Use `secretsExporter.listPageSize` to tune the number
-  of objects per page (default 50).
+  of objects per page (by default 10 at first, up to 50 in a long LIST).
 - **Secret filtering.** The API server applies Secret label selectors
   to LIST and WATCH requests. When all rules specify the same Secret
   type, v4 also requests only that type. For example, watching only

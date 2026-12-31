@@ -2,12 +2,19 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"errors"
+	"fmt"
 	"log/slog"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
+
+	"k8s.io/client-go/rest"
 
 	"github.com/enix/x509-certificate-exporter/v4/internal/config"
 	xlog "github.com/enix/x509-certificate-exporter/v4/internal/log"
@@ -129,6 +136,74 @@ clusters:
 			if cfg.Host != tt.host || cfg.CAFile != tt.caFile {
 				t.Fatalf("host=%q CA=%q, want %q and %q", cfg.Host, cfg.CAFile, tt.host, tt.caFile)
 			}
+		})
+	}
+}
+
+func TestLimitRequests(t *testing.T) {
+	for name, tc := range map[string]struct {
+		limit *config.RateLimit
+		qps   float32
+		burst int
+	}{
+		"default":    {qps: 20, burst: 30},
+		"configured": {limit: &config.RateLimit{QPS: 2.5, Burst: 7}, qps: 2.5, burst: 7},
+	} {
+		var cfg rest.Config
+		if limitRequests(&cfg, tc.limit); cfg.QPS != tc.qps || cfg.Burst != tc.burst {
+			t.Errorf("%s: QPS %v and burst %d, want %v and %d", name, cfg.QPS, cfg.Burst, tc.qps, tc.burst)
+		}
+	}
+}
+
+func TestKubernetesRequests(t *testing.T) {
+	for page, limit := range map[string]*config.RateLimit{"10": nil, "50": {QPS: 1000, Burst: 100}} {
+		t.Run(page+" per page", func(t *testing.T) {
+			lists := 0
+			api := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.URL.Query().Get("watch") != "" {
+					<-r.Context().Done()
+					return
+				}
+				if got := r.URL.Query().Get("limit"); got != page {
+					t.Errorf("limit = %q, want %s", got, page)
+				}
+				next := "next"
+				if lists++; lists == 30 {
+					next = ""
+				}
+				w.Header().Set("Content-Type", "application/json")
+				_, _ = fmt.Fprintf(w, `{"kind":"SecretList","apiVersion":"v1","metadata":{"resourceVersion":"1","continue":%q},"items":[]}`, next)
+			}))
+			defer api.Close()
+			kubeconfig := filepath.Join(t.TempDir(), "config")
+			data := "current-context: test\ncontexts: [{name: test, context: {cluster: test}}]\nclusters: [{name: test, cluster: {server: " + api.URL + "}}]\n"
+			if err := os.WriteFile(kubeconfig, []byte(data), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			logger := slog.New(slog.DiscardHandler)
+			reg := registry.New(registry.Config{}, logger)
+			synced := make(chan bool, 1)
+			src, err := buildKubeSource(config.Source{
+				Name: "test", Kubeconfig: kubeconfig, RateLimit: limit,
+				Secrets: &config.SecretsCfg{Types: []config.SecretTypeCfg{{KeyPatterns: []string{"cert"}}}},
+			}, func(ok bool) { synced <- ok }, reg, logger)
+			if err != nil {
+				t.Fatal(err)
+			}
+			ctx, cancel := context.WithCancel(t.Context())
+			done := make(chan struct{})
+			start := time.Now()
+			go func() { defer close(done); _ = src.Run(ctx, reg) }()
+			if ok := <-synced; !ok {
+				t.Error("sync failed")
+			}
+			// The default limit of the client library needs four seconds.
+			if took := time.Since(start); took > 2*time.Second {
+				t.Errorf("sync took %s", took)
+			}
+			cancel()
+			<-done
 		})
 	}
 }

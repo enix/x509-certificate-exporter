@@ -108,7 +108,7 @@ cluster it observes, but equally happy as a standalone binary.
 - **Performance-aware.** The exporter keeps the values it exports, so repeat
   scrapes don't decode the same PEM blocks. On Kubernetes, the exporter pages
   through Secrets and ConfigMaps with a paginated **LIST + WATCH** loop
-  (50 objects per page by default) instead of polling `kube-apiserver`,
+  (at most 50 objects per page by default) instead of polling `kube-apiserver`,
   with watch traffic that scales with churn, not with scrape rate. Memory
   stays flat on Secret-heavy clusters instead of spiking.
 

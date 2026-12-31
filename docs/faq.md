@@ -170,11 +170,20 @@ total count in scope. Between scrapes it keeps only the values that
 the metrics export, a few KiB per certificate. A scrape builds all
 series in memory. It sets the peak, unless the objects are very large.
 
-The page size defaults to **50** and is tunable via the chart's
-`secretsExporter.listPageSize` value (or `sources[].listPageSize` in
-the YAML config). Lower it (e.g. `20`) on memory-constrained pods
-that watch many large Helm release secrets; raise it (e.g. `200`)
-to speed up sync on smaller objects. `0` keeps the built-in default.
+The page size is tunable via the chart's `secretsExporter.listPageSize`
+value (or `sources[].listPageSize` in the YAML config). By default (`0`)
+a LIST starts with pages of 10 objects, because an object can have 1 MiB
+and a page needs up to three times its size in memory. The pages grow to
+50 objects during the first 5,000, because each page costs the API server
+more in a large cluster. Raise the value (e.g. `200`) to reduce this cost
+if your objects are small.
+
+For each source, the exporter requests one page of Secrets and one of
+ConfigMaps at a time. By default it sends at most 20 requests per second,
+with bursts of up to 30. In a test cluster, reading 10,000 Secrets took 17
+seconds and hardly slowed down other clients. To change the limit, enable
+`secretsExporter.kubeApiRateLimits`. If `listPageSize` is `0`, all pages
+then have 50 objects.
 
 Server-side filtering still matters because every object the API
 server returns has to be parsed, even if most are quickly discarded:

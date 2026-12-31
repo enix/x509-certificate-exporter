@@ -10,7 +10,7 @@
 // list before yielding to a transform or event handler — on clusters with
 // many large objects (Helm release secrets, OPA-policy ConfigMaps) the
 // initial sync OOMs the pod before any object can be filtered or freed.
-// The direct loop processes each page inline (default 50 objects) and
+// The direct loop processes each page inline (at most 50 objects by default) and
 // drops it before fetching the next, bounding peak memory to roughly
 // pageSize × average object size.
 //
@@ -76,10 +76,12 @@ const (
 	// events and namespace label changes the source can't otherwise
 	// detect.
 	DefaultResyncEvery = time.Hour
-	// DefaultListPageSize is the per-page Limit used when the user
-	// hasn't set Options.ListPageSize. See Options.ListPageSize for the
-	// memory/throughput trade-off.
+	// DefaultListPageSize is the per-page Limit that a long LIST reaches
+	// when the user hasn't set Options.ListPageSize. See
+	// Options.ListPageSize for the memory/throughput trade-off.
 	DefaultListPageSize = 50
+	// firstListPageSize is the per-page Limit at the start of such a LIST.
+	firstListPageSize = 10
 	// MaxListPageSize clamps Options.ListPageSize to a value the
 	// kube-apiserver will actually serve in one round-trip.
 	MaxListPageSize = 1000
@@ -195,9 +197,10 @@ type Options struct {
 	DisablePeriodicResync bool
 
 	// ListPageSize is the per-call Limit applied to the paginated initial
-	// LIST and to resync re-LISTs. Bounded to [1, 1000]; defaults to 50
-	// when zero. Larger values reduce round-trips but raise the peak
-	// memory during sync (proportional to average object size).
+	// LIST and to resync re-LISTs. Bounded to [1, 1000]. When zero, a
+	// LIST starts with 10 and reaches 50 after 5,000 objects. Larger
+	// values reduce round-trips but raise the peak memory during sync
+	// (proportional to average object size).
 	ListPageSize int64
 
 	SecretRules         []SecretTypeRule
@@ -274,12 +277,7 @@ func New(opts Options, logger *slog.Logger) *Source {
 	} else if opts.ResyncEvery <= 0 {
 		opts.ResyncEvery = DefaultResyncEvery
 	}
-	switch {
-	case opts.ListPageSize <= 0:
-		opts.ListPageSize = DefaultListPageSize
-	case opts.ListPageSize > MaxListPageSize:
-		opts.ListPageSize = MaxListPageSize
-	}
+	opts.ListPageSize = min(max(opts.ListPageSize, 0), MaxListPageSize)
 	return &Source{
 		opts:              opts,
 		log:               logger.With("source_name", opts.Name),
@@ -507,9 +505,9 @@ func (s *Source) setWatching(kind string, active bool) {
 // runSecretsDirect is the memory-safe replacement for the Secrets
 // SharedInformer. It loops:
 //
-//  1. Paginated LIST (Limit=50): processes each page inline so the GC can
-//     reclaim each batch before the next is fetched. Peak memory is bounded
-//     to ~50 secrets at a time regardless of cluster size.
+//  1. Paginated LIST (Limit=pageLimit): processes each page inline so the
+//     GC can reclaim each batch before the next is fetched. Peak memory is
+//     bounded to one page of secrets regardless of cluster size.
 //  2. WATCH from the list's ResourceVersion: processes incremental events.
 //  3. On watch error / channel close: go back to step 1 (full resync).
 //  4. On resync timer: go back to step 1.
@@ -572,7 +570,18 @@ func (s *Source) runSecretsDirect(ctx context.Context, sink cert.Sink, firstSync
 	}
 }
 
-// listSecretPages fetches all secrets page by page (Limit=ListPageSize), calls
+// pageLimit returns the size of the next page of a LIST that has returned seen
+// objects. An object can have 1 MiB, and a page needs up to three times its
+// size in memory, so the default starts low. It grows in a long LIST, because
+// the API server walks through all remaining objects for each page.
+func (s *Source) pageLimit(seen int) int64 {
+	if s.opts.ListPageSize > 0 {
+		return s.opts.ListPageSize
+	}
+	return int64(min(max(firstListPageSize, seen/100), DefaultListPageSize))
+}
+
+// listSecretPages fetches all secrets page by page (Limit=pageLimit), calls
 // onSecret for each, and releases each page to the GC before fetching the
 // next. After the full list, refs for secrets that no longer exist are
 // removed from the registry.
@@ -592,7 +601,7 @@ func (s *Source) listSecretPages(ctx context.Context, sink cert.Sink) (rv string
 		list, err = s.opts.Client.CoreV1().Secrets(s.opts.Namespace).List(listCtx, metav1.ListOptions{
 			LabelSelector: s.opts.SecretSelector.LabelSelector,
 			FieldSelector: s.opts.SecretSelector.FieldSelector,
-			Limit:         s.opts.ListPageSize,
+			Limit:         s.pageLimit(len(seen)),
 			Continue:      cont,
 		})
 		cancel()
@@ -822,7 +831,7 @@ func (s *Source) runConfigMapsDirect(ctx context.Context, sink cert.Sink, firstS
 	}
 }
 
-// listConfigMapPages fetches all configmaps page by page (Limit=ListPageSize) and
+// listConfigMapPages fetches all configmaps page by page (Limit=pageLimit) and
 // processes each page inline. Mirrors listSecretPages.
 func (s *Source) listConfigMapPages(ctx context.Context, sink cert.Sink) (rv string, err error) {
 	var cont string
@@ -837,7 +846,7 @@ func (s *Source) listConfigMapPages(ctx context.Context, sink cert.Sink) (rv str
 		list, err = s.opts.Client.CoreV1().ConfigMaps(s.opts.Namespace).List(listCtx, metav1.ListOptions{
 			LabelSelector: s.opts.ConfigMapSelector.LabelSelector,
 			FieldSelector: s.opts.ConfigMapSelector.FieldSelector,
-			Limit:         s.opts.ListPageSize,
+			Limit:         s.pageLimit(len(seen)),
 			Continue:      cont,
 		})
 		cancel()

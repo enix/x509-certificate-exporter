@@ -122,7 +122,7 @@ type Source struct {
 
 	// kubernetes-only
 	Kubeconfig string         `yaml:"kubeconfig,omitempty"`
-	RateLimit  *RateLimit     `yaml:"rateLimit,omitempty"`
+	RateLimit  *RateLimit     `yaml:"rateLimit,omitempty"` // 20 qps with a burst of 30 if unset
 	Namespaces *Namespaces    `yaml:"namespaces,omitempty"`
 	Secrets    *SecretsCfg    `yaml:"secrets,omitempty"`
 	ConfigMaps *ConfigMapsCfg `yaml:"configMaps,omitempty"`
@@ -134,10 +134,10 @@ type Source struct {
 	// during the initial sync and on resync. The exporter pages through
 	// the API and processes each page inline before fetching the next,
 	// so peak memory during sync is roughly proportional to this value
-	// times the average object size. Defaults to 50 — raising it makes
-	// the initial sync slightly faster (fewer round-trips) at the cost
-	// of higher memory peaks; lowering it helps on memory-constrained
-	// clusters with very large Helm release secrets or ConfigMaps.
+	// times the average object size. With zero, a LIST starts with pages
+	// of 10 and reaches 50 after 5,000 objects, or uses pages of 50 from
+	// the start if RateLimit is set. Larger pages need fewer round-trips
+	// at the cost of higher memory peaks.
 	ListPageSize int64 `yaml:"listPageSize,omitempty"`
 }
 

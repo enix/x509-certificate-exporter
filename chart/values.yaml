@@ -468,7 +468,9 @@ secretsExporter:
   refreshInterval: 1h
 
   kubeApiRateLimits:
-    # -- Should requests to the Kubernetes API server be rate-limited
+    # -- Apply the limits below to the requests sent to the Kubernetes API
+    # server. Otherwise the exporter sends at most 20 per second, with
+    # bursts of up to 30.
     enabled: false
     # @schema
     # type: number
@@ -491,10 +493,11 @@ secretsExporter:
   # Kubernetes API. The exporter processes each page inline and
   # releases it to the GC before fetching the next, so peak memory
   # during sync is roughly proportional to this × average secret
-  # size. Default `50` is conservative enough to keep the pod under
-  # 100 Mi even on clusters with many large Helm release secrets;
-  # raise it for faster sync on smaller objects, lower it on
-  # memory-constrained pods. `0` keeps the built-in default.
+  # size. With `0`, a LIST starts with pages of 10 objects, which grow
+  # to 50 after 5,000 objects, or uses pages of 50 from the start if
+  # `kubeApiRateLimits` is enabled. A page needs up to three times its
+  # size in memory, and each object can have 1 MiB. A higher value
+  # reduces the load on the API server if you have many small objects.
   listPageSize: 0
 
   # @schema

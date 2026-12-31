@@ -8,12 +8,11 @@
 // Behaviour:
 //   - try parsing the entire input as an X.509 certificate (RFC 5280
 //     §4): success → Item with classify-derived Role;
-//   - fallback: try parsing the entire input as a CRL (RFC 5280 §5):
-//     success → RevocationItem;
+//   - fallback: try parsing the input as a CRL (RFC 5280 §5) without
+//     its revoked certificates: success → RevocationItem. Bytes after
+//     the CRL add an ItemError with reason `bad_der`;
 //   - both failed: a single Bundle-level ItemError with reason
-//     `bad_der` carrying the certificate parser's error (the more
-//     common failure mode and the more informative message for a
-//     misrouted DER blob).
+//     `bad_der` carrying the errors of both attempts.
 //
 // The wire format has no self-framing, so concatenated DER is NOT
 // supported — one DER object per input byte string. Users with
@@ -23,8 +22,10 @@ package der
 import (
 	"bytes"
 	"crypto/x509"
+	"fmt"
 
 	"github.com/enix/x509-certificate-exporter/v4/pkg/cert"
+	"github.com/enix/x509-certificate-exporter/v4/pkg/cert/internal/crl"
 )
 
 // Parser is the DER FormatParser. It has no state and is safe for
@@ -48,29 +49,33 @@ func (Parser) Parse(data []byte, ref cert.SourceRef, _ cert.ParseOptions) cert.B
 		})
 		return b
 	}
-	if x, err := x509.ParseCertificate(data); err == nil {
+	x, certErr := x509.ParseCertificate(data)
+	if certErr == nil {
 		b.Items = append(b.Items, cert.Item{
 			Index: 0,
 			Cert:  x,
 			Role:  classify(x),
 		})
 		return b
-	} else {
-		certErr := err
-		if crl, crlErr := x509.ParseRevocationList(data); crlErr == nil {
-			b.RevocationItems = append(b.RevocationItems, cert.RevocationItem{
-				Index: 0,
-				CRL:   crl,
-			})
-			return b
-		}
-		// Neither parse succeeded — report the certificate-side error
-		// since DER blobs misrouted to this parser are far more often
-		// malformed certs than malformed CRLs.
+	}
+	list, rest, crlErr := crl.Parse(data)
+	if crlErr != nil {
 		b.Errors = append(b.Errors, cert.ItemError{
 			Index:  -1,
 			Reason: cert.ReasonBadDER,
-			Err:    certErr,
+			Err:    fmt.Errorf("not a certificate: %w; not a CRL: %w", certErr, crlErr),
+		})
+		return b
+	}
+	b.RevocationItems = append(b.RevocationItems, cert.RevocationItem{
+		Index: 0,
+		CRL:   list,
+	})
+	if len(rest) > 0 {
+		b.Errors = append(b.Errors, cert.ItemError{
+			Index:  0,
+			Reason: cert.ReasonBadDER,
+			Err:    crl.ErrTrailingData,
 		})
 	}
 	return b

@@ -19,6 +19,7 @@ import (
 	"errors"
 
 	"github.com/enix/x509-certificate-exporter/v4/pkg/cert"
+	"github.com/enix/x509-certificate-exporter/v4/pkg/cert/internal/crl"
 )
 
 // Parser is the PEM FormatParser. It has no state and is safe for concurrent
@@ -82,20 +83,23 @@ func (Parser) Parse(data []byte, ref cert.SourceRef, _ cert.ParseOptions) cert.B
 			})
 			idx++
 		case "X509 CRL":
-			crl, err := x509.ParseRevocationList(block.Bytes)
+			list, rest, err := crl.Parse(block.Bytes)
+			if err == nil {
+				b.RevocationItems = append(b.RevocationItems, cert.RevocationItem{
+					Index: crlIdx,
+					CRL:   list,
+				})
+				if len(rest) > 0 {
+					err = crl.ErrTrailingData
+				}
+			}
 			if err != nil {
 				b.Errors = append(b.Errors, cert.ItemError{
 					Index:  crlIdx,
 					Reason: cert.ReasonBadCRL,
 					Err:    err,
 				})
-				crlIdx++
-				continue
 			}
-			b.RevocationItems = append(b.RevocationItems, cert.RevocationItem{
-				Index: crlIdx,
-				CRL:   crl,
-			})
 			crlIdx++
 		default:
 			// Not a cert or CRL: silently ignore (keys, DH params, etc.).

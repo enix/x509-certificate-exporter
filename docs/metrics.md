@@ -291,8 +291,10 @@ valid (rare but happens with clock skew or pre-issued certs).
 ### `x509_cert_error`
 
 `1` for an individual item that failed to decode, including a malformed
-certificate or CRL block. Each successfully parsed certificate reports
-`0`. Successfully parsed CRLs have their own `x509_crl_*` series.
+certificate or CRL block. It is also `1` if a PEM block or a DER file
+contains more data after a CRL, although the CRL itself is exported. Each
+successfully parsed certificate reports `0`. Successfully parsed CRLs have
+their own `x509_crl_*` series.
 
 - **Type**: gauge
 - **Labels**: see [common labels](#common-labels-per-certificate-metrics)
@@ -315,6 +317,9 @@ the same input.
 - The **DER parser** (`format: der`) consumes a single raw ASN.1
   blob and dispatches it as either a cert or a CRL — this is the
   format produced by HTTP CRL Distribution Points (`*.crl` files).
+
+Both parsers read CRL versions 1 and 2. They skip the revoked
+certificates, so an error inside one of these entries is not reported.
 
 No opt-in flag is required — point any source (file, Secret data key,
 ConfigMap data key) at content that contains a CRL and the metrics
@@ -847,7 +852,8 @@ file with an incorrect password.
 | Reason | Emitted by | Cause |
 | --- | --- | --- |
 | `bad_pem` | PEM parser | Malformed certificate envelope or certificate data. Later valid blocks are still exported |
-| `bad_crl` | PEM parser | Malformed `X509 CRL` envelope or revocation list data |
+| `bad_crl` | PEM parser | Malformed `X509 CRL` envelope or revocation list data, or more data after the CRL inside the block. A readable CRL is still exported |
+| `bad_der` | DER parser | Neither a certificate nor a CRL, or more data after a CRL. A readable CRL is still exported |
 | `no_certificate_found` | PEM, DER, PKCS#12 or JKS parser | No certificate or CRL found, including PEM files containing only keys and valid empty truststores |
 | `bad_pkcs12` | any source running the PKCS#12 parser (file with `formats: [pkcs12]`, kube-secret / kube-configmap with `format: pkcs12`) | PKCS#12 archive malformed or uses an unsupported algorithm |
 | `bad_jks` | any source running the JKS parser (file with `formats: [jks]`, kube-secret / kube-configmap with `format: jks`) | JKS / JCEKS archive malformed or magic bytes not recognised |

@@ -241,6 +241,7 @@ tasks:
       - go test -run=^$ -fuzz=FuzzParse   -fuzztime=5s -parallel=4 ./pkg/cert/pem/
       - go test -run=^$ -fuzz=FuzzParse   -fuzztime=5s -parallel=4 ./pkg/cert/pkcs12/
       - go test -run=^$ -fuzz=FuzzParse   -fuzztime=5s -parallel=4 ./pkg/cert/der/
+      - go test -run=^$ -fuzz=FuzzParse   -fuzztime=5s -parallel=4 ./pkg/cert/internal/crl/
       - go test -run=^$ -fuzz=FuzzParse   -fuzztime=5s -parallel=4 ./pkg/cert/jks/
       - go test -run=^$ -fuzz=FuzzCompile -fuzztime=5s -parallel=4 ./pkg/fileglob/
 

@@ -7,6 +7,8 @@ import (
 	"crypto/x509"
 	"crypto/x509/pkix"
 	"math/big"
+	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -56,6 +58,9 @@ func genCRLDER(t *testing.T, issuerCN string, number int64, nextUpdate time.Time
 		Number:     big.NewInt(number),
 		ThisUpdate: thisUpdate,
 		NextUpdate: nextUpdate,
+		RevokedCertificateEntries: []x509.RevocationListEntry{
+			{SerialNumber: big.NewInt(7), RevocationTime: thisUpdate},
+		},
 	}
 	der, err := x509.CreateRevocationList(rand.Reader, tpl, caCert, key)
 	if err != nil {
@@ -144,6 +149,33 @@ func TestParseCRL(t *testing.T) {
 	}
 	if got.Number.Int64() != 42 {
 		t.Fatalf("CRL number = %v, want 42", got.Number)
+	}
+	if len(got.RevokedCertificateEntries) != 0 {
+		t.Fatalf("the bundle keeps %d revoked certificates", len(got.RevokedCertificateEntries))
+	}
+}
+
+func TestParseCRLErrors(t *testing.T) {
+	crl := genCRLDER(t, "issuer-cn", 42, time.Now().Add(48*time.Hour))
+	for _, tc := range []struct {
+		name        string
+		der         []byte
+		crls, index int
+		want        string
+	}{
+		{"followed by another CRL", slices.Concat(crl, crl), 1, 0, "trailing data after the CRL"},
+		{"truncated", crl[:len(crl)-1], 0, -1, "not a CRL: malformed CRL"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			b := New().Parse(tc.der, cert.SourceRef{Kind: "file"}, cert.ParseOptions{})
+			if len(b.RevocationItems) != tc.crls || len(b.Errors) != 1 {
+				t.Fatalf("got %d CRLs and errors %v, want %d and one error", len(b.RevocationItems), b.Errors, tc.crls)
+			}
+			e := b.Errors[0]
+			if e.Index != tc.index || e.Reason != cert.ReasonBadDER || !strings.Contains(e.Err.Error(), tc.want) {
+				t.Fatalf("error = %+v, want index %d and %q", e, tc.index, tc.want)
+			}
+		})
 	}
 }
 

@@ -9,6 +9,7 @@ import (
 	"crypto/x509/pkix"
 	encpem "encoding/pem"
 	"math/big"
+	"strings"
 	"testing"
 	"time"
 
@@ -240,6 +241,9 @@ func genCRL(t *testing.T, issuerCN string, number int64, nextUpdate time.Time) [
 		Number:     big.NewInt(number),
 		ThisUpdate: time.Now().Add(-time.Hour),
 		NextUpdate: nextUpdate,
+		RevokedCertificateEntries: []x509.RevocationListEntry{
+			{SerialNumber: big.NewInt(7), RevocationTime: time.Now()},
+		},
 	}
 	der, err := x509.CreateRevocationList(rand.Reader, tpl, caCert, key)
 	if err != nil {
@@ -267,6 +271,9 @@ func TestParseCRL(t *testing.T) {
 	if got.Number.Int64() != 42 {
 		t.Fatalf("CRL number = %v, want 42", got.Number)
 	}
+	if len(got.RevokedCertificateEntries) != 0 {
+		t.Fatalf("the bundle keeps %d revoked certificates", len(got.RevokedCertificateEntries))
+	}
 }
 
 func TestParseCertAndCRLTogether(t *testing.T) {
@@ -291,6 +298,23 @@ func TestParseBadCRLBlock(t *testing.T) {
 	}
 	if len(b.Errors) != 1 || b.Errors[0].Reason != cert.ReasonBadCRL {
 		t.Fatalf("want one bad_crl error, got %v", b.Errors)
+	}
+}
+
+func TestParseDataAfterCRL(t *testing.T) {
+	block, _ := encpem.Decode(genCRL(t, "first", 1, time.Now().Add(time.Hour)))
+	block.Bytes = append(block.Bytes, "other data"...)
+	data := append(encpem.EncodeToMemory(block), genCRL(t, "second", 2, time.Now().Add(time.Hour))...)
+	b := New().Parse(data, cert.SourceRef{Kind: "file"}, cert.ParseOptions{})
+	if len(b.RevocationItems) != 2 || len(b.Errors) != 1 {
+		t.Fatalf("got %d CRLs and errors %v, want both CRLs and one error", len(b.RevocationItems), b.Errors)
+	}
+	if got := b.RevocationItems[1].Index; got != 1 {
+		t.Errorf("second CRL at index %d, want 1", got)
+	}
+	e := b.Errors[0]
+	if e.Index != 0 || e.Reason != cert.ReasonBadCRL || !strings.Contains(e.Err.Error(), "trailing data after the CRL") {
+		t.Fatalf("error = %+v, want bad_crl at index 0", e)
 	}
 }
 

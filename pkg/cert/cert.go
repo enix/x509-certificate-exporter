@@ -40,8 +40,8 @@ const (
 	FormatPEM    = "pem"
 	FormatPKCS12 = "pkcs12"
 	// FormatDER consumes a single ASN.1 DER blob and surfaces it as
-	// either a cert Item or a CRL RevocationItem depending on which of
-	// `x509.ParseCertificate` / `x509.ParseRevocationList` succeeds.
+	// either a cert Item or a CRL RevocationItem, whichever it can be
+	// read as.
 	// The wire format has no self-framing so concatenated DER is not
 	// supported — one DER object per source bytes.
 	FormatDER = "der"
@@ -94,7 +94,9 @@ type Item struct {
 // RevocationItem is one parsed Certificate Revocation List within a Bundle.
 // CRLs flow through the same Bundle pipeline as certificates but emit a
 // separate Prometheus metric family (x509_crl_*) keyed on the CRL's
-// nextUpdate horizon rather than a certificate's notAfter.
+// nextUpdate horizon rather than a certificate's notAfter. The parsers skip
+// the revoked certificates: RevokedCertificateEntries and RevokedCertificates
+// of the CRL are always empty.
 type RevocationItem struct {
 	Index int                   // position within the Bundle's revocation items, 0-based
 	CRL   *x509.RevocationList  // never nil for a successfully parsed RevocationItem
